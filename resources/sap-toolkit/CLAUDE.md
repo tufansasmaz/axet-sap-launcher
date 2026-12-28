@@ -107,11 +107,11 @@ variants exist — run `scripts/login_saml_sso.py` once for SAML.
 
 Skills are installed **per project**, not user-global, into `<project>/.axet-code/skills/`,
 and aXet.code discovers them at **startup** (restart required after install). The installers
-`scripts/link-skills.{sh,ps1}` map 21 skill folders (see the `SKILLS` array) into that dir.
+`scripts/link-skills.{sh,ps1}` map 17 skill folders (see the `SKILLS` array) into that dir.
 
 > In the launcher the real installer is `installSkillsIntoProject()`; the source of truth
 > for *which* skills a project gets is `SKILL_CATALOG` + `PROFILE_SKILLS` in
-> `app-electron/main/skillProfiles.ts` (57 skills as of 2026-09-23), not the `SKILLS`
+> `app-electron/main/skillProfiles.ts` (65 skills as of 2026-12-28), not the `SKILLS`
 > array in the shell scripts below. Those scripts are for using this toolkit standalone
 > and have not tracked the catalog since 2026-09-08 — `toolkit-version.json` is the
 > authoritative inventory. The answer also depends on the **role**: a project does not get
@@ -131,7 +131,7 @@ skill boundary to find them:
 
 | Source | Installed as | Reached by | Used by |
 | --- | --- | --- | --- |
-| `office-tools/lib` **+** `sap-consultant/lib` | `<project>/.axet-code/lib` (MERGED) | `sys.path.insert(0, .../scripts/../../../lib)` | `office-docx`, `office-pdf`, `office-pptx`, `office-manual`, `office-excel-compare`, `office-excel-report`, `office-slides`, `library-match`, `fast-scan-question-generator`, `project-store` |
+| `office-tools/lib` **+** `sap-consultant/lib` | `<project>/.axet-code/lib` (MERGED) | `sys.path.insert(0, .../scripts/../../../lib)` | `office-docx`, `office-pdf`, `office-pptx`, `office-manual`, `office-excel-read`, `office-excel-transform`, `office-excel-report`, `library-match`, `fast-scan-question-generator`, `project-store` |
 | `sap-consultant/scripts` | `<project>/.axet-code/scripts` | `py "${CLAUDE_PLUGIN_ROOT}/scripts/<x>.py"` | `abap-code-checker`, `fs-generator`, `ts-generator`, `sap-cr-scope`, `sap-cr-handover`, `sap-incident` |
 
 The **merge** in the first row is forced by our install layout, not a convenience.
@@ -174,7 +174,7 @@ Every `skills/<name>/` folder has:
 
 `pip install -r requirements.txt`. Notable: the read-only server imports the vendored ADT engine
 which imports `mcp` (FastMCP); `office-pdf` needs Playwright Chromium installed on demand
-(`py -m playwright install chromium`); `office-slides --render` needs Marp
+(`py -m playwright install chromium`); `office-pptx`'s `generate_slides.py --render` needs Marp
 (`npm install -g @marp-team/marp-cli`). `abapgit-bridge` is stdlib-only.
 
 ## fs-generator & ts-generator span two plugin groups
@@ -289,7 +289,16 @@ cikan sayi, ustune yazilmis bir uyarlamadir. 2026-09-23'te tam da bu oldu: topta
 
 | `.../library-match/scripts/write_results.py`, `.../fast-scan-question-generator/scripts/write_workbook.py` | Yukari akisin `HERE.parents[3] / "office-tools" / "lib"` satirinin altina `../../../lib` (= `.axet-code/lib`) eklendi | 2026-10-20 kit senkronu: kurulu agacta `office-tools/lib` `.axet-code/lib`'e kuruluyor; yukari akis yolu orada yok ve `xlsx_theme` sert import. `SHARED_ASSETS` lib `requiredBy`'ina iki skill + `office-excel-compare`/`-report`/`office-slides` eklendi |
 | `.../project-store/scripts/orbit_html.py`, `orbit_publish.py`, `orbit_client.py` | Musteri adi ve Orbit proje anahtarlari yer tutucuya cevrildi (`Customer K`, `PRJK`, `PRJM`, `musteri-q`); yalnizca yorum/ornek | Bu depo PUBLIC (2026-10-20 kit senkronu) |
-| `.../dev-walkthrough/SKILL.md` | "MCP degil, HTTP" notu (`$ABAP_HTTP_URL`, bearer token, yazma araci yok) | 2026-11-12 kit senkronu; ayni sebep |
+| `.../dev-memory/`, `.../activity-generator/`, `.../abap-unit-test/`, `.../process-test/`, `.../hr-diagnose/`, `.../sf-hcm-integration/`, `.../abap-json-architect/`, `.../fs-readiness/` SKILL.md | Basa "MCP ve `adt_call.py` yok, HTTP var" (ya da `SCRIPTS_DIR`) blogu; `process-test`/`abap-unit-test`'te "belge yaratilmaz", `adt_unit_test` kapali; HR'de `GR_PII` | 2026-12-28 kit senkronu: yeni skill'ler. `dev-memory`, `dev-walkthrough`'un yerini aldi (yukari akis) |
+| `sap-adt/scripts/adt_call.py`, `sap-adt-readonly/scripts/adt_call.py` | **DAGITILMIYOR** (yukari akista var) | Cevap veren sunucu bulamayinca onay katmani OLMAYAN `adt_mcp_server.py`'yi kendisi baslatiyor. Skill notlari `adt_call.py <arac> '<json>'` = `POST $ABAP_HTTP_URL/tool/<arac>` diyor. Ona dayanan betikler (`odata_contract.py`, `transport_deps.py`, `transfer_*`) bu dagitimda calismaz -- bilerek |
+| `.../sap-adt/scripts/ntt_tier.py` | `tier_and_source(conn_dir)` de sariliyor | Yeni motorda yazma kapisi (`require_writable_tier`, `write_refusal`, `write_gate`) `get_active_tier`'i degil `tier_and_source`'u cagiriyor; yalniz `get_active_tier` sarilinca `.conn_adt`'deki DEV satiri QA/PRD sabitlemesine ragmen yazmayi aciyordu (olculdu: `test_ntt_tier.py`) |
+| `.../sap-adt/scripts/adt_gated_server.py` + `gated_collect.py` | 6 yeni arac siniflandi: `adt_find_enhancement`/`adt_odata`/`adt_runtime_errors` SERBEST; `adt_write_function_group_include`/`adt_set_description` TRANSPORT_ONAYLI; `adt_add_transport_task` HER_SEFER. Uretec modlari: `CHECK`/`STATUS_READ`/`GET_CONTEXT`/`RENDER` serbest, `STATUS_GENERATE`/`SET_LAYOUT_TYPE` transport onayli, `INSTALL` her seferinde `JENERATOR_KUR` penceresi. `add_task` yikici bayrak (pencerede uyari) | 2026-12-28 kit senkronu; yuzey 68 -> 74, salt okur 30 -> 31 (`adt_find_enhancement`) |
+| `.../sap-adt/scripts/ntt_rfc_uret.py` | Izinli FM'lere `ZND_FM_AREA_MENU` (SE43), `ZND_FM_VIEW_CLUSTER` (SE54), `ZND_FM_NUMRANGE_GEN` (SNRO); READ modu pencere acmaz (`oku`). `ZND_FM_CUST_DATA` bilerek YOK | Uyarlama/bakim tablosu SATIRI yazmak gelistirme degil musteri verisi; `table_rows.py`/`cust_data.py` `bilinmeyen_uretec` ile reddedilir |
+| `.../sap-tcode-tmg-gen/scripts/soap_rfc.py` (+ badi kopyasi) | `write_refusal(cwd, what)` eklendi (DEV degilse `REFUSED [GR_TIER]` + cikis 2, motoru import etmez); `call_rfc(write=...)` kabul ediliyor ama muafiyet yok | Yukari akis betikleri artik once `write_refusal` soruyor |
+| `.../hr-diagnose/scripts/hr_rfc.py` (+ `sf-hcm-integration`, `sap-tcode-tmg-gen` kopyalari) + `test_ntt_hr_sql.py` | `sql()` `adt_call.py` alt sureci yerine `$ABAP_HTTP_URL/tool/adt_sql` (Bearer) | `adt_call.py` dagitilmiyor; QA/PRD'de `GR_PII` reddi aynen geciyor |
+| `.../sap-enduser-doc/scripts/save_guard.js`, `sapgui_drive.py`, `desktop_drive.py` + SKILL.md | `"allowSave"` yok sayiliyor: kaydeden / deftere nakleden / ters kayit yapan her adim reddedilir | Yukari akista ajan sohbetteki "evet"ten sonra SAP'ta test belgesi kaydedebiliyordu; bu skill modul danismaninda da var ve NTT Studio onay penceresinden gecmiyor. `tests/tierWriteGates.test.ts` |
+| `.../screen-gen/scripts/generate_screen.py`, `bootstrap_fm.py`, `.../adobe-gen/scripts/generate_adobe.py` | 3 yollu birlestirme: AXET-TIER-GATE (`_tier_refusal` / `require_writable`) korunarak yukari akisin `_customer_program`, `subscreen`, parametre kaybi uyarisi alindi | 2026-12-28 kit senkronu |
+| `.../test-scenarios/scripts/scan_doc_types.py` + `test_scan_doc_types_gate.py` | HTTP istemcisine `run_sql_query` yuzu (yukari akisin `scan_hr`'i onu cagiriyor); varsayilan adres `ADT_RO_URL` > `ABAP_HTTP_URL` > 8787 | Coklu sistem; test 4 sutunlu yeni sorgu bicimine guncellendi |
 | `.../sap-adt/SKILL.md` (DEV notu), `.../sap-adt-readonly/SKILL.md`, `.../sap-adt-readonly/scripts/adt_readonly_server.py` + `test_readonly_surface.py`, `.../sap-incident/references/investigation-loop.md` | Arac sayilari (DEV 68 / salt-okur 30; motor 65 + `adt_dump_detail` = 66); `adt_dump_detail` yukari akisin `adt_dumps(dump=...)`'inin yanina; `adt_edit_source`/`adt_edit_method` DEV'de de kapali notu; salt-okurda GATED'a `adt_spool_read` ile birlikte `adt_dump_detail` | 2026-11-12 kit senkronu, 3 yollu birlestirme |
 | `.../adobe-gen/references/worked-example.md`, `.../sap-adt/references/RAP_CDS_OBJECTS.md`, `.../ts-generator/references/NAMING_STANDARD.md` | Orbit proje anahtari, SID ve transport numarasi yer tutucuya (`PRJK-1958`, `PRJM-3092`, `XXXK901433`/`SID-J`) | Bu depo PUBLIC (2026-11-12 kit senkronu) |
 | `.../sap-tcode-tmg-gen/scripts/soap_rfc.py` + `.../sap-badi-impl-gen/scripts/soap_rfc.py` (ayni kopya), `gen_badi_impl.py` (HOOK'ta `source_file`), iki SKILL.md'deki "onayli RFC uretimi" blogu, `.../sap-adt/scripts/ntt_rfc_uret.py` + `adt_gated_server.axet_rfc_uret` + `test_ntt_rfc_uret.py`, `.../sap-tcode-tmg-gen/scripts/test_soap_rfc_gate.py` | **Onay kapisina bagli** (2026-11-12 kullanici karari: "eklensin, guvenli sekilde"). Yukari akista betik `.conn_adt` parolasiyla `/sap/bc/soap/rfc`'ye kendisi gidiyordu. Simdi parola HIC okunmuyor: `soap_rfc.py` `.conn_adt`'den yalniz `ADT_SAP_TIER`'i okur (DEV degilse/yoksa ya da ortamdaki `NTT_STUDIO_SAP_TIER` DEV degilse cikis 2), cagriyi 8787'deki `axet_rfc_uret`'e gonderir. O arac yalniz onayli yazma sunucusunda var (teknik danisman + DEV; salt-okurda 404 = `GR_ROLE`). Sunucu: izinli FM listesi, Z/Y ad alani, paket verilmemisse ya da cagri icinde celisiyorsa ret (tahmin yok), transport'a bagli pakette transport zorunlu, var olan nesnenin TADIR paketi farkliysa ret, HOOK kaynagi dosyadan + ENHO inceleme kaydi; HER_SEFER penceresi (oturum izni kapsamaz, onay tek kullanimlik), uretec FM'i yoksa ayri JENERATOR_KUR penceresiyle `$TMP`'ye kurulum; RFC motorun kurulu oturumuyla (TLS pini, baglanti denetimi). Iki skill yalniz `technical-consultant` profilinde, `writeCapable` | Yazma yalnizca DEV'de, teknik danismanda ve onayla. `py -3 -I test_ntt_rfc_uret.py` + `test_soap_rfc_gate.py` + `tests/sapWriteGateContract.test.ts` |
@@ -303,6 +312,14 @@ cikan sayi, ustune yazilmis bir uyarlamadir. 2026-09-23'te tam da bu oldu: topta
 | `abapgit-adt` | ADT uzerinden abapGit surer. Yazma artik var ama bu skill'in yolu `adt_*` ile SAP'a abapGit repo'su kurmak -- bizim teslim yolumuz `abapgit-workflow` (gelistirici-donguyu-kapatir) ve ikisi ayni isi iki farkli sozlesmeyle yapiyor. Ikisi birden kuruluysa ajan hangisini sececegini bilmiyor. |
 | `ntt-skill-setup` | Rakip kurulumcu: projeye skill kuran bir skill. Bu isi uygulamanin kendisi yapiyor (`installSkillsIntoProject`) ve rol kapisi orada. Ajanin elinde kendi skill'lerini kurabilecegi bir arac olmasi, 1. kapiyi anlamsiz kilar. |
 | `sap-bw`, `sap-sac` | Skill degil, vendor'lanmis MCP sunuculari. |
+| `project-kb/*` (2026-12: `ntt-kutuphane` ve `musteri-q` dahil), `sap-specs/musteri-q-fs`, `sap-specs/musteri-q-entegrasyon` | Tek bir projeye/musteriye ait brifler ve formlar (`projects:` kapsamli). `ntt-kutuphane` NTT'nin kutuphane sisteminin adresini ve ad alani istisnasini (`ADT_EXTRA_NAMESPACES`) tasiyor; NTT Studio o istisnayi vermiyor |
+| `atc-solver` | Dongusu `adt_call.py` alt surecine dayaniyor (dagitilmiyor) ve `kit_rfc.py` `.conn_adt` parolasiyla SOAP-RFC'ye kendisi gidiyor: onay kapisi disindan yazar. Yerine `atc-remediation` (dosya) + onayli `adt_push` |
+| `hardcode-scan` | DEV'e `$TMP` rapor kurup RFC ile calistiriyor; motorun `SAPClient`'ini sureç icinde kendi oturumuyla aciyor (onay kapisi disi) |
+| `hr-config`, `hr-test-data` | HR uyarlamasi / test personeli YAZIYOR (`ZND_FM_CUST_DATA`, `ZND_FM_HR_DATA`, standart tablolar dahil). Yukari akista ayri `hr-consultant` rolu var; NTT Studio'da yok. Modul danismanina yazan skill verilmez, teknik danisman profili kit'te de bunlari disliyor |
+| `tr-payroll` | Okuma `ZND_FM_CUST_DATA` RFC'siyle: NTT Studio'da yalniz onayli yazma sunucusundan (teknik danisman + DEV) gecerdi, HR danismaninin isi icin yol yok |
+| `sap-bapi-variant-reader`, `sap-proxy-gen`, `sap-translate-gen` | Motorun `SAPClient`'ini sureç icinde acip SOAP-RFC'yi kendi oturumlariyla yapiyorlar (`rfc_link.open_engine_client`): onay penceresi gormez |
+| `sap-classic-objects`, `sap-lock-release`, `screen-gen-patch` | `soap_rfc.py`/`release_locks.py`/`patch_screen.py` `.conn_adt` parolasiyla `/sap/bc/soap/rfc`'ye dogrudan gidiyor. Kilit icin motorun `adt_clear_lock` / `adt_leftover_sessions` (HER_SEFER) var |
+| `auth-plus` (guncellemesi), `kit-maintenance`, `ntt-skill-setup` | Kullanici karari (auth+ icerigine dokunulmuyor); bakim skill'i kit deposunun kendisi icin; rakip kurulumcu |
 
 Bilerek AYRISAN (alindi ama birebir degil): `sap-adt` (`__pycache__` farki + iki referans belgesindeki musteri yer tutuculari),
 `sap-adt-router-bridge` (bizde fazladan `adt_rfc_probe.py` var -- yukari akista yok),
