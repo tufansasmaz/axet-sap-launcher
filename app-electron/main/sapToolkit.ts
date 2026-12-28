@@ -560,6 +560,4 @@ export function listInstalledSkills(projectDir: string): InstalledSkillInfo[] {
   }
 }
 
-export function countInstalledSkills(projectDir: string): number {
-  return listInstalledSkills(projectDir).length;
-}
+

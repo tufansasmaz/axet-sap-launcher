@@ -33,10 +33,6 @@ export const TERMINAL_PANE_KINDS: readonly TerminalPaneKind[] = ["agent", "cmd",
 /** "+ Terminal" penceresinin türleri: düz kabuklar. Ajan "+ Ajan"dan ekleniyor. */
 export const SHELL_PANE_KINDS: readonly TerminalMode[] = ["cmd", "powershell"];
 
-export function isTerminalPaneKind(value: unknown): value is TerminalPaneKind {
-  return typeof value === "string" && (TERMINAL_PANE_KINDS as readonly string[]).includes(value);
-}
-
 /**
  * Kayıttaki bölme türü. Eski `axet` bölmesi motoru axet-code olan rolsüz bir
  * ajana dönüşüyor (spec 2026-10-17 ajan-alani §3). `agent` türünde ajan alanı

@@ -49,22 +49,6 @@ export type BrowserSendFailure =
   // Metin ajanin istem satirina yazildi ama Enter basilmadi (kullanici arada yazdi):
   // metin satirda duruyor, ekran goruntusu bu yuzden silinmiyor.
   | "notSubmitted";
-export const BROWSER_SEND_FAILURES: readonly BrowserSendFailure[] = [
-  "invalid",
-  "noWorkspace",
-  "noAgent",
-  "notRunning",
-  "busy",
-  "asking",
-  "typing",
-  "noPage",
-  "pageBusy",
-  "noRoot",
-  "captureFailed",
-  "tooLarge",
-  "writeFailed",
-  "notSubmitted"
-];
 export type BrowserSendResult = { ok: true; screenshot: string | null } | { ok: false; reason: BrowserSendFailure };
 
 export type LoadErrorKind = "dns" | "connection" | "certificate" | "other";

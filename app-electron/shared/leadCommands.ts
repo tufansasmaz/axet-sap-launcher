@@ -115,7 +115,6 @@ export type LeadCommand =
   | { cmd: "status" }
   | { cmd: "close"; to: string };
 
-export const LEAD_COMMANDS = ["spawn", "assign", "wait", "status", "close"] as const;
 export const LEAD_TASK_MAX = 1_500;
 export const LEAD_NAME_MAX = 40;
 /** Ajanın kabuk aracı uzun komutu kesebiliyor (ölçüm Tur 7: ~30 sn): varsayılan kısa, tekrar çağrılır. */

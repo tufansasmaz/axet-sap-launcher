@@ -79,10 +79,6 @@ export function dirKey(p: string): string {
   return process.platform === "win32" ? r.toLowerCase() : r;
 }
 
-export function sameProjectDir(a: string, b: string): boolean {
-  return dirKey(a) === dirKey(b);
-}
-
 /**
  * Sohbet klasörü ile onay oturumunun klasörü aynı ya da biri ötekinin içinde
  * (sohbet SAP projesinin alt klasöründe açılmış olabilir). Kardeş ya da

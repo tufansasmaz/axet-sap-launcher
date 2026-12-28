@@ -12,7 +12,6 @@ export interface MemoryRules {
 export const RULES_TEXT_MAX = 4_000;
 export const RULES_AGENTS_MAX = 60;
 export const RULES_DIGEST_MAX = 600;
-export const EMPTY_RULES: MemoryRules = { team: "", agents: {} };
 
 const PANE_REF = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
 type Scrub = (text: string) => string;
