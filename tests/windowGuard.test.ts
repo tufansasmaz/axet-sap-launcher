@@ -442,8 +442,8 @@ describe("ana pencere CSP'si (index.html)", () => {
     expect(csp.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
     expect(csp.get("font-src")).toEqual(["'self'", "data:"]);
     expect(csp.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
-    expect(csp.get("connect-src")).toEqual(["'self'", "http://localhost:*"]);
-    expect(csp.get("frame-src")).toEqual(["http://localhost:*"]);
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+    expect(csp.get("frame-src")).toEqual(["'none'"]);
     const all = [...csp.values()].flat();
     expect(all).not.toContain("'unsafe-eval'");
     expect(all).not.toContain("*");
@@ -456,7 +456,7 @@ describe("ana pencere CSP'si (index.html)", () => {
   it("geliştirme gevşetmesi yalnızca satır içi betik ve HMR websocket'i ekliyor", () => {
     const relaxed = cspOf(relaxCspForDev(html));
     expect(relaxed.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
-    expect(relaxed.get("connect-src")).toEqual(["'self'", "http://localhost:*", "ws://localhost:*"]);
+    expect(relaxed.get("connect-src")).toEqual(["'self'", "ws://localhost:*"]);
     for (const [name, sources] of csp) {
       if (name !== "script-src" && name !== "connect-src") expect(relaxed.get(name)).toEqual(sources);
     }
