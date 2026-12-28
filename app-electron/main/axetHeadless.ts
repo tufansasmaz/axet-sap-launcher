@@ -12,6 +12,7 @@
 
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync } from "node:fs";
 import { axetExeCheck } from "./axetExe";
 import { mt } from "./i18n";
 import type { AxetChatActivity, AxetChatProgress, AxetModelEntry } from "../shared/types";
@@ -247,6 +248,17 @@ function failedChild(err: Error): ChildLike {
 export function spawnAxetSafely(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): ChildLike {
   if (cmd === "axet-code" && axetExeCheck(opts.env).kind === "broken") return failedChild(new Error(mt("chat.axetBroken")));
   try {
+    // Varsayılan çalışma klasörü (Belgeler\aXet Code Sessions) hiç oluşmamış
+    // makinede yok olan cwd, spawn'ı "ENOENT" ile düşürüyordu (komut bulunamadı
+    // gibi görünür). Klasörü burada oluştur; oluşturulamazsa spawn'ın kendi
+    // hatası kullanıcıya iletilir.
+    if (opts.cwd && !existsSync(opts.cwd)) {
+      try {
+        mkdirSync(opts.cwd, { recursive: true });
+      } catch {
+        /* spawn hatası aşağıda raporlanır */
+      }
+    }
     return spawn(cmd, args, { cwd: opts.cwd, env: opts.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }) as unknown as ChildLike;
   } catch (err) {
     return failedChild(err instanceof Error ? err : new Error(String(err)));
