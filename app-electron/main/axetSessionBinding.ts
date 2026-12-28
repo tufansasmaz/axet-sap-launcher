@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -104,7 +104,9 @@ function persist(map: Map<string, AxetSessionBinding>): void {
     // Önce geçici dosya, sonra takas: yazma sırasında uygulama kapanırsa
     // yarım bir JSON kalmıyor.
     writeFileSync(tmp, payload, "utf8");
-    if (existsSync(file)) unlinkSync(file);
+    // Windows'ta renameSync hedefi atomik olarak değiştirir — önceden
+    // unlinkSync YAPMIYORUZ: unlink ile rename arasında çökme olursa dosya
+    // kaybolur. rename doğrudan üzerine yazar, bu atomik ve daha güvenli.
     renameSync(tmp, file);
   } catch {
     // Diske yazamamak bağı KAYBETTİRİR ama hiçbir şeyi bozmaz: bir sonraki
