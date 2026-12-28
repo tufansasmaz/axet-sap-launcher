@@ -6,7 +6,7 @@
 // Yol renderer'a GÖNDERİLMEZ: `data:reveal` yalnızca shell.openPath çağırır;
 // ekranda kullanıcı adı geçen tam yol görünmez.
 
-import { existsSync, readFileSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, statSync, readdirSync, unlinkSync, rmSync } from "node:fs";
 import type { ChatSessionsState, DataClearError } from "../shared/types";
 import path from "node:path";
 import { shell } from "electron";
@@ -49,12 +49,41 @@ export interface ChatSummary { count: number; bytes: number }
 export interface LogSummary { bytes: number }
 export interface SapWriteSummary { projects: number; bytes: number }
 export interface AxetDbSummary { count: number; bytes: number }
+export interface AttachmentsSummary { count: number; bytes: number }
 
 export interface DataSummary {
   chat: ChatSummary;
   log: LogSummary;
   sapWrite: SapWriteSummary;
   axetDb: AxetDbSummary;
+  attachments: AttachmentsSummary;
+}
+
+/**
+ * Panodan yapıştırılan eklerin özeti (chat-attachments klasörü).
+ */
+export function computeAttachmentsSummary(
+  userDataDir: string,
+  fs: FsAdapter = realFs
+): AttachmentsSummary {
+  const dir = path.join(userDataDir, "chat-attachments");
+  if (!fs.exists(dir)) return { count: 0, bytes: 0 };
+  let count = 0;
+  let bytes = 0;
+  try {
+    const names = fs.readdir(dir);
+    for (const name of names) {
+      const full = path.join(dir, name);
+      try {
+        const st = fs.stat(full);
+        if (st.isFile()) {
+          count++;
+          bytes += st.size;
+        }
+      } catch { /* erişilemeyen dosya */ }
+    }
+  } catch { /* readdir hatası */ }
+  return { count, bytes };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -235,6 +264,9 @@ export function chatFilePath(): string {
 }
 
 export function buildSummary(): DataSummary {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { app } = require("electron") as typeof import("electron");
+  const userDataDir = app.getPath("userData");
   const chatPath = chatFilePath();
   const chat = computeChatSummary(
     chatPath,
@@ -250,7 +282,10 @@ export function buildSummary(): DataSummary {
   const sapWrite = computeSapWriteSummary(baseDirs, realFs);
   const axetDb = computeAxetDbSummary(baseDirs, realFs);
 
-  return { chat, log, sapWrite, axetDb };
+  // Eklentiler (chat-attachments)
+  const attachments = computeAttachmentsSummary(userDataDir, realFs);
+
+  return { chat, log, sapWrite, axetDb, attachments };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -273,7 +308,9 @@ export function clearChatHistoryCore(
   cancelAll: () => void,
   dropPool: () => void,
   clearBindings: () => void,
-  fs: FsAdapter = realFs
+  fs: FsAdapter,
+  attachmentsDir?: string,
+  deleteAttachments?: (dir: string) => void
 ): { ok: boolean; error?: DataClearError } {
   // Önce oku — dosya varsa ama bozuksa/geçersizse ABORT, yan etki olmadan.
   let projects: unknown[] = [];
@@ -298,6 +335,15 @@ export function clearChatHistoryCore(
   dropPool();
   clearBindings();
 
+  // Eklentileri sil (opsiyonel)
+  if (attachmentsDir && deleteAttachments) {
+    try {
+      deleteAttachments(attachmentsDir);
+    } catch {
+      // Eklenti silme hatası sohbet temizlemeyi engellemez.
+    }
+  }
+
   const state: ChatSessionsState = { activeId: null, sessions: [], projects: projects as ChatSessionsState["projects"] };
   const result = save(state);
   if (!result.ok) {
@@ -309,6 +355,10 @@ export function clearChatHistoryCore(
 
 /** Gerçek çalışmada: Electron + chatStore.saveChatSessions. */
 export function clearChatHistory(): { ok: boolean; error?: DataClearError } {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { app } = require("electron") as typeof import("electron");
+  const userDataDir = app.getPath("userData");
+  const attachmentsDir = path.join(userDataDir, "chat-attachments");
   return clearChatHistoryCore(
     chatFilePath(),
     (p) => readFileSync(p, "utf8"),
@@ -316,7 +366,9 @@ export function clearChatHistory(): { ok: boolean; error?: DataClearError } {
     cancelAllChatMessages,
     dropAllPrewarmed,
     clearAllBindings,
-    realFs
+    realFs,
+    attachmentsDir,
+    (dir) => rmSync(dir, { recursive: true, force: true })
   );
 }
 
