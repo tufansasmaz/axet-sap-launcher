@@ -1,9 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { spawnDetached } from "./detachedSpawn";
 import { existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+const execFileAsync = promisify(execFile);
 import { guessInstanceNumber } from "./adtDiscovery";
+import { appLog } from "./appLog";
 import type { SapService, SapLogonOpenResult } from "../shared/types";
 
 // Eclipse ADT'nin "Open SAP GUI" eylemiyle aynı deneyim: SAP Logon'a hiç
@@ -147,7 +151,7 @@ interface PreflightResult {
 
 const PREFLIGHT_TIMEOUT_MS = 4000;
 
-function preflightCleanupSapGui(): PreflightResult {
+async function preflightCleanupSapGui(): Promise<PreflightResult> {
   const fallback: PreflightResult = { killedZombies: 0, killedStalePad: false, baseline: [] };
   const dir = mkdtempSync(path.join(os.tmpdir(), "axet-saplogon-pre-"));
   const scriptPath = path.join(dir, "preflight.ps1");
@@ -246,23 +250,23 @@ $baseline = @($windows | Where-Object { $_.Visible -and $_.Title -ne "SAP Logon 
 `;
   try {
     writeFileSync(scriptPath, script, "utf-8");
-    const stdout = execFileSync(
+    const { stdout } = await execFileAsync(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-      { timeout: PREFLIGHT_TIMEOUT_MS, windowsHide: true, encoding: "utf-8" }
+      { timeout: PREFLIGHT_TIMEOUT_MS, windowsHide: true }
     );
     const parsed = JSON.parse(stdout.trim());
     const baselineRaw = parsed.baseline;
     const baseline = Array.isArray(baselineRaw) ? baselineRaw.map(String) : baselineRaw ? [String(baselineRaw)] : [];
     if (parsed.killedZombies > 0 || parsed.killedStalePad) {
-      console.log("[sapLogon] preflight cleanup", { killedZombies: parsed.killedZombies, killedStalePad: parsed.killedStalePad });
+      appLog("sapLogon.preflight", { killedZombies: parsed.killedZombies, killedStalePad: parsed.killedStalePad });
     }
     return { killedZombies: Number(parsed.killedZombies) || 0, killedStalePad: Boolean(parsed.killedStalePad), baseline };
   } catch (err) {
     // Preflight'ın kendisi başarısız olsa bile (PowerShell yok, zaman
     // aşımı, vb.) asıl "aç" akışını BLOKLAMIYORUZ — sadece temizlik/baseline
     // atlanır, en kötü durumda eski davranışa (baseline boş) düşülür.
-    console.error("[sapLogon] preflight cleanup failed, continuing without it", err);
+    appLog("sapLogon.preflight.hata", { hata: (err as Error).message });
     return fallback;
   } finally {
     try {
@@ -416,10 +420,10 @@ Remove-Item -LiteralPath "${dir.replace(/\\/g, "\\\\")}" -Force -Recurse -ErrorA
       "cmd.exe",
       ["/c", "start", "", "/min", "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
       { stdio: "ignore", windowsHide: true },
-      (err) => console.error("[sapLogon] foreground watcher failed to start", err)
+      (err) => appLog("sapLogon.onyuzIzci.hata", { hata: (err as Error).message })
     );
   } catch (err) {
-    console.error("[sapLogon] foreground watcher failed to start", err);
+    appLog("sapLogon.onyuzIzci.hata", { hata: (err as Error).message });
   }
 }
 
@@ -437,21 +441,21 @@ export function canOpenInSapLogon(service: SapService): boolean {
   return Boolean(service.type !== "BTP/CLOUD" && service.host && service.port);
 }
 
-export function openInSapLogon(service: SapService, sapShcutOverride?: string | null): SapLogonOpenResult {
+export async function openInSapLogon(service: SapService, sapShcutOverride?: string | null): Promise<SapLogonOpenResult> {
   const route = buildDirectRoute(service);
   if (!route) {
-    console.error("[sapLogon] missingHostOrPort", { host: service.host, port: service.port });
+    appLog("sapLogon.eksikHostPort", { host: service.host, port: service.port });
     return { ok: false, reason: "missingHostOrPort" };
   }
 
   const sapShcutPath = findSapShcutPath(sapShcutOverride);
   if (!sapShcutPath) {
-    console.error("[sapLogon] sapShcutNotFound", { sapShcutOverride });
+    appLog("sapLogon.sapShcutBulunamadi", { sapShcutOverride });
     return { ok: false, reason: "sapShcutNotFound" };
   }
   const sapGuiPath = findExecutableNear(sapShcutPath, "SAPgui.exe") ?? findExecutableNear(sapShcutPath, "sapgui.exe");
   if (!sapGuiPath) {
-    console.error("[sapLogon] sapGuiNotFound near", sapShcutPath);
+    appLog("sapLogon.sapGuiBulunamadi", { yakin: sapShcutPath });
     return { ok: false, reason: "sapShcutNotFound" };
   }
 
@@ -460,7 +464,7 @@ export function openInSapLogon(service: SapService, sapShcutOverride?: string | 
   // ÖNCE, senkron çalışır: eski bir instance'ın tekil-instance kilidini
   // tutmaya devam etmesi ihtimaline karşı, yeni `SAPgui.exe` çağrısından
   // önce o kilidin temizlenmiş olması gerekiyor.
-  const preflight = preflightCleanupSapGui();
+  const preflight = await preflightCleanupSapGui();
 
   // Başlatma hatası eşzamansız da gelebilir (yetki/politika engeli);
   // dinleyicisiz bir `error` olayı yığın izi penceresi açıyordu (bkz.
@@ -468,7 +472,7 @@ export function openInSapLogon(service: SapService, sapShcutOverride?: string | 
   let spawnError = "";
   const started = spawnDetached(sapGuiPath, [route.routeString, route.instanceNr], { stdio: "ignore", windowsHide: false }, (err) => {
     spawnError = err.message;
-    console.error("[sapLogon] spawn failed", err);
+    appLog("sapLogon.spawnHata", { hata: (err as Error).message });
   });
   if (!started) return { ok: false, reason: "spawnError", detail: spawnError };
   spawnForegroundWatcher(preflight.baseline);
