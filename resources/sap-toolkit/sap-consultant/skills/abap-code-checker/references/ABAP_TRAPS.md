@@ -45,6 +45,11 @@ where-used search, not as a list to trust blind:
 
 A range declared locally inside the method is fine and needs none of this.
 
+**The same save-time rejection for a derived RAP type** (reported by another team on BASIS
+816, not measured on ours): `IMPORTING is_failed TYPE RESPONSE FOR FAILED <bdef>` in a
+global class. Name the type first — `TYPES ty_failed TYPE RESPONSE FOR FAILED EARLY <bdef>.`
+— and type the parameter with `ty_failed`.
+
 ---
 
 ## 2 · `FOR ALL ENTRIES` with `GROUP BY`
@@ -156,7 +161,23 @@ Four shapes that survive the linter and the syntax check and die on activation.
 
 ---
 
-**Provenance.** Adapted 2026-08-19 from the ARC-1 kit's
+## 6 · `WRITE ... TO` in a number that leaves the system
+
+**Symptom.** A JSON or OData call works for small amounts and answers HTTP 400 from 1,000
+up, or only for some users.
+
+**Cause.** `WRITE lv_qty TO lv_text` formats for a screen: it uses the user's decimal
+notation, so 1111 becomes `1.111,000` or `1,111.000`. `Edm.Decimal` accepts neither.
+
+**Replacement.** Let the serializer do it (`/ui2/cl_json`), or use a string template:
+`|{ lv_qty }|` gives a decimal point, no grouping and a leading minus. A plain assignment
+to a `string` keeps ABAP's trailing minus (`5.00-`), which an API rejects too.
+`WRITE ... TO` stays right for a list, a form or a mail a person reads.
+
+---
+
+**Provenance.** §6 and the RAP type in §1: added 2026-12-22 after reading Ozgur Yilmaz's
+axet-template (MIT, v0.5.25), in our own words. §1–§5: adapted 2026-08-19 from the ARC-1 kit's
 `playbook/04-abap-coding-patterns.md`, which recorded each of these against a live system.
 Reorganised around symptom → cause → replacement, the two summary tables that restated
 their own sections dropped, and the range-table-type list marked as one system's evidence

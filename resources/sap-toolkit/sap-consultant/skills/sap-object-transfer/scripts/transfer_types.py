@@ -122,8 +122,8 @@ TADIR_TYPE_MAP = {
 NOT_VIA_ADT = {
     "DYNP": "screen / dynpro - travels in the transport, or screen-gen",
     "TABU": "table CONTENTS - neither ADT nor abapGit moves rows",
-    "SFPF": "Adobe form - use adobe-gen",
-    "SFPI": "Adobe interface - use adobe-gen",
+    "SFPF": "Adobe form - use adobe-gen fp_copy.py (interface first)",
+    "SFPI": "Adobe interface - use adobe-gen fp_copy.py",
     "TRAN": "transaction code",
     "ENHO": "enhancement implementation",
     # Added 2026-08-13 from a live extract of ZGNL_PP_001. It was the first type
@@ -133,8 +133,17 @@ NOT_VIA_ADT = {
     # BY SOMEBODY. Regeneration is a person opening SE54 on the target, and until
     # this line existed nothing in the delivery said so, which is how a table
     # arrives complete and unmaintainable.
+    # 2026-12-15, DAD -> NR4: a table's field value help. ADT answers a search help
+    # with a SAP GUI link only; the table then will not activate on the target
+    # ("Search help ... not active").
+    "SHLP": "search help - ADT cannot write one: sap-classic-objects shlp-create "
+            "(one parameter, simple) or SE11; create it before the tables that use it",
     "TOBJ": "table maintenance (SE54) - regenerate it on the TARGET; the "
             "TABLEFRAME_/TABLEPROC_ modules are not copied either",
+    # 2026-12-16, DAD -> NR4: one class and five objects with ACTVT only.
+    "SUSC": "authorization object class - sap-classic-objects auth-class-create",
+    "SUSO": "authorization object - sap-classic-objects auth-create (fields, activities); "
+            "its class first",
 }
 
 
@@ -193,7 +202,9 @@ def object_uri(code: str, name: str) -> str | None:
     if not path:
         return None
     n = name.upper() if code in UPPERCASE_IN_URL else name.lower()
-    return "/sap/bc/adt/%s/%s" % (path, n)
+    # A namespaced name travels encoded: /sap/bc/adt/ddic/dataelements/%2fibp%2f...
+    # Unencoded, ADT answers 404 (DAD, /IBP/ETS_* data elements, 2026-12-15).
+    return "/sap/bc/adt/%s/%s" % (path, n.replace("/", "%2f"))
 
 
 def kit_type_for(code: str) -> str | None:
@@ -239,3 +250,57 @@ def order_of(code: str, parent_fugr: str | None = None,
     if code == "CLAS" and behavior_pool:
         return DEPLOY_ORDER["CLAS_BEHAVIOR_POOL"]
     return DEPLOY_ORDER.get(code, 50)
+
+
+# SAP truncates over-long names rather than refusing them, which is how a wrong
+# object name reaches a system without anyone typing it. The plan FLAGS instead of
+# truncating: a silently shortened name is exactly the kind of thing nobody
+# notices until the object is already in a transport.
+# Per-type name limits. TABL really is 16 -- a transparent table name cannot be
+# longer -- but a STRUCTURE may be 30, and treating them alike flagged healthy
+# names as too long (the source itself carries a 29-character structure).
+# FUGR 26 leaves room for SAP's L<FG><suffix> includes. A report or include is 30
+# through ADT: SE38 takes 40, but ADT's create refuses 31 and more ("Program name
+# too long", NR4 and NS4, 2026-12-15) -- the 40 written here on 2026-12-14 let a
+# 32-character include into a plan. TRAN 20 and the lock object's 16 are the
+# SE93/SE11 limits.
+MAX_LEN = {"TABL": 16, "MSAG": 20, "FUGR": 26, "TRAN": 20, "ENQU": 16,
+           "PROG": 30, "INCL": 30}
+MAX_LEN_DEFAULT = 30
+
+
+def too_long(name: str, code: str) -> str:
+    """The flag for a name over its type's limit, or "" when it fits."""
+    limit = MAX_LEN.get(code, MAX_LEN_DEFAULT)
+    if len(name) <= limit:
+        return ""
+    return ("proposed name is %d chars, max %d for %s - shorten it here, "
+            "SAP would truncate silently" % (len(name), limit, code))
+
+
+# Which names share one namespace on SAP. Two objects collide only inside one of
+# these: a message class ZX and a transaction ZX live side by side (NR4,
+# 2026-12-14: eleven message classes were "blocked: exists" by another customer's
+# transaction codes), but a table and a data element cannot share a name, nor a
+# program and an include. Anything not listed is its own namespace.
+NAMESPACE = {
+    "PROG": "PROG", "INCL": "PROG",
+    "CLAS": "CLIF", "INTF": "CLIF",
+    "TABL": "DDTYPE", "STRU": "DDTYPE", "TTYP": "DDTYPE", "DTEL": "DDTYPE",
+    "VIEW": "DDTYPE", "DDLS": "DDTYPE", "STOB": "DDTYPE",
+}
+
+
+def namespace_of(code: str) -> str:
+    code = (code or "").upper()
+    return NAMESPACE.get(code, code)
+
+
+def same_namespace(row_code: str, hit_adt_type: str) -> bool:
+    """Does a search hit of ADT type `hit_adt_type` (e.g. TRAN/T) take the name
+    a plan row of `row_code` needs? An unreadable hit type counts as a clash."""
+    if not hit_adt_type:
+        return True
+    hit = code_for(hit_adt_type) or hit_adt_type.split("/")[0].upper()
+    return namespace_of(hit) == namespace_of(row_code)
+

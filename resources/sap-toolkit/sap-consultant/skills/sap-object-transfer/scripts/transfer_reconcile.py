@@ -8,12 +8,10 @@ it exists to catch is the quiet one -- an object that landed but never activated
 a service binding that activated but was never published, a name that was renamed
 everywhere except in the one place that mattered.
 
-Needs the persistent MCP session (read-only tools only):
+Needs the project's own MCP session (read-only tools only), whose port and token are on
+record (transfer_session.py); `adt_call.py --ensure-server` starts it.
 
-    ADT_CWD="$PWD" ABAP_HTTP_TOKEN=<token> \\
-      py plugins/sap-consultant/skills/sap-adt/scripts/adt_mcp_server.py --http --port 8786
-
-    py transfer_reconcile.py --plan .transfer/zrea/plan.yaml --port 8786 --token <token>
+    py transfer_reconcile.py --plan .transfer/zrea/plan.yaml
 
 Writes reports/reconcile.md next to the plan.
 Exit 0 = everything the plan promised is on the target and healthy.
@@ -23,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import urllib.error
@@ -47,6 +44,8 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_HERE.parents[1] / "sap-adt" / "scripts"))
 
+import deploy_check as dc  # noqa: E402
+from transfer_session import START_HINT, session_address  # noqa: E402
 from transfer_types import kit_type_for  # noqa: E402
 
 try:
@@ -113,24 +112,39 @@ def fetch_source(session, name: str, code: str) -> tuple[str, str]:
     return "", err
 
 
+def group_gaps(session, o: dict, inactive: set) -> list[list[str]]:
+    """A gap row per planned include and module of a group that is missing, inactive or not
+    readable. Presence only: the deploy formats a module, so a text comparison would show
+    drift nobody made. Until 2026-12-23 the group's own name was all that was checked."""
+    group, opts = str(o["to"]).upper(), o.get("opts") or {}
+    parts = [(("L" + group + str(i).upper()[len("L" + str(o["from"])):]), "FINC", "include", "")
+             for i in opts.get("includes") or []]
+    parts += [(str(fm.get("to", "")).upper(), "FUNC", "function", group)
+              for fm in opts.get("function_modules") or []]
+    out = []
+    for name, code, kit_type, parent in parts:
+        if name in inactive:
+            out.append([name, code, "INACTIVE", "part of %s: on the system but not activated" % group])
+            continue
+        source, err = dc.read_target(session, name, kit_type, parent)
+        if err:
+            out.append([name, code, "UNREADABLE", "part of %s: %s" % (group, err)])
+        elif source is None:
+            out.append([name, code, "MISSING", "part of %s: not found on the target" % group])
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan", required=True)
-    # 8786 is the port the published aXet.code setup tells a technical
-    # consultant to start the wrapper on. Defaulting to anything else makes the
-    # consultant supply a number they have no reason to know.
-    ap.add_argument("--port", type=int, default=8786)
-    # Optional: the server accepts ABAP_HTTP_TOKEN, so the same variable that
-    # started it answers here. --token stays for a session started elsewhere.
-    ap.add_argument("--token", default=os.environ.get("ABAP_HTTP_TOKEN", ""))
+    # Both optional: the project's recorded session is used (transfer_session.py).
+    ap.add_argument("--port", type=int, help="only for a session started by hand")
+    ap.add_argument("--token", help="only for a session started by hand (or ABAP_HTTP_TOKEN)")
     args = ap.parse_args()
 
-    if not args.token:
-        sys.exit("[FAIL] no token. Either export ABAP_HTTP_TOKEN (the same value "
-                 "the MCP server was started with) or pass --token.")
-
     plan_path = Path(args.plan).resolve()
+    port, token = session_address(plan_path, args.port, args.token, writes=False)
     base = plan_path.parent
     plan = yaml.safe_load(plan_path.read_text(encoding="utf-8"))
     target = plan.get("target") or {}
@@ -140,11 +154,11 @@ def main() -> None:
     log("RECONCILE  %s" % plan_path.name)
     log("=" * 66)
 
-    s = Session(args.port, args.token)
+    s = Session(port, token)
     try:
         h = s.health()
     except Exception as e:
-        sys.exit("[FAIL] no MCP session on port %d (%s)." % (args.port, str(e)[:120]))
+        sys.exit("[FAIL] no MCP session on port %d (%s). %s" % (port, str(e)[:120], START_HINT))
     log("  session  %d tools" % h.get("tool_count", 0))
 
     # Same landscape guard as the deploy. Reconciling against the wrong system
@@ -161,12 +175,23 @@ def main() -> None:
     # the failure most likely to be mistaken for success: the object is there, it
     # reads back correctly, and it does not run.
     inactive = set()
-    res = s.call("adt_inactive_objects")
+    res = s.call("adt_inactive_objects", all_users=True)
+    own = isinstance(res, dict) and not res.get("ok", True)
+    if own:
+        # Everybody's list is a table read, which some systems do not allow. SAP's own list
+        # answers there: this user's objects, which are the ones the deploy left behind.
+        res = s.call("adt_inactive_objects")
     for row in (res.get("objects") or res.get("inactive") or []) if isinstance(res, dict) else []:
         n = (row.get("name") if isinstance(row, dict) else str(row)) or ""
         if n:
             inactive.add(n.upper())
-    log("  inactive objects on the system: %d" % len(inactive))
+    # A failed read (a dropped connection) is not "nothing is inactive".
+    unread = "" if isinstance(res, dict) and res.get("ok", True) else (
+        str((res.get("message") or res.get("error")) if isinstance(res, dict) else res)[:160])
+    if unread:
+        log("  inactive objects on the system: NOT READ (%s)" % unread)
+    else:
+        log("  inactive objects %s: %d" % ("of this user" if own else "on the system", len(inactive)))
     log()
 
     ok_rows, gaps, deferred, present_only, excluded = [], [], [], [], []
@@ -239,6 +264,12 @@ def main() -> None:
                 present_only.append([name, code,
                                      "present and active - %d message(s) NOT verified"
                                      % len((o["opts"]["messages"]))])
+            elif code == "FUGR" and (o.get("opts") or {}).get("function_modules") \
+                    and not o.get("select"):
+                present_only.append([name, code, "present and active - its modules were not part "
+                                                 "of this run and were NOT checked"])
+            elif code == "FUGR" and (parts := group_gaps(s, o, inactive)):
+                gaps.extend(parts)
             else:
                 ok_rows.append([name, code, "present and active (no source to compare)"])
             continue
@@ -269,6 +300,14 @@ def main() -> None:
                          "on the target but not what this transfer sent "
                          "(%d vs %d chars)" % (len(live), len(sent.read_text(encoding='utf-8')))])
 
+    if unread:
+        gaps.append(["(all objects)", "-", "ACTIVATION NOT CHECKED",
+                     "the inactive-object list could not be read (%s) - run reconcile again" % unread])
+        # Published bindings were checked on their own; nothing else counts as verified.
+        present_only = [[n, c, v.replace("present and active", "present") + " - activation NOT checked"]
+                        for n, c, v in present_only + [r for r in ok_rows if r[1] != "SRVB"]]
+        ok_rows = [r for r in ok_rows if r[1] == "SRVB"]
+
     # --- report ---------------------------------------------------------------
     def table(rows, head):
         out = ["| " + " | ".join(head) + " |",
@@ -297,9 +336,10 @@ def main() -> None:
            "not done either; nothing here has been checked on the target.", ""]
     md += (table(deferred, ["object", "type", "via", "note"]) if deferred
            else ["_None._"])
-    md += ["", "## Present but not compared", "",
-           "On the target and active, but this transfer produced no payload for them",
-           "(already there, deselected). Presence is all that is claimed.", ""]
+    md += ["", "## Present but not compared", ""]
+    md += (["On the target, but whether they are active could not be read.", ""] if unread else
+           ["On the target and active, but this transfer produced no payload for them",
+            "(already there, deselected). Presence is all that is claimed.", ""])
     md += (table(present_only, ["object", "type", "verdict"]) if present_only
            else ["_None._"])
     md += ["", "## Deliberately excluded", "",

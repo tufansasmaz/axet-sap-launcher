@@ -1,3 +1,26 @@
+scripts/data/hub.db is a projection (type, name, display name, sub-type, version,
+state, description, last-modified date) of the public catalog of the SAP Business
+Accelerator Hub, https://api.sap.com, as listed on the date in
+scripts/data/_meta.json. The catalog metadata belongs to SAP SE; the hub's terms of
+use apply to it, as its own footer links them:
+  Terms of Use: https://help.sap.com/viewer/c8d59beee28140499436402f31a98063/Cloud/en-US
+  Copyright:    https://www.sap.com/corporate/en/legal/copyright.html
+It is not covered by the Apache licence below and is used only to search for
+candidates by keyword.
+
+------------------------------------------------------------------------------
+
+scripts/data/release.db is a projection (object type, name, function group,
+application component, release state, successors) of SAP's Cloudification
+Repository, https://github.com/SAP/abap-atc-cr-cv-s4hc, at the commit named in
+scripts/data/_meta.json. Copyright 2020-2023 SAP SE or an SAP affiliate company and
+project abap-atc-cr-cv-s4hc contributors. Licensed under the Apache License,
+Version 2.0; the licence text from that commit is scripts/data/LICENSE.txt. The
+data was converted from JSON to SQLite and reduced to the fields above by the
+kit's scripts/sync_clean_core_index.py; it is otherwise unmodified.
+
+------------------------------------------------------------------------------
+
 references/WRITE_API.md is adapted from axet-template by Ozgur Yilmaz
 (https://github.com/ozgurylmz34/axet-template): skills-sap/sap-dev/references/write-api-selection.md.
 It is used under the MIT licence below.

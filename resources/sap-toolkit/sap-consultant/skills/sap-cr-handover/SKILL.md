@@ -65,6 +65,8 @@ nobody mentioned, and the estimate that came in at 36%.
 If the CR was scoped with `sap-cr-scope`, keep working on the same case — the estimate is
 already on it and this skill is what closes the loop:
 
+`case.py` is a plugin-root script: `${CLAUDE_PLUGIN_ROOT}/scripts/case.py` under Claude Code, `<PLUGIN_ROOT>/scripts/case.py` in an installed copy (aXet.code; the managed block at the top names `PLUGIN_ROOT`).
+
 ```bash
 py "${CLAUDE_PLUGIN_ROOT}/scripts/case.py" set --case cr/CR-2291 --phase handover
 ```

@@ -642,7 +642,16 @@ function buildContextMarkdown(
   // ajan bir `GR_TIER` reddini arıza sanıp etrafından dolaşmaya kalkmasın diye
   // burada adıyla anılıyorlar.
   const writeSkillsInstalled = skillInstall.installed.filter((n) =>
-    ["screen-gen", "adobe-gen", "abapgit-deploy", "sap-object-transfer"].includes(n)
+    [
+      "screen-gen",
+      "adobe-gen",
+      "abapgit-deploy",
+      "sap-object-transfer",
+      "sap-tcode-tmg-gen",
+      "sap-badi-impl-gen",
+      "sap-numrange-gen",
+      "abap-unit-test"
+    ].includes(n)
   );
   const adtSkillName = writable ? "sap-adt" : "sap-adt-readonly";
   const adtServerScript = adtServerScriptFor(writable).rel.join("/");
@@ -695,7 +704,7 @@ ${
             : `
 - Yazan skill'ler (${writeSkillsInstalled.map((n) => `\`%${n}\``).join(", ")}) kurulu ama bu sistem DEV değil: SAP'a yazmaya kalktıkları anda \`REFUSED [GR_TIER]\` / \`guardrail_violation\` ile reddederler. Bu bir arıza DEĞİL, bilinçli kapı (kullanıcı kararı: yazma yalnızca DEV sistemde). Kapıyı aşmaya, \`.conn_adt\`'ı düzenlemeye ya da aynı işi genel SAP GUI komutlarıyla yapmaya KALKMA. Okuyan modlar (ör. screen-gen/adobe-gen \`READ\`) serbest. Kullanıcı bu sistemde geliştirme istiyorsa sistemi NTT Studio'da DEV olarak işaretlemesi gerekir.`
       }
-- \`%office-*\` skilleri (excel, pdf, pptx, docx, slides, manual) — Office doküman üretimi/analizi. Kurulan kopyadan çalıştırılabilirler: paylaşılan \`lib/\` ve \`scripts/\` klasörleri artık skill'lerin yanına kuruluyor, yani göreli \`lib/redact.py\` çağrısı kurulu yolda da çözülüyor. (\`--redact-pii\` bu yüzden sessizce devre dışı kalmıyor; TCKN/vergi no maskelemesi ona bağlı.)
+- \`%office-*\` skilleri (excel, pdf, pptx + slayt, docx, manual) — Office doküman üretimi/analizi. Kurulan kopyadan çalıştırılabilirler: paylaşılan \`lib/\` ve \`scripts/\` klasörleri artık skill'lerin yanına kuruluyor, yani göreli \`lib/redact.py\` çağrısı kurulu yolda da çözülüyor. (\`--redact-pii\` bu yüzden sessizce devre dışı kalmıyor; TCKN/vergi no maskelemesi ona bağlı.)
 - Python bağımlılıkları kurulu değilse (\`ModuleNotFoundError\`), kullanıcıya \`pip install -r "${skillInstall.toolkitRoot}\\requirements.txt"\` çalıştırmasını söyle.`
     : `- SAP Toolkit bulunamadı — skill kurulumu atlandı. Sadece \`.conn_adt\` + \`adt-tool.ps1\` (PowerShell tabanlı, sınırlı, salt okunur) kullanılabilir; SAP'a yazma yolu yok.`;
 

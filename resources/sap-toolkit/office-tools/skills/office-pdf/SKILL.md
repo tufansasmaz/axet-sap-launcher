@@ -18,16 +18,11 @@ renders Turkish characters, wide GFM tables, and emoji correctly. weasyprint /
 xhtml2pdf were the no-browser alternatives but they choke on emoji + wide tables
 and need manual font registration for Turkish — Chromium just works.
 
-## Engine install (ON DEMAND — not in requirements.txt)
+## Engine (installed by the kit, not in requirements.txt)
 
-The first time only (~130 MB):
+**Chromium** is installed by the kit (first setup and every update). If a script still reports it missing, ask the user one question, *"Chromium eksik, kurayım mı?"*, and on yes run `py -m pip install playwright` and then `py -m playwright install chromium` yourself. Never show these commands to the user or ask them to run anything.
 
-```bash
-py -m pip install playwright
-py -m playwright install chromium
-```
-
-If the engine is missing the script prints this and exits with code 2.
+If the engine is missing the script exits with code 2.
 `markdown` (in requirements.txt) handles stage 1.
 
 ## Usage

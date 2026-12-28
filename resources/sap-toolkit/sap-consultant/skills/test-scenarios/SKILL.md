@@ -8,8 +8,8 @@ description: >
   upgrade or regression needs a test scope somebody can defend. Reads SAP
   read-only and never creates a business document. Triggers: test senaryosu,
   test senaryoları, test planı, test kapsamı, regresyon testi, UAT kapsamı,
-  hangi belge türleri, belge türü analizi, test scenarios, test coverage,
-  regression scope.
+  hangi belge türleri, belge türü analizi, HR test senaryosu, bordro/zaman/seyahat
+  test senaryosu, test scenarios, test coverage, regression scope.
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(py:*), Bash(python:*)
 ---
 
@@ -40,9 +40,14 @@ technical consultant's, and deliberately outside this skill: the roles that carr
 it run SAP read-only, and writing business documents is a different risk class
 from anything else in the kit.
 
+**Which one:** this skill decides WHAT to test and reports coverage; to RUN a test case in SAP
+GUI for HTML step by step, with screenshots and the house test document, use `process-test`.
+
 ---
 
 ## The three steps
+
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
 
 ### 1. Scan — what does the system use?
 
@@ -51,8 +56,12 @@ py <test-scenarios>/scripts/scan_doc_types.py --module MM \
    --cwd "C:\project" --json types.json
 ```
 
-Modules: `MM`, `SD`, `FI`. Language defaults to `T` (Turkish); `--language E`
-for English descriptions.
+Modules: `MM`, `SD`, `FI`, and for HR `PA` (personnel actions, payroll areas), `PT` (absence and
+attendance types, quotas), `PY` (wage types in IT0014/IT0015), `TV` (travel expense types).
+Language defaults to `T` (Turkish, English where a text is missing); `--language E` for English.
+**HR:** the scenarios to write for each kind, run with `hr-test-data` and read back by the kit, are in
+[`references/HR_SCENARIOS.md`](references/HR_SCENARIOS.md). An HR code shown with two texts means
+different things in different groupings; that file says how to pick.
 
 Output is one row per document type with its description and record count,
 ordered by count:
@@ -82,7 +91,11 @@ This half is judgement, so it is yours, not a script's. From the scan:
   tester what to do; "NB" does not.
 - Each scenario carries a **TC-ID**, the steps, and the expected result.
 
-Write them where the project keeps them — a Markdown file the consultant owns.
+Write them into the project's `docs/_Project/Test-Scope/` folder — the one docs layout every document
+skill writes into ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md);
+`py <test-scenarios>/scripts/docs_layout.py dir --type Test-Scope` prints it) — a Markdown file the
+consultant owns. The results CSV and `kapsam.md` go there too; `types.json` is intermediate and
+goes to `work/test-scenarios/`.
 `office-docx` or `office-pdf` turns it into a deliverable when it has to leave
 the team.
 
@@ -104,7 +117,7 @@ tc_id,module,doc_kind,type_code,scenario,expected,actual,status,document_no,test
 TC-MM-001,MM,Satınalma siparişi,NB,Standart SAS oluştur,Belge kaydedilir,Kaydedildi,PASS,4500000999,DOZ,2026-09-04,
 ```
 
-`status` is `PASS`, `FAIL` or `BLOCKED`. Fill `doc_kind` with the name the scan
+`status` is `PASS`, `FAIL` or `BLOCKED`; only `PASS` and `FAIL` count as tested. Fill `doc_kind` with the name the scan
 printed ("Satınalma siparişi") — the same type code lives in more than one
 document kind, and without it a scenario counts towards both.
 
@@ -165,3 +178,4 @@ query dead, and one of the error messages actively misleads.
 - `scripts/coverage.py` — scan + results → Markdown coverage report.
 - `references/open-sql.md` — Open SQL dialect notes, the text-table keys, and
   how to add a module.
+- `references/HR_SCENARIOS.md` — the HR scenario library: per kind, the kit commands and what is read back.

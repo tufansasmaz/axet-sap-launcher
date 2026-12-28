@@ -186,7 +186,7 @@ py .../quality.py gate --run quality/... --gate unit --status pass \
 ```
 ```
 unit: warn  (pass → warn)
-  ⚑ 0 test çalıştı — bu bir GEÇTİ değil. Nesnenin birim testi yok.
+  ⚑ 0 test çalıştı — bu bir GEÇTİ değil. Nesnenin birim testi yok ya da SAP testleri atladı.
 ```
 
 The class has no test class at all. The board now says ⚠️ with that sentence in the cell,

@@ -112,8 +112,20 @@ def _limit_rows(case: Path) -> list[dict]:
 def cmd_new(args: argparse.Namespace) -> int:
     case = Path(args.dir) / _slug(args.ticket)
     if case.exists() and not args.force:
-        print(f"refusing to overwrite existing case: {case}", file=sys.stderr)
+        print(f"refusing to overwrite existing case: {case}\n"
+              "  --force starts an empty case and keeps the old one beside it.", file=sys.stderr)
         return 2
+    if case.exists():
+        # The journal holds the data-scope grant and the ledger is append-only: neither may be
+        # wiped, nor the old evidence count for the new case. As quality.py does (2026-12-22).
+        old = case.with_name(f"{case.name}.{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}")
+        try:
+            case.rename(old)
+        except OSError as exc:
+            print(f"the old case could not be moved aside, nothing was changed: {exc}\n"
+                  "  Close what has a file of it open and try again.", file=sys.stderr)
+            return 2
+        print(f"old case kept: {old}", file=sys.stderr)
     (case / "evidence" / "raw").mkdir(parents=True, exist_ok=True)
     (case / "report").mkdir(parents=True, exist_ok=True)
 

@@ -8,10 +8,14 @@ ADT_SAP_URL. Use this script only for the one failure it exists for:
     writable, and a strict ADT client refuses to continue. The write itself
     succeeds; only the client-side pre-check is wrong.
 
-This script does not read that field, so it gets the change in. It also carries
-NONE of the engine's guards -- no ghost-transport prevention, no source-drift
-check, no Z/Y namespace guard, no writable-tier check. Every use is a manual
-decision: name the transport yourself, and check the object afterwards.
+This script does not read that field, so it gets the change in. It carries NONE
+of the engine's object guards -- no ghost-transport prevention, no source-drift
+check, no Z/Y namespace guard. Every use is a manual decision: name the
+transport yourself, and check the object afterwards. The one guard it does carry
+is the engine's write gate (guardrails.write_refusal: ADT_READONLY, then the tier
+from .conn_adt or the workspace risk in .ntt-profile.yaml; DEV only), asked for
+the project folder (ADT_CWD, else the current folder) before the LOCK; exit 3
+when it refuses.
 
 Requires the bridge (adt_rfc_bridge.py) to be running.
 
@@ -23,6 +27,7 @@ Stdlib only, on purpose: it has to run on a consultant machine with nothing
 installed but Python.
 """
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -69,7 +74,57 @@ def call(method, path, headers=None, body=None):
         return exc.code, exc.read()
 
 
+def _engine_scripts():
+    """sap-adt's scripts: next to this skill, else where its SKILL.md's SCRIPTS_DIR says."""
+    skills = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    here = os.path.join(skills, "sap-adt", "scripts")
+    if os.path.isdir(here):
+        return here
+    try:
+        with open(os.path.join(skills, "sap-adt", "SKILL.md"), encoding="utf-8",
+                  errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("> SCRIPTS_DIR:"):
+            p = line.split(":", 1)[1].strip()
+            return p if os.path.isdir(p) else None
+    return None
+
+
+def write_refusal(what):
+    """The engine's write gate for the project folder (ADT_CWD, else the current one)."""
+    scripts = _engine_scripts()
+    if scripts and scripts not in sys.path:
+        sys.path.append(scripts)
+    try:
+        import guardrails
+        return guardrails.write_refusal(what=what,
+                                        conn_dir=os.environ.get("ADT_CWD") or os.getcwd())
+    except (ImportError, AttributeError) as exc:
+        return ("[REFUSED] %s: the sap-adt engine's write gate could not be loaded (%s). "
+                "Nothing was sent to SAP." % (what, type(exc).__name__))
+
+
+def still_inactive(report):
+    """Names in an ioc:inactiveObjects answer: SAP activated NOTHING and lists what has to be
+    activated together. Empty when the answer is not that one."""
+    if "inactiveObjects" not in report:
+        return []
+    names = []
+    for ref in re.findall(r"<(?:\w+:)?ref\b[^>]*>", report):
+        attrs = dict(re.findall(r'(?:\w+:)?(name|type)="([^"]*)"', ref))
+        if attrs.get("name") and "/RQ" not in attrs.get("type", ""):    # /RQ: the request itself
+            names.append(attrs["name"])
+    return list(dict.fromkeys(names)) or ["(SAP named none)"]
+
+
 def write_object(objtype, name, source_file, transport=None):
+    refused = write_refusal("bridge write of %s %s" % (objtype.upper(), name.upper()))
+    if refused:
+        print(refused)
+        return 3
     objtype = objtype.upper()
     if objtype not in PATHS:
         sys.exit("ERROR: unsupported type %s (have %s)" % (objtype, ", ".join(sorted(PATHS))))
@@ -114,6 +169,9 @@ def write_object(objtype, name, source_file, transport=None):
         report = body.decode("utf-8", "replace")
         if code >= 300 or "<chkl:messages" in report or 'severity="E"' in report:
             print("ACTIVATION REPORTED PROBLEMS (%d):\n%s" % (code, report[:1200]))
+        elif still_inactive(report):
+            print("NOT ACTIVATED: the source is saved, the old version still runs. Still inactive: "
+                  "%s. Activate them together (SE80, or adt_activate)." % ", ".join(still_inactive(report)))
         else:
             print("activated")
             ok = True

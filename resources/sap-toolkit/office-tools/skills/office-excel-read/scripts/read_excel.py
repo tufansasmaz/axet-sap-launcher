@@ -19,6 +19,9 @@ for _stream in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+from xl_data import read_csv, read_csv_polars, read_excel  # noqa: E402
+
 
 def _detect_format(path: Path) -> str:
     suffix = path.suffix.lower()
@@ -36,12 +39,12 @@ def read_pandas(path: Path, sheet, nrows):
     fmt = _detect_format(path)
     if fmt == "csv":
         sep = "\t" if path.suffix.lower() in (".tsv", ".txt") else ","
-        df = pd.read_csv(path, sep=sep, nrows=nrows)
+        df, _ = read_csv(path, sep=sep, nrows=nrows)
         return df, [path.name], path.name
     xf = pd.ExcelFile(path, engine="openpyxl" if fmt == "xlsx" else "xlrd")
     sheets = xf.sheet_names
     target = sheet if sheet is not None else sheets[0]
-    df = pd.read_excel(xf, sheet_name=target, nrows=nrows)
+    df, _ = read_excel(xf, sheet_name=target, nrows=nrows)
     return df, sheets, target
 
 
@@ -49,7 +52,7 @@ def read_polars(path: Path, sheet, nrows):
     import polars as pl
     fmt = _detect_format(path)
     if fmt == "csv":
-        df = pl.read_csv(path, n_rows=nrows)
+        df = read_csv_polars(path, n_rows=nrows)
     else:
         df = pl.read_excel(path, sheet_name=sheet or 0)
         if nrows:
@@ -97,7 +100,8 @@ def summarise_pandas(df, sheets, target, sample_rows, path):
         if df[col].dtype == object:
             try:
                 as_num = pd.to_numeric(df[col], errors="coerce")
-                if as_num.notna().mean() > 0.8:
+                padded = df[col].astype(str).str.match(r"[+-]?0\d").any()   # an SAP key, not an amount
+                if as_num.notna().mean() > 0.8 and not padded:
                     flags.append(f"  ℹ  '{col}': dtype=object but looks numeric — consider casting")
             except Exception:
                 pass

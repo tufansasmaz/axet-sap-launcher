@@ -172,7 +172,7 @@ That's it. No special export needed — copy/paste is fine.
 | Symptom | Fix |
 |---|---|
 | `ZGIT_BRIDGE` LIST: `WARN: not in TADIR, skipping` | The picked object isn't in the active TADIR yet (newly created on the SAP side, never saved). Save/activate it once on SAP, re-pick. |
-| `ZGIT_BRIDGE` dump: `SAPSQL_PARSE_ERROR ... ZABAPGIT is not declared` | The metadata table wasn't bootstrapped. v1.2.0+ auto-creates it on first run; if you're on an older bridge build, regenerate from `tests/.test-fixtures/zgit_bridge_splice.py` and re-paste. |
+| `ZGIT_BRIDGE` dump: `SAPSQL_PARSE_ERROR ... ZABAPGIT is not declared` | The metadata table wasn't bootstrapped. v1.2.0+ auto-creates it on first run; if you're on an older bridge build, re-paste the current one from the kit repository's `docs/sources/git-bridge/` (`zgit_bridge.prog.abap` and its two includes; the splice script that generated it was removed in v1.3.2). |
 | Standalone "Import ZIP" button greyed out | You're on the Repository List page, not inside the repo. Click into the repo first. |
 | "Folder logic mismatch" warning (standalone) | The `.abapgit.xml` in your ZIP and the repo settings disagree. Recreate the offline repo with the same folder logic, OR edit `.abapgit.xml` to match. |
 | "Object Z* exists in different package" | The object lives in another package on SAP. Either move it (SE80 → Change Package) or rename it to a name that doesn't exist. |

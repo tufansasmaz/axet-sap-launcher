@@ -94,6 +94,8 @@ routinely ships an English document.
 
 ## 3 · Collect the evidence to disk, then write from disk
 
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
+
 ```
 as-built/<HEDEF>/veri/       ham JSON — SAP'den ne okunduysa
 as-built/<HEDEF>/uretilen/   script ciktisi
@@ -121,10 +123,10 @@ to open a file rather than trust a transcript.
 > this one that were named differently. This is the single most expensive mistake
 > available here, because the resulting inventory looks complete.
 
-Everything above reads. On the `sap-adt-readonly` surface, though, `adt_sql` is
-pinned shut and cannot be opened — so `E070`/`E071` are out of reach and section
-10.2 is closed with that as its reason rather than filled from a guess. Every other
-step works unchanged.
+Everything above reads. `adt_sql` depends on the role and the system: where it is not among
+the project's tools, or answers that its gate is closed, `E070`/`E071` are out of reach and
+section 10.2 is closed with that as its reason rather than filled from a guess. Try it once
+before you write that. Every other step works unchanged.
 
 ## 4 · Let the script write the counting tables
 
@@ -206,6 +208,11 @@ Markdown is the working format. When the text is settled, `office-docx` produces
 editable Word file and `office-pdf` the branded PDF. Convert at the end, in one go:
 every conversion has to be re-checked for page layout, and doing it per revision
 spends that check over and over.
+
+The Markdown, the Word file and the PDF live in the `As-built/<Module>/<development>/` folder of the
+project's one docs layout ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)):
+`py <SCRIPTS_DIR>/docs_layout.py dir --type As-built --dev <ID> --jira <ID>` prints it (exit 2 =
+no ID known: ask, never invent one). Inventory and check output stay in `work/as-built/`.
 
 ```bash
 py <office-docx>/scripts/build_docx.py --input <DOCNO>_<OBJECT>_v1.0.md --output <same>.docx \

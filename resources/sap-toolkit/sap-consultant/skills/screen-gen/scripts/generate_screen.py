@@ -23,8 +23,9 @@ The generated names are DYNAMIC, derived from dynpro <n>:
 Your program's CALL SCREEN <n> + modules + SET PF-STATUS 'STAT<n>' + SET TITLEBAR
 'TIT<n>' MUST use the same number.
 
-Usage:
-    python generate_screen.py --program ZAI_P_LIST --dynpro 0100 \
+Usage (a MAINTAINER tool: this command line opens its own SAP session. An agent
+calls the engine's adt_generate_screen, which runs screen_tool.py on the engine's):
+    py generate_screen.py --program ZAI_P_LIST --dynpro 0100 \
         --title "Liste" --screen-type DOCKING --transport TRXXXXXX --cwd /path/to/project
 """
 import argparse
@@ -68,6 +69,44 @@ RFC_NS = 'urn:sap-com:document:sap:rfc:functions'
 # truncates silently and the button binds to nothing. Measured on NS4
 # 2026-09-03 with 'KALEMLR' (7 chars): status written, button never appeared.
 MAX_FCODE_LEN = 4
+
+# The same rule as the engine's guardrails.is_customer_program and screen_tool.is_customer_program,
+# restated because this file must also refuse when it is called without them in front of it (the three
+# are held equal in test_adt_engine.py). A program is the customer's when it is Z/Y, optionally inside a
+# /NAMESPACE/ (/ACME/ZFOO): never because its name starts with a slash, SAP's own namespaces (/UI2/,
+# /IWBEP/, /SAPAPO/ ...) do too.
+_CUSTOMER_NAME = re.compile(r'^(/[A-Z0-9_]+/)?[ZY][A-Z0-9_]*$')
+# The SAPL main program of such a function group. A group's dynpros belong to it, it starts with S
+# whatever the group is, and the group decides whose it is.
+_FG_MAIN_CUSTOMER = re.compile(r'^(/[A-Z0-9_]+/)?SAPL[ZY][A-Z0-9_]*$')
+
+# What a failed status write on such a program most likely is. The generator FMs write the CUA of a
+# function pool under tr_key-obj_type FUGR; a copy installed before that change passes PROG, which
+# SAP refuses for a function pool (RS_CUA_INTERNAL_WRITE, TRDIR-SUBC F, message EU 651). The FMs are
+# installed per system, so such a copy stays until somebody updates it.
+_OLD_FM_HINT = (" On a function group's main program a common cause is a generator FM installed here before the "
+                "kit's FMs learned function pools: it passes tr_key-obj_type PROG, which SAP refuses for a "
+                "function pool. Update it (adt_generate_screen mode INSTALL with recreate=true) and call "
+                "again, or maintain STAT/TIT in SE41.")
+
+
+_RC_PARTS = re.compile(r'screen\([^)]*\) rc=(-?\d+);\s*status\([^)]*\) rc=(-?\d+);\s*generate rc=(-?\d+)')
+
+
+def _rc_parts(ev_message):
+    """The (screen, status, generate) return codes the generator FM names in EV_MESSAGE; None for a
+    version of it that does not."""
+    m = _RC_PARTS.search(ev_message or '')
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+def _customer_program(prog):
+    """A program whose screens and GUI status may be written or deleted: Z/Y (optionally inside a
+    /NAMESPACE/), or the main program of such a function group. One rule for every guard in this
+    file (WRITE, DELETE, LAYOUT, status): the WRITE guard alone knew the function group, so a LAYOUT
+    write and the CUA modes on the same program were still refused (found live, 15.12.2026), and
+    `startswith('/')` let SAP's own namespaces through (found offline, the same day)."""
+    return bool(_CUSTOMER_NAME.match(prog) or _FG_MAIN_CUSTOMER.match(prog))
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +160,23 @@ def _fault_message(text):
     return (unescape(raw).strip() if raw else None, rfc_type)
 
 
+def _fm_probe():
+    """sap-adt's fm_probe (is the function module there, asked without a short dump), or None."""
+    try:
+        import fm_probe
+        return fm_probe
+    except ImportError:
+        pass
+    here = Path(__file__).resolve().parents[2] / "sap-adt" / "scripts"
+    if here.is_dir() and str(here) not in sys.path:
+        sys.path.append(str(here))
+    try:
+        import fm_probe
+        return fm_probe
+    except ImportError:
+        return None
+
+
 def _post_rfc(adt, envelope, language=None):
     """POST a SOAP-RFC envelope on the ADT session. Returns the response.
 
@@ -139,8 +195,18 @@ def _post_rfc(adt, envelope, language=None):
         'SOAPAction': '""',
     }
     timeout = getattr(adt, 'timeout_long', None) or getattr(adt, 'timeout_default', 60)
-    return adt.session.post(url, data=envelope.encode('utf-8'),
-                            headers=headers, timeout=timeout)
+
+    def post(data):
+        return adt.session.post(url, data=data.encode('utf-8'), headers=headers, timeout=timeout)
+
+    # a missing customer FM is asked about first: calling it would leave a dump in ST22
+    m = re.search(r'<urn:([A-Z0-9_/]+)>', envelope)
+    probe = _fm_probe()
+    if m and probe is not None and probe.missing(
+            lambda env: (lambda r: (r.status_code, r.text or ''))(post(env)),
+            f"{base_url}|{adt.client}", m.group(1)):
+        return probe.MissingResponse(m.group(1))
+    return post(envelope)
 
 
 def _auto_install(adt, fm_name, source_file, description):
@@ -184,6 +250,17 @@ def _tier_refusal(what):
     return None
 
 
+def _read_delete_result(out, mode, screen, rc):
+    """ok / message of a READ or DELETE from the rc the generator FM answered."""
+    out["ok"] = rc == 0
+    if rc == 0:
+        out["message"] = f"{mode} {screen} complete."
+        return
+    out["error"] = f"{mode.lower()}_failed"
+    why = "no such screen, a lock or the transport" if mode == 'DELETE' else "no such screen or no authorization"
+    out["message"] = f"{mode} {screen} failed: SAP answered rc={rc} ({why}?). See EV_MESSAGE."
+
+
 def generate_screen(adt, program, dynpro='0100', title='Liste', screen_type='DOCKING',
                     cc_name='CC_ALV', mode='WRITE', recreate=False, transport=None,
                     language=None, fm_name=None, auto_install=True, **kwargs):
@@ -211,29 +288,38 @@ def generate_screen(adt, program, dynpro='0100', title='Liste', screen_type='DOC
     mode = (mode or 'WRITE').upper()
     screen_type = (screen_type or 'DOCKING').upper()
 
-    if screen_type == 'FIELDS':
+    if screen_type in ('FIELDS', 'LAYOUT'):
+        if screen_type == 'LAYOUT' and mode == 'WRITE':
+            mode = 'WRITE_FULL'
         return generate_fields(adt, program=program, dynpro=dynpro, title=title,
-                               fields=kwargs.get('fields'),
+                               fields=kwargs.get('layout') if screen_type == 'LAYOUT' else kwargs.get('fields'),
                                lines=kwargs.get('lines', 20),
                                columns=kwargs.get('columns', 100),
                                mode=mode, recreate=recreate, transport=transport,
                                language=language,
                                fm_name=kwargs.get('fields_fm_name'),
                                auto_install=auto_install,
-                               verify=kwargs.get('verify', True))
+                               verify=kwargs.get('verify', True),
+                               subscreen=kwargs.get('subscreen', False))
 
     if mode != 'READ':
         refused = _tier_refusal(f"screen {mode} on {prog}")
         if refused:
             return refused
 
-    if mode == 'WRITE' and not (prog.startswith('Z') or prog.startswith('Y') or prog.startswith('/')):
+    # The engine already decided a function group's main program is the customer's and exists;
+    # this is the same rule for a call that comes without the engine. DELETE is a write too, and
+    # the generator FM has no namespace test of its own (RS_SCRP_DELETE gets the program as it is
+    # given): a DELETE of SAPLSPO1 used to be sent from here (measured offline, 15.12.2026).
+    if mode in ('WRITE', 'DELETE') and not _customer_program(prog):
+        verb = 'delete a screen of' if mode == 'DELETE' else 'generate a screen in'
         return {"ok": False, "error": "guardrail_violation",
-                "message": f"Refusing to generate a screen in non-customer program '{prog}'. "
-                           "Target must be in the Z/Y customer namespace."}
+                "message": f"Refusing to {verb} non-customer program '{prog}'. "
+                           "Target must be in the Z/Y customer namespace, or be the SAPL main "
+                           "program of a Z/Y function group."}
 
     out = {}
-    if mode == 'WRITE' and not transport:
+    if mode == 'WRITE_FULL' and not transport:
         out["transport_warning"] = ("No transport supplied; will record against the program's "
                                      "open transport if any. Never fabricate a transport — "
                                      "list_transports + ask the user.")
@@ -313,11 +399,26 @@ def generate_screen(adt, program, dynpro='0100', title='Liste', screen_type='DOC
     out.update({"rc": rc_int, "ev_rc": ev_rc, "ev_message": ev_message})
 
     if mode in ('READ', 'DELETE'):
-        out["ok"] = True
-        out["message"] = f"{mode} {prog}/{dynpro} complete."
+        _read_delete_result(out, mode, f"{prog}/{dynpro}", rc_int)
+        if mode == 'DELETE' and rc_int == 0:
+            # This FM never looks at sy-subrc after RS_SCRP_DELETE: rc 0 only says the call came back.
+            out["message"] = (f"DELETE {prog}/{dynpro} was sent, but not confirmed: this generator does not "
+                              "report whether SAP refused it. Check with mode READ that the screen is gone.")
         return out
 
-    # WRITE: rc=0 OK, rc=2 means the screen already existed (idempotent success).
+    # WRITE: rc=0 OK, rc=2 means the screen already existed (idempotent success). EV_RC is the SUM of
+    # the screen, status and generate codes the FM names in EV_MESSAGE, so a 2 alone cannot tell "the
+    # screen existed" from "the GUI status was refused": read the parts. Found on a function group's
+    # main program, where an FM that passed PROG had its status write refused (status rc=2, the sum 2)
+    # and the answer said the screen already existed; any other refusal of the status does the same.
+    parts = _rc_parts(ev_message)
+    if parts and parts[0] in (0, 2) and (parts[1] or parts[2]):
+        hint = _OLD_FM_HINT if _FG_MAIN_CUSTOMER.match(prog) else ""
+        out.update({"ok": False, "error": "status_not_written", "screen_written": parts[0] == 0,
+                    "message": (f"Screen {prog}/{dynpro} {'was written' if parts[0] == 0 else 'already existed'}, "
+                                f"but its GUI status STAT{dynpro} and titlebar TIT{dynpro} did not come through "
+                                f"(status rc={parts[1]}, generate rc={parts[2]}).{hint}")})
+        return out
     if rc_int in (0, 2):
         note = " (screen already existed — idempotent)" if rc_int == 2 else ""
         out["ok"] = True
@@ -334,61 +435,44 @@ def generate_screen(adt, program, dynpro='0100', title='Liste', screen_type='DOC
     return out
 
 
-def parse_field_spec(fields):
-    """Normalise a field-pair spec into the FM's 'label;name;len|...' string.
+LAYOUT_MIN_COLS = {'FRAME': 5, 'TEXT': 5, 'RADIO': 5, 'TEMPL': 5, 'CHECK': 4, 'CUST': 6, 'PUSH': 6}
 
-    Accepts the pipe string itself, or a list of "label;NAME;len" strings, or a
-    list of (label, name, length) tuples. Validated here rather than in ABAP:
-    a malformed row is skipped silently by the FM (`IF lines( lt_cols ) < 3.
-    CONTINUE.`), so a typo costs a field that never appears and never explains
-    itself.
+
+def parse_layout(text):
+    """A layout file (one element per line, `;` between columns) -> the FM's IV_FIELDS.
+
+    Kinds: FRAME;name;title;line;col[;len[;height]] | TEXT;name;text;line;col |
+    RADIO;name;line;col;group | CHECK;name;line;col | TEMPL;name;line;col;len[;vislen[;I|O]] |
+    CUST;name;line;col;height;len | PUSH;name;fcode;text;line;col[;len]
+    Blank lines and lines starting with # are ignored. Anything else that does not parse is
+    refused HERE, naming the line: the colleague's original skipped such a row in silence.
+    Returns (spec, element_count) where element_count excludes custom controls (containers).
     """
-    if fields is None:
-        raise ValueError("no fields given")
-    rows = fields.split('|') if isinstance(fields, str) else list(fields)
-
-    out = []
-    for i, row in enumerate(rows, 1):
-        parts = ([str(p) for p in row] if isinstance(row, (list, tuple))
-                 else str(row).split(';'))
-        parts = [p.strip() for p in parts]
-        if parts and parts[0] == '@BUTTON':
-            # An on-screen push button: "@BUTTON;TEXT;FCODE".
-            if len(parts) != 3 or not parts[1] or not re.fullmatch(r'[A-Z0-9_]{1,20}', parts[2].upper()):
-                raise ValueError(f"button {i} must be TEXT;FCODE (FCODE: up to 20 of A-Z 0-9 _): {row!r}")
-            out.append(f"@BUTTON;{parts[1]};{parts[2].upper()}")
+    rows, elements = [], 0
+    for no, raw in enumerate((text or '').splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith('#'):
             continue
-        flag = ''
-        if len(parts) == 4:
-            if parts[3].lower() != 'in':
-                raise ValueError(f"field {i}: the 4th part may only be 'in' (input field): {row!r}")
-            flag, parts = ';in', parts[:3]
-        if len(parts) != 3:
-            raise ValueError(
-                f"field {i} has {len(parts)} part(s), expected 3 "
-                f"(label;FIELDNAME;length[;in]): {row!r}")
-        label, name, length = parts
-        if not label:
-            raise ValueError(f"field {i} has an empty label: {row!r}")
-        if not name:
-            raise ValueError(f"field {i} has an empty field name: {row!r}")
-        if ';' in label or '|' in label:
-            raise ValueError(
-                f"field {i} label contains a separator (; or |): {label!r}")
-        if not length.isdigit() or int(length) < 1:
-            raise ValueError(
-                f"field {i} length must be a positive integer, got {length!r}")
-        out.append(f"{label};{name.upper()};{length}{flag}")
-    if not out:
-        raise ValueError("no fields given")
-    return '|'.join(out)
-
-
-def expected_elements(spec):
-    """Screen elements the FM writes for a spec: a label and a value per field, one per button."""
-    rows = [r for r in spec.split('|') if r]
-    buttons = sum(1 for r in rows if r.startswith('@BUTTON;'))
-    return (len(rows) - buttons) * 2 + buttons
+        if '|' in line:
+            raise ValueError(f"line {no}: '|' separates rows and cannot appear inside one: {line}")
+        cols = [c.strip() for c in line.split(';')]
+        kind = cols[0].upper()
+        need = LAYOUT_MIN_COLS.get(kind)
+        if need is None:
+            raise ValueError(f"line {no}: unknown kind '{cols[0]}' (one of {', '.join(LAYOUT_MIN_COLS)})")
+        if len(cols) < need:
+            raise ValueError(f"line {no}: {kind} needs at least {need} columns, got {len(cols)}: {line}")
+        numeric = {'FRAME': (3, 4), 'TEXT': (3, 4), 'RADIO': (2, 3), 'CHECK': (2, 3), 'TEMPL': (2, 3, 4),
+                   'CUST': (2, 3, 4, 5), 'PUSH': (4, 5)}[kind]
+        for i in numeric:
+            if not cols[i].isdigit():
+                raise ValueError(f"line {no}: column {i + 1} of {kind} must be a number, got '{cols[i]}'")
+        if kind != 'CUST':
+            elements += 1
+        rows.append(';'.join([kind] + cols[1:]))
+    if not rows:
+        raise ValueError("the layout has no elements")
+    return '|'.join(rows), elements
 
 
 def read_screen_fields(adt, program, dynpro='0100', language=None, fm_name=None):
@@ -417,7 +501,9 @@ def read_screen_fields(adt, program, dynpro='0100', language=None, fm_name=None)
     msg = _tag(resp.text or '', 'EV_MESSAGE') or ''
     m_ext = re.search(r'ext_fields=(\d+)', msg)
     m_nat = re.search(r'native=(\d+)', msg)
+    m_typ = re.search(r'type=(\w?)\s', msg)
     return {"ok": True, "ev_message": msg,
+            "type": m_typ.group(1) if m_typ else None,
             "ext_fields": int(m_ext.group(1)) if m_ext else None,
             "native_fields": int(m_nat.group(1)) if m_nat else None}
 
@@ -425,13 +511,22 @@ def read_screen_fields(adt, program, dynpro='0100', language=None, fm_name=None)
 def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
                     lines=20, columns=100, mode='WRITE', recreate=False,
                     transport=None, language=None, fm_name=None,
-                    auto_install=True, verify=True):
-    """Label + value pairs on a classic dynpro — the SE51 detail-screen shape.
+                    auto_install=True, verify=True, subscreen=False):
+    """A free-layout screen on a classic dynpro: one element per row, each with its own line,
+    column and length (see parse_layout). Used for the LAYOUT type, and by mode READ/DELETE
+    for a FIELDS screen that already exists.
 
-    Companion to generate_screen(), not a replacement. This one builds the field
-    layout and does NOT touch the GUI status or titlebar, so the target dynpro's
-    STAT<n>/TIT<n> must exist already: run generate_screen() once for the same
-    dynpro number, then rebuild the layout with this as often as you like.
+    Companion to generate_screen(), not a replacement. This one builds the field layout and
+    does NOT touch the GUI status or titlebar, so the target dynpro's STAT<n>/TIT<n> must
+    exist already: run generate_screen() once for the same dynpro number, then rebuild the
+    layout with this as often as you like.
+
+    `mode='WRITE'` (the label/value pair screen) is refused: it fixed every line and column.
+
+    `subscreen=True` writes a SUBSCREEN (dynpro type 'I'): empty PBO/PAI, no modules,
+    no STAT/TIT needed; the main screen includes it with CALL SUBSCREEN. Sent only
+    when asked for, so an FM installed before the flag existed keeps working for
+    every other call; the read-back then proves SAP really stored type I.
 
     `verify=True` re-reads the screen after a successful write and fails if SAP
     kept fewer fields than were sent. RPY_DYNPRO_INSERT reports rc=0 for a screen
@@ -443,36 +538,38 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
     """
     fm_name = (fm_name or DEFAULT_FIELDS_FM_NAME).upper()
     prog = (program or '').upper()
-    mode = (mode or 'WRITE').upper()
+    mode = (mode or 'WRITE_FULL').upper()
 
     if mode != 'READ':
         refused = _tier_refusal(f"field screen {mode} on {prog}")
         if refused:
             return refused
 
-    if mode == 'WRITE' and not (prog.startswith('Z') or prog.startswith('Y') or prog.startswith('/')):
-        return {"ok": False, "error": "guardrail_violation",
-                "message": f"Refusing to generate a screen in non-customer program '{prog}'. "
-                           "Target must be in the Z/Y customer namespace."}
-
-    spec, pair_count, n_buttons = '', 0, 0
     if mode == 'WRITE':
+        # The label/value pair mode fixed every line and column; the generator now takes
+        # free-layout rows only and answers it rc=8. Refuse here, the same on every system.
+        return {"ok": False, "error": "fields_removed",
+                "message": ("A label/value (FIELDS) screen cannot be written any more: the "
+                            "generator takes the position of each element from the caller. "
+                            "Write it as screen_type LAYOUT (TEXT + TEMPL rows, PUSH for a "
+                            "button); READ and DELETE still work.")}
+
+    if mode in ('WRITE_FULL', 'DELETE') and not _customer_program(prog):
+        verb = 'delete a screen of' if mode == 'DELETE' else 'generate a screen in'
+        return {"ok": False, "error": "guardrail_violation",
+                "message": f"Refusing to {verb} non-customer program '{prog}'. "
+                           "Target must be in the Z/Y customer namespace, or be the SAPL main "
+                           "program of a Z/Y function group."}
+
+    spec, layout_elements = '', 0
+    if mode == 'WRITE_FULL':
         try:
-            spec = parse_field_spec(fields)
+            spec, layout_elements = parse_layout(fields)
         except ValueError as exc:
-            return {"ok": False, "error": "bad_field_spec",
-                    "message": (f"{exc}\n"
-                                "Format: label;FIELDNAME;length, rows joined by '|'. "
-                                "FIELDNAME must be a GLOBAL variable or structure "
-                                "component of the target program (e.g. GS_DETAIL-EBELN); "
-                                "a local variable or a class attribute cannot be bound "
-                                "to a screen.")}
-        rows = spec.split('|')
-        n_buttons = sum(1 for r in rows if r.startswith('@BUTTON;'))
-        pair_count = len(rows) - n_buttons
+            return {"ok": False, "error": "bad_layout", "message": f"Layout: {exc}"}
 
     out = {}
-    if mode == 'WRITE' and not transport:
+    if mode in ('WRITE', 'WRITE_FULL') and not transport:
         out["transport_warning"] = ("No transport supplied; will record against the program's "
                                     "open transport if any. Never fabricate a transport — "
                                     "list_transports + ask the user.")
@@ -487,7 +584,7 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
         ('IV_COLUMNS', str(columns)),
         ('IV_MODE', mode),
         ('IV_RECREATE', 'X' if recreate else ''),
-    ])
+    ] + ([('IV_SUBSCREEN', 'X')] if subscreen and mode == 'WRITE_FULL' else []))
 
     try:
         resp = _post_rfc(adt, envelope, language)
@@ -506,13 +603,13 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
             if auto_install and fm_name == DEFAULT_FIELDS_FM_NAME:
                 src = Path(__file__).resolve().parents[1] / 'bootstrap' / f'{fm_name}.func.abap'
                 ok, msg = _auto_install(adt, fm_name, src,
-                                        'Classic Dynpro label/value field-pair generator (RFC)')
+                                        'Classic Dynpro free-layout generator (RFC)')
                 if ok:
                     retry = generate_fields(
                         adt, program=program, dynpro=dynpro, title=title, fields=fields,
                         lines=lines, columns=columns, mode=mode, recreate=recreate,
                         transport=transport, language=language, fm_name=fm_name,
-                        auto_install=False, verify=verify)
+                        auto_install=False, verify=verify, subscreen=subscreen)
                     retry["installed"] = msg
                     return retry
                 out.update({"ok": False, "error": "fm_not_found",
@@ -544,8 +641,7 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
     out.update({"rc": rc_int, "ev_rc": ev_rc, "ev_message": ev_message})
 
     if mode in ('READ', 'DELETE'):
-        out["ok"] = True
-        out["message"] = f"{mode} {prog}/{dynpro} complete."
+        _read_delete_result(out, mode, f"{prog}/{dynpro}", rc_int)
         return out
 
     if rc_int not in (0, 2):
@@ -553,10 +649,12 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
                     "message": f"Generation reported EV_RC={ev_rc}. See EV_MESSAGE."})
         return out
 
-    expected = expected_elements(spec)  # a TEXT + a TEMPLATE per field, one PUSH per button
+    # One native field per element row (custom controls are containers, not fields).
+    # OKCODE comes on top, hence >= below.
+    expected = layout_elements
     if not verify:
         out["ok"] = True
-        out["message"] = (f"{pair_count} field pair(s) written to {prog}/{dynpro} "
+        out["message"] = (f"{layout_elements} layout element(s) written to {prog}/{dynpro} "
                           f"(rc={rc_int}, NOT verified).")
         return out
 
@@ -565,7 +663,7 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
     out["verified"] = check
     if not check.get("ok") or native is None:
         out["ok"] = True
-        out["message"] = (f"{pair_count} field pair(s) written to {prog}/{dynpro} "
+        out["message"] = (f"{layout_elements} layout element(s) written to {prog}/{dynpro} "
                           f"(rc={rc_int}), but the read-back check could not run: "
                           f"{check.get('message', 'no field count in EV_MESSAGE')}. "
                           f"Confirm in SE51 before relying on it.")
@@ -577,7 +675,7 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
                     "message": (
                         f"RPY_DYNPRO_INSERT answered rc={rc_int} but the screen holds "
                         f"{native} native field(s), not the {expected} sent "
-                        f"({pair_count} pairs). Fields were dropped silently.\n"
+                        f"({layout_elements} layout elements). Fields were dropped silently.\n"
                         f"The usual cause is the root container: every elementary "
                         f"field must bind to an entry in the CONTAINERS table, and "
                         f"without the type='SCREEN' name='SCREEN' row the converter "
@@ -585,9 +683,28 @@ def generate_fields(adt, program, dynpro='0100', title='Detay', fields=None,
                         f"in {fm_name}.")})
         return out
 
+    if subscreen and check.get("type") != 'I':
+        out.update({"ok": False, "error": "not_a_subscreen",
+                    "message": (
+                        f"Asked for a subscreen, but {prog}/{dynpro} reads back as type "
+                        f"'{check.get('type') or '?'}'. The installed {fm_name} predates "
+                        f"IV_SUBSCREEN and ignored it: update it with bootstrap_fm.py "
+                        f"(same command as the install), then run this again.")})
+        return out
+
+    if subscreen:
+        out["ok"] = True
+        out["message"] = (
+            f"Subscreen {prog}/{dynpro} written with {layout_elements} layout element(s), verified: "
+            f"type I, {native} native field(s). No GUI status needed; include it in the "
+            f"main screen's flow logic with CALL SUBSCREEN <area> INCLUDING sy-repid "
+            f"'{dynpro}' (PBO) and CALL SUBSCREEN <area> (PAI).")
+        return out
+
     out["ok"] = True
+    what = f"{layout_elements} layout element(s)"
     out["message"] = (
-        f"{pair_count} field pair(s){f' and {n_buttons} button(s)' if n_buttons else ''} on {prog}/{dynpro}, verified: {native} native "
+        f"{what} on {prog}/{dynpro}, verified: {native} native "
         f"field(s) read back. GUI status untouched — STAT{dynpro}/TIT{dynpro} must "
         f"already exist (generate_screen for the same dynpro). The program must "
         f"declare each bound name as a GLOBAL variable, and CALL SCREEN must live in "
@@ -627,13 +744,13 @@ def add_toolbar_button(adt, program, status, fcode, text='Detay', icon='@1F@',
         refused = _tier_refusal(f"GUI status {(mode or 'WRITE').upper()} on {prog}")
         if refused:
             return refused
-    if not (prog.startswith('Z') or prog.startswith('Y') or prog.startswith('/')):
+    if not _customer_program(prog):
         return {"ok": False, "error": "guardrail_violation",
                 "message": f"Refusing to modify the GUI status of non-customer program '{prog}'."}
     if not status:
         return {"ok": False, "error": "bad_args",
                 "message": "status is required (e.g. STAT0100) — this adds to an existing status."}
-    if not code:
+    if not code and (mode or 'WRITE').upper() == 'WRITE':
         return {"ok": False, "error": "bad_args", "message": "fcode is required."}
     # READ and GENERATE do not add anything, so the length rule is a WRITE rule.
     if (mode or 'WRITE').upper() == 'WRITE' and len(code) > MAX_FCODE_LEN:
@@ -656,7 +773,8 @@ def add_toolbar_button(adt, program, status, fcode, text='Detay', icon='@1F@',
     envelope = _build_envelope(fm_name, [
         ('IV_PROGRAM', prog),
         ('IV_STATUS', status),
-        ('IV_FCODE', code),
+        # READ and GENERATE name no function, but IV_FCODE is not optional in the FM.
+        ('IV_FCODE', code or 'X'),
         ('IV_FUN_TEXT', text),
         ('IV_ICON_ID', icon),
         ('IV_BUTCODE', butcode),
@@ -698,7 +816,8 @@ def add_toolbar_button(adt, program, status, fcode, text='Detay', icon='@1F@',
                         adt, program=program, status=status, fcode=fcode, text=text,
                         icon=icon, butcode=butcode, devclass=devclass,
                         transport=transport, language=language, fm_name=fm_name,
-                        auto_install=False)
+                        auto_install=False, modal=modal, mode=mode,
+                        but_group=but_group)
                     retry["installed"] = msg
                     return retry
                 out.update({"ok": False, "error": "fm_not_found",
@@ -747,8 +866,9 @@ def add_toolbar_button(adt, program, status, fcode, text='Detay', icon='@1F@',
                   f"(generate_screen --screen-type DOCKING for the same dynpro)"}.get(rc_int)
     if rc_int >= 10:
         reason = reason or f"RS_CUA_INTERNAL_WRITE failed (subrc {rc_int - 10})"
+    hint = _OLD_FM_HINT if rc_int >= 10 and _FG_MAIN_CUSTOMER.match(prog) else ""
     out.update({"ok": False, "error": "button_failed",
-                "message": f"EV_RC={ev_rc}" + (f" — {reason}." if reason else ".")})
+                "message": f"EV_RC={ev_rc}" + (f" — {reason}." if reason else ".") + hint})
     return out
 
 
@@ -786,31 +906,27 @@ def main():
     parser.add_argument('--title', default='Liste',
                         help='Titlebar + dynpro description (default "Liste").')
     parser.add_argument('--screen-type', default='DOCKING',
-                        choices=['DOCKING', 'CONTAINER', 'FIELDS'],
+                        choices=['DOCKING', 'CONTAINER', 'FIELDS', 'LAYOUT'],
                         help='DOCKING (no container), CONTAINER (one custom control) or '
-                             'FIELDS (SE51-style label/value detail screen; needs --fields). '
-                             'Default DOCKING.')
+                             'LAYOUT (a free layout from --layout-file). FIELDS can only be '
+                             'read or deleted. Default DOCKING.')
     parser.add_argument('--cc-name', default='CC_ALV',
                         help='Custom control name for CONTAINER type (default CC_ALV).')
-    parser.add_argument('--fields',
-                        help='FIELDS type only. "label;FIELDNAME;length[;in]" rows joined by "|", '
-                             'e.g. "Siparis;GS_DETAIL-EBELN;12|Malzeme;GV_MATNR;18;in". '
-                             'A 4th column "in" makes the field an INPUT field (default: '
-                             'output only). FIELDNAME must be a GLOBAL variable or structure '
-                             'component of the target program. Repeatable: once per row.',
-                        action='append')
-    parser.add_argument('--button', action='append', metavar='"TEXT;FCODE"',
-                        help='FIELDS type: a push button ON the screen (not the toolbar), '
-                             'below the fields. On click PAI gets OK code FCODE. Repeatable.')
+    parser.add_argument('--layout-file',
+                        help='LAYOUT type: a free-layout screen, one element per line '
+                             '(FRAME/TEXT/RADIO/CHECK/TEMPL/CUST/PUSH; see SKILL.md).')
+    parser.add_argument('--subscreen', action='store_true',
+                        help='LAYOUT type: write a SUBSCREEN (type I, no modules, no GUI '
+                             'status) for a tabstrip or subscreen area of a main screen.')
     parser.add_argument('--lines', type=int, default=20,
-                        help='FIELDS type: screen height in rows (default 20).')
+                        help='LAYOUT type: screen height in rows (default 20).')
     parser.add_argument('--columns', type=int, default=100,
-                        help='FIELDS type: screen width in columns (default 100).')
+                        help='LAYOUT type: screen width in columns (default 100).')
     parser.add_argument('--no-verify', action='store_true',
-                        help='FIELDS type: skip the read-back check. Not advised — '
+                        help='LAYOUT type: skip the read-back check. Not advised — '
                              'RPY_DYNPRO_INSERT answers rc=0 for a screen it wrote nothing to.')
     parser.add_argument('--fields-fm-name', default=None,
-                        help=f'Installed field-pair generator FM name (default '
+                        help=f'Installed free-layout generator FM name (default '
                              f'{DEFAULT_FIELDS_FM_NAME}; or env ABAP_SCREEN_FIELDS_FM).')
     parser.add_argument('--add-button', metavar='FCODE',
                         help='Instead of generating a screen: add one application-toolbar '
@@ -862,6 +978,18 @@ def main():
         print("[WARNING] current transport if one is open. NEVER fabricate a transport number.")
         print("[INFO] Run list_transports.py --modifiable-only (sap-adt skill) and ASK the user first.")
 
+    # The engine's write gate, before the session opens. GENERATE re-runs the CUA
+    # generation, which the engine's own screen tool counts as a write (STATUS_GENERATE).
+    _changes = (args.button_mode in ('WRITE', 'GENERATE') if args.add_button
+                else args.mode in ('WRITE', 'DELETE'))
+    if _changes:
+        import guardrails
+        refused = guardrails.write_refusal(what=f"screen generation on {args.program}",
+                                           conn_dir=args.cwd)
+        if refused:
+            print(refused)
+            return guardrails.WRITE_REFUSED_EXIT
+
     try:
         client = SAPClient()
         adt = client.adt_client
@@ -887,10 +1015,16 @@ def main():
         print(("[OK] " if result.get("ok") else "[FAIL] ") + str(result.get("message", "")))
         return 0 if result.get("ok") else 1
 
-    if args.screen_type == 'FIELDS' and args.mode == 'WRITE' and not args.fields:
-        print("[FAIL] --screen-type FIELDS needs --fields.")
-        print('[INFO] Example: --fields "Siparis;GS_DETAIL-EBELN;12" '
-              '--fields "Kalem;GS_DETAIL-EBELP;6"')
+    layout_text = None
+    if args.screen_type == 'LAYOUT' and args.mode == 'WRITE':
+        if not args.layout_file:
+            print("[FAIL] --screen-type LAYOUT needs --layout-file.")
+            return 1
+        layout_text = Path(args.layout_file).read_text(encoding='utf-8')
+
+    if args.screen_type == 'FIELDS' and args.mode == 'WRITE':
+        print("[FAIL] --screen-type FIELDS cannot be written any more (it fixed every line and "
+              "column). Use --screen-type LAYOUT --layout-file <file>.")
         return 1
 
     result = generate_screen(
@@ -898,11 +1032,8 @@ def main():
         screen_type=args.screen_type, cc_name=args.cc_name, mode=args.mode,
         recreate=args.recreate, transport=args.transport, language=args.language,
         fm_name=args.fm_name,
-        # FIELDS only; ignored by the DOCKING/CONTAINER path.
-        fields=('|'.join((args.fields or []) + [f"@BUTTON;{b}" for b in (args.button or [])])
-                if args.fields else None),
         lines=args.lines, columns=args.columns, verify=not args.no_verify,
-        fields_fm_name=args.fields_fm_name,
+        fields_fm_name=args.fields_fm_name, subscreen=args.subscreen, layout=layout_text,
     )
 
     if result.get("installed"):

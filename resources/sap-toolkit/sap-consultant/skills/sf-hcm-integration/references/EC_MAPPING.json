@@ -1,0 +1,208 @@
+{
+  "_what": "What the S/4HANA HCM side of the SuccessFactors Employee Central replication does with a code value, a key and a country, read from SAP's own classes on NS4 (S/4HANA HCM, 27.11.2026). sf_mapping.py reads the customizing from the system and this file for what a table does not say: which HCM field a code value lands in and which table proves the value exists. An entry is here only when the class was read; evidence names the method. Anything else is reported with its target 'not read by the kit'.",
+  "measured": "NS4, 27.11.2026: package PAOC_PAD_SE_SFEC, no SFIHCM add-on (the built-in EC replication of S/4HANA HCM).",
+  "code_values": {
+    "EVENT": {
+      "field": "P0000-MASSN",
+      "check": {
+        "table": "T529A",
+        "column": "MASSN"
+      },
+      "evidence": "CL_HRSFEC_EE_MDR_ACTIONS_XX=>MAP_ACTIONS / MAP_EVENT"
+    },
+    "EVENT_REASON": {
+      "field": "P0000-MASSG",
+      "check": {
+        "table": "T530",
+        "column": "MASSG"
+      },
+      "evidence": "CL_HRSFEC_EE_MDR_ACTIONS_XX=>MAP_EVENT_REASON; no row: CL_HRSFEC_EE_MDR_ACTIONS_XX=>MAP_EVENT_REASON catches the exception and clears MASSG",
+      "no_row": "massg_blank"
+    },
+    "EMPLOYEE_CLASS": {
+      "field": "P0001-PERSG",
+      "check": {
+        "table": "T501",
+        "column": "PERSG"
+      },
+      "evidence": "CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_EMPLOYEE_CLASS; no row: CL_HRSFEC_CODE_VALUE_MAPPING=>MAP_EC_TO_ERP_VALUE_WITH_MSG",
+      "no_row": "message_blank"
+    },
+    "EMPLOYMENT_TYPE": {
+      "field": "P0001-PERSK",
+      "check": {
+        "table": "T503K",
+        "column": "PERSK"
+      },
+      "evidence": "CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_EMPLOYMENT_TYPE; no row: CL_HRSFEC_CODE_VALUE_MAPPING=>MAP_EC_TO_ERP_VALUE_WITH_MSG",
+      "no_row": "message_blank"
+    },
+    "PAYROLL_GROUP": {
+      "field": "P0001-ABKRS",
+      "check": {
+        "table": "T549A",
+        "column": "ABKRS"
+      },
+      "evidence": "CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_PAYGROUP_TO_ABKRS; no row: CL_HRSFEC_CODE_VALUE_MAPPING=>MAP_EC_TO_ERP_VALUE_WITH_MSG",
+      "no_row": "message_blank"
+    },
+    "PAY_SCALE_TYPE": {
+      "field": "P0008-TRFAR",
+      "check": {
+        "table": "T510A",
+        "column": "TRFAR",
+        "molga": true
+      },
+      "evidence": "CL_HRSFEC_EE_REPL_CMP_XX=>MAP_BASIC_PAY (no row: the EC value is taken)",
+      "no_row": "as_is"
+    },
+    "PAY_SCALE_AREA": {
+      "field": "P0008-TRFGB",
+      "check": {
+        "table": "T510G",
+        "column": "TRFGB",
+        "molga": true
+      },
+      "evidence": "CL_HRSFEC_EE_REPL_CMP_XX=>MAP_BASIC_PAY (no row: the EC value is taken)",
+      "no_row": "as_is"
+    },
+    "PAY_SCALE_GROUP": {
+      "field": "P0008-TRFGR",
+      "check": {
+        "table": "T510",
+        "column": "TRFGR",
+        "molga": true
+      },
+      "evidence": "CL_HRSFEC_EE_REPL_CMP_XX=>MAP_BASIC_PAY (no group and no level: DY)",
+      "no_row": "as_is"
+    },
+    "PAY_SCALE_LEVEL": {
+      "field": "P0008-TRFST",
+      "check": {
+        "table": "T510",
+        "column": "TRFST",
+        "molga": true
+      },
+      "evidence": "CL_HRSFEC_EE_REPL_CMP_XX=>MAP_BASIC_PAY",
+      "no_row": "as_is"
+    },
+    "PAY_COMPONENT": {
+      "field": "LGART (IT0008, IT0014, IT0015)",
+      "check": {
+        "table": "T512W",
+        "column": "LGART",
+        "molga": true
+      },
+      "evidence": "CL_HRSFEC_EE_REPL_CMP_XX=>PROCESS_RECURRING_PAYMENTS, MAP_INFTY_0014, PREPARE_ADDL_PAY_TARGET_INFTY (no row: the EC code is taken as the wage type)",
+      "no_row": "as_is"
+    },
+    "PERSON_IDENTIFICATION_DOC_TYPE": {
+      "field": "IT0185-SUBTY; MOLGA 47: IT0770-SUBTY / ICTYP",
+      "evidence": "HRSFEC_D_IT0185S (47 -> this type); CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+    },
+    "CONTRACT_TYPE": {
+      "field": "",
+      "no_row": "message_blank",
+      "evidence": "CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_ORG_ASSIGNMENT_SINGLE through MAP_CODE_VALUE_IN (CL_HRSFEC_CODE_VALUE_MAPPING=>MAP_EC_TO_ERP_VALUE_WITH_MSG); the field it lands in was not read"
+    }
+  },
+  "keys": [
+    {
+      "what": "job_information.company",
+      "table": "T77SFEC_KMAPCOMC",
+      "ec": "COMPANY_ID",
+      "hcm": "P0001-BUKRS",
+      "check": [
+        {
+          "table": "T001",
+          "column": "BUKRS",
+          "from": "BUKRS"
+        }
+      ],
+      "evidence": "CL_HRSFEC_KEY_MAP_COMP_CODE=>READ_BUKRS_BY_COMPANY_ID: the row, else the row '*', else the EC ID itself (at most 4 characters)",
+      "no_row": "company"
+    },
+    {
+      "what": "job_information.location",
+      "table": "T77SFEC_KMAPPEST",
+      "ec": "PERM_EST_ID",
+      "hcm": "P0001-WERKS / BTRTL",
+      "check": [
+        {
+          "table": "T500P",
+          "column": "PERSA",
+          "from": "WERKS"
+        },
+        {
+          "table": "T001P",
+          "columns": {
+            "WERKS": "WERKS",
+            "BTRTL": "BTRTL"
+          }
+        }
+      ],
+      "evidence": "CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_LOCATION (no row: HRSFEC_SERVICES 094; no location: 093)",
+      "no_row": "location"
+    },
+    {
+      "what": "job_information.cost_center",
+      "table": "T77SFEC_KMAPCOSC",
+      "ec": "COST_CENTRE_ID",
+      "hcm": "BUKRS / KOSTL",
+      "check": [
+        {
+          "table": "CSKS",
+          "column": "KOSTL",
+          "from": "KOSTL"
+        }
+      ],
+      "evidence": "CL_HRSFEC_KEY_MAP_COST_CENT (MAP_COST_CENTER_BY_KEYMAP, MAP_COST_CENTER_VIA_WILDCARD); what happens without a row was not read"
+    }
+  ],
+  "countries": {
+    "TR": {
+      "class": "CL_HRSFEC_EE_MDR_MAIN_TR (HRSFEC_CNTRY, content ECEMD)",
+      "address": "CL_HRSFEC_ADDR_MAPPING_TR; field map HRSFEC_D_ADR_MAP",
+      "bank": "CL_HRSFEC_BANK_DET_MAP_TR",
+      "fields": [
+        {
+          "hcm": "IT0002-ANZKD",
+          "ec": "personal_information (TUR) genericNumber2",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>MAP_PERSONAL_INFO_COUNTRY_FLDS"
+        },
+        {
+          "hcm": "IT0770-FATER",
+          "ec": "personal_information middle_name",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+        },
+        {
+          "hcm": "IT0770-MUTER",
+          "ec": "personal_information (TUR) genericString7",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+        },
+        {
+          "hcm": "IT0770-MERNI",
+          "ec": "national_id_card (TUR, card_type TIN)",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+        },
+        {
+          "hcm": "IT0770-IDCNO",
+          "ec": "personal_documents (document_type TUR-05)",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+        },
+        {
+          "hcm": "IT0770-SUBTY / ICTYP",
+          "ec": "PERSON_IDENTIFICATION_DOC_TYPE TUR-05 -> 01",
+          "evidence": "T77SFEC_CVMAPS"
+        },
+        {
+          "hcm": "IT0770-BEGDA",
+          "ec": "@first_hire",
+          "evidence": "CL_HRSFEC_EE_MDR_MAIN_TR=>PROCESS_IDENTITY_0770"
+        }
+      ]
+    }
+  },
+  "_no_row": "no_row names what HCM does with an EC value that has no row; its words are TEXT['nr_<value>'] in sf_mapping.py. Measured in the classes named in evidence; a type without no_row was not read.",
+  "_words": "Values printed in the document are technical names (tables, fields, EC entities); a value that starts with @ is a word of sf_mapping.py's TEXT, printed in the document's language."
+}

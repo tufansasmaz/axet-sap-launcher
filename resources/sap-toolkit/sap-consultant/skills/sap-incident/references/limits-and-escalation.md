@@ -16,18 +16,22 @@ junior reading it learns where the boundary of this tooling is.
 
 ## The list — normal causes of normal tickets that ADT does not reach
 
-`adt_*` reads the **repository and the dictionary**. It does not read the runtime, the
-logs, or the configuration behaviour of a live business process. Concretely:
+`adt_*` reads the **repository and the dictionary**, plus short dumps (`adt_dumps`), job
+status with its steps (`adt_jobs`), spool text (`adt_spool_list`, `adt_spool_read`) and the
+errors SAP recorded for IDocs, RFC queues, updates, application logs and OData requests
+(`adt_runtime_errors`) where the system's policy leaves those reads open. **Closed on this
+workspace = not checked:** record it here with the transaction the tool stands for (WE02, SM58,
+SMQ1/SMQ2, SM13, SLG1, /IWFND/ERROR_LOG). It does not read the other logs, or the
+configuration behaviour of a live business process. Concretely:
 
 | Not visible over ADT | Why it matters | Where it lives |
 |---|---|---|
-| **Job logs and spool** | "the job failed" is a log statement, not a source line | SM37, SP01 |
-| **Application log** | most standard processes report their real error here, not as a dump | SLG1 |
+| **Job log text** | `adt_jobs` says that a job was aborted and in which step, not the messages it logged | SM37 → job log |
 | **System log** | database, memory, and shutdown-class failures | SM21 |
 | **Authorisation traces** | a missing authorisation object looks like "wrong output", never like an error | SU53, STAUTHTRACE |
-| **Update terminations** | the dialog succeeded and the update task died; the user sees nothing | SM13 |
 | **Lock entries** | "the document is stuck" is very often just a lock | SM12 |
-| **IDoc / qRFC / tRFC monitors** | interface failures dominate integration tickets | WE02, SMQ1/SMQ2, SM58 |
+| **IDoc content, bgRFC, PI/PO and CPI monitors** | `adt_runtime_errors` gives an IDoc's status messages, not its segments, and nothing outside this system | WE02 (data records), SBGRFCMON, SXMB_MONI, the CPI monitor |
+| **OData errors on a separate Gateway hub** | the log is read in the system you are connected to; with a hub, the request is logged there | /IWFND/ERROR_LOG on the hub |
 | **Workflow** | a step that never fired stops the whole business process | SWI1, SWIA |
 | **Output determination** | "the form did not print" is condition records, not code | NACE, VF31, and the output log on the document |
 | **Runtime traces and SQL plans** | performance work needs measurement; reading code guesses | ST05, SAT, ST12 |

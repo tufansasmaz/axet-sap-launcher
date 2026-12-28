@@ -76,6 +76,7 @@ are passed explicitly, from the table above.
 | Geliştirme Listesi | Development List |
 | Geliştirme Detayları | Development Details |
 | Kapsam Dışı Bağımlılıklar | Out-of-Scope Dependencies |
+| Kapsam dışı bölümler | Out of scope sections |
 | Açık Konular | Open Items |
 | Karşılanmayan İsterler | Unmet Requirements |
 | Departman / Rol | Department / Role |

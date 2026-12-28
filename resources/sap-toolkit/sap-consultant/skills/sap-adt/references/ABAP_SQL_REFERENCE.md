@@ -6,7 +6,7 @@ ABAP SQL is **different from standard SQL**. The freestyle endpoint (`/sap/bc/ad
 
 ## Row Limiting
 
-Do NOT use `LIMIT`, `TOP N`, or `UP TO N ROWS` in the query text. Row count is controlled by the `--max-rows` CLI argument (maps to `rowNumber` HTTP parameter).
+Do NOT use `LIMIT` or `TOP N`. Row count is controlled by `adt_sql`'s `max_rows` parameter (maps to the `rowNumber` HTTP parameter); `UP TO n ROWS` in the query text also works.
 
 ---
 
@@ -17,7 +17,7 @@ Do NOT use `LIMIT`, `TOP N`, or `UP TO N ROWS` in the query text. Row count is c
 | Sort order | `ORDER BY col DESC` | `ORDER BY col DESCENDING` |
 | Sort order | `ORDER BY col ASC` | `ORDER BY col ASCENDING` |
 | Column qualifier | `table.column` | `table~column` (tilde!) |
-| Row limit | `LIMIT N` / `TOP N` | Use `--max-rows` parameter |
+| Row limit | `LIMIT N` / `TOP N` | `adt_sql`'s `max_rows` parameter (or `UP TO n ROWS`) |
 | Pattern escape | `\` | `#` (e.g., `LIKE '%#_%' ESCAPE '#'`) |
 | Boolean true | `TRUE` | `'X'` |
 | Boolean false | `FALSE` | `' '` or `''` |
@@ -88,34 +88,13 @@ SELECT col1 FROM table1 UNION ALL SELECT col1 FROM table2
 
 ---
 
-## Script Output Formats
+## Reading the result
 
-Both `run_sql_query.py` and `run_data_preview.py` support:
+`adt_sql(query=..., max_rows=...)` returns the rows as JSON. Name the columns you need
+instead of `SELECT *` on a wide table -- long text columns are what makes a result
+expensive -- and prefer a count or an aggregate when the question is "how many".
 
-| Argument | Values | Description |
-|----------|--------|-------------|
-| `--format` | `table` (default), `json`, `csv` | Output format |
-| `--max-col-width` | Integer (default: 50) | Max column width in table mode |
-| `--columns` | `COL1,COL2,...` | Comma-separated column filter |
-| `--where` | SQL condition | WHERE clause filter (`run_data_preview.py` only) |
-
-### Choosing the Right Output
-
-- **User asks to see/show/read rows:** Use `--max-col-width 9999` or `--format json` for full content
-- **User asks to list/check/overview:** Default truncation (`--max-col-width 50`) is fine
-- **Wide text columns** (RESPONSE, QUERY): Use `--format json` or `--columns` to select specific fields
-
----
-
-## Quick Examples
-
-```bash
-# Basic query (table format)
-cd "${SAP_ADT_SCRIPTS_DIR}" && python run_sql_query.py --query "SELECT * FROM ZAI_T_CONFIG" --max-rows 10 --cwd "C:\project"
-
-# JSON output
-cd "${SAP_ADT_SCRIPTS_DIR}" && python run_sql_query.py --query "SELECT * FROM ZAI_T_CONFIG" --max-rows 10 --format json --cwd "C:\project"
-
-# Data preview with WHERE filter
-cd "${SAP_ADT_SCRIPTS_DIR}" && python run_data_preview.py --object-name ZAI_T_HISTORY --max-rows 5 --where "MODEL = 'gpt-5.2-chat'" --format table --cwd "C:\project"
+```
+adt_sql(query="SELECT * FROM ZAI_T_CONFIG", max_rows=10)
+adt_sql(query="SELECT MODEL, CREATED_AT FROM ZAI_T_HISTORY WHERE MODEL = 'gpt-5.2-chat'", max_rows=5)
 ```

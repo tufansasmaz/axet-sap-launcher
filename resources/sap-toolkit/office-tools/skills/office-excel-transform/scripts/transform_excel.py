@@ -2,6 +2,7 @@
 """Transform, clean, and reshape Excel/CSV data using Pandas."""
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -18,16 +19,41 @@ for _stream in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+from xl_data import as_numbers, read_csv, read_excel  # noqa: E402
+
+NUMERIC_AGG = {"sum", "mean", "median", "std", "var", "sem", "prod", "skew", "min", "max"}
+
 
 def load_df(path: Path, sheet, parse_dates):
-    import pandas as pd
+    """(table, columns kept as text because a number would lose their leading zeros)."""
     suffix = path.suffix.lower()
     dates = [c.strip() for c in parse_dates.split(",")] if parse_dates else False
     if suffix in (".csv", ".tsv", ".txt"):
         sep = "\t" if suffix in (".tsv", ".txt") else ","
-        return pd.read_csv(path, sep=sep, parse_dates=dates or False)
-    return pd.read_excel(path, sheet_name=sheet or 0, parse_dates=dates or False,
-                         engine="openpyxl")
+        return read_csv(path, sep=sep, parse_dates=dates or False)
+    return read_excel(path, sheet_name=sheet or 0, parse_dates=dates or False,
+                      engine="openpyxl")
+
+
+def used_as_numbers(expr: str, kept) -> list:
+    """The kept text columns an expression uses as numbers: named, and not compared with a quoted value."""
+    out = []
+    for col in kept:
+        name = rf"(?<!\w)`?{re.escape(str(col))}`?(?!\w)"
+        op = r"(?:==|!=|<=|>=|<|>|\bin\b)"
+        as_text = rf"{name}\s*(?:not\s+)?{op}\s*[\[(]?\s*['\"]|['\"]\s*{op}\s*{name}|{name}\s*\."
+        if re.search(name, expr) and not re.search(as_text, expr):
+            out.append(col)
+    return out
+
+
+def note_blank_keys(df, keys) -> bool:
+    """Say when rows have no value in a key column: they are shown under a blank key, not dropped."""
+    n = int(df[keys].isna().any(axis=1).sum())
+    if n:
+        print(f"  NOTE: {n:,} row(s) have a blank value in {keys}; they are kept under a blank key")
+    return n > 0
 
 
 def save_df(df, out_path: Path, sheet: str, no_preview: bool, original_shape):
@@ -46,11 +72,12 @@ def save_df(df, out_path: Path, sheet: str, no_preview: bool, original_shape):
     print(f"\n✓ Saved: {out_path}  ({size_kb:.1f} KB)")
 
 
-def apply_filter(df, expr: str):
+def apply_filter(df, expr: str, kept=()):
     """Supports: 'Col op value' where op is >, <, >=, <=, ==, !=, contains, startswith"""
     import pandas as pd
     try:
-        result = df.query(expr)
+        numeric = used_as_numbers(expr, kept)
+        result = df.loc[as_numbers(df, numeric).eval(expr)] if numeric else df.query(expr)
         print(f"  filter '{expr}': {len(df):,} → {len(result):,} rows")
         return result
     except Exception:
@@ -69,7 +96,7 @@ def apply_filter(df, expr: str):
     return df
 
 
-def apply_sort(df, sort_expr: str):
+def apply_sort(df, sort_expr: str, kept=()):
     """'Col', 'Col desc', 'A desc, B' — direction optional, per column.
 
     The last word counts as a direction only when it IS one. Taking it
@@ -97,12 +124,14 @@ def apply_sort(df, sort_expr: str):
             f"{list(df.columns)}.\n"
             f"       A column name with spaces needs no quoting; write it as it "
             f"is, optionally followed by asc or desc.")
-    result = df.sort_values(by=cols, ascending=ascending)
+    # a zero-padded column sorts by its number, as it did while it was read as one
+    result = df.iloc[as_numbers(df, [c for c in cols if c in kept]).reset_index(drop=True)
+                     .sort_values(by=cols, ascending=ascending).index]
     print(f"  sort by {cols} {['asc' if a else 'desc' for a in ascending]}")
     return result
 
 
-def apply_groupby(df, groupby: str, agg_expr: str):
+def apply_groupby(df, groupby: str, agg_expr: str, kept=()):
     """agg_expr: 'NewCol=sum(SrcCol),Count=count(SrcCol)'"""
     import pandas as pd
     group_cols = [c.strip() for c in groupby.split(",")]
@@ -121,23 +150,28 @@ def apply_groupby(df, groupby: str, agg_expr: str):
             agg_map[src_col] = []
         agg_map[src_col].append(func)
         rename_map[f"{src_col}_{func}"] = new_name
-    result = df.groupby(group_cols).agg(agg_map)
+    df = as_numbers(df, [c for c in kept if c not in group_cols and NUMERIC_AGG & set(agg_map.get(c, []))])
+    note_blank_keys(df, group_cols)
+    result = df.groupby(group_cols, dropna=False).agg(agg_map)
     result.columns = ["_".join(c).strip() for c in result.columns]
     result = result.rename(columns=rename_map).reset_index()
     print(f"  groupby {group_cols}: {len(df):,} → {len(result):,} groups")
     return result
 
 
-def apply_pivot(df, index: str, columns: str, values: str, aggfunc: str):
+def apply_pivot(df, index: str, columns: str, values: str, aggfunc: str, kept=()):
     import pandas as pd
-    result = df.pivot_table(
-        index=index.split(","),
-        columns=columns,
-        values=values,
-        aggfunc=aggfunc or "sum",
-        fill_value=0,
-    ).reset_index()
-    result.columns = [str(c) for c in result.columns]
+    keys, aggfunc = index.split(","), aggfunc or "sum"
+    if values in kept and aggfunc in NUMERIC_AGG:
+        df = as_numbers(df, [values])
+    if note_blank_keys(df, keys + [columns]):
+        # pivot_table(dropna=False) would add every combination of the index columns
+        result = (df.groupby(keys + [columns], dropna=False)[values].agg(aggfunc)
+                  .unstack(columns, fill_value=0).fillna(0).reset_index())
+    else:
+        result = df.pivot_table(index=keys, columns=columns, values=values, aggfunc=aggfunc,
+                                fill_value=0).reset_index()
+    result.columns = ["(blank)" if pd.isna(c) else str(c) for c in result.columns]
     print(f"  pivot: {result.shape[0]:,} rows × {result.shape[1]} cols")
     return result
 
@@ -180,6 +214,8 @@ def main():
     ap.add_argument("--add-col", default=None,
                     help="Add column: \"NewCol=ColA * ColB\" (simple Pandas eval expressions)")
     ap.add_argument("--no-preview", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="Overwrite an existing output (never the input)")
     args = ap.parse_args()
 
     in_path = Path(args.input)
@@ -190,13 +226,22 @@ def main():
     if not args.output:
         args.output = str(in_path.with_name(in_path.stem + "_transformed.xlsx"))
     out_path = Path(args.output)
+    if out_path.exists():
+        if out_path.samefile(in_path):
+            print("ERROR: --output is the input file. Its other sheets, formulas and formatting would be "
+                  "lost; write to a new file.", file=sys.stderr)
+            sys.exit(1)
+        if not args.force:
+            print(f"ERROR: output file already exists: {out_path}\n"
+                  f"Use --force to overwrite.", file=sys.stderr)
+            sys.exit(1)
 
-    df = load_df(in_path, args.sheet, args.parse_dates)
+    df, kept = load_df(in_path, args.sheet, args.parse_dates)
     original_shape = df.shape
 
     # --- operations in order: reshape first, sort + keep last ---
     if args.filter_expr:
-        df = apply_filter(df, args.filter_expr)
+        df = apply_filter(df, args.filter_expr, kept)
 
     if args.rename:
         rename_map = {}
@@ -204,6 +249,7 @@ def main():
             old, new = part.split("=", 1)
             rename_map[old.strip()] = new.strip()
         df = df.rename(columns=rename_map)
+        kept = [rename_map.get(c, c) for c in kept]
         print(f"  renamed {rename_map}")
 
     if args.drop:
@@ -223,18 +269,19 @@ def main():
             col, val = col.strip(), val.strip()
             if col in df.columns:
                 try:
-                    val = float(val) if "." in val else int(val)
+                    if col not in kept:      # a text column takes the value as typed
+                        val = float(val) if "." in val else int(val)
                 except ValueError:
                     pass
                 df[col] = df[col].fillna(val)
         print(f"  fillna applied")
 
     if args.groupby and args.agg:
-        df = apply_groupby(df, args.groupby, args.agg)
+        df = apply_groupby(df, args.groupby, args.agg, kept)
 
     if args.pivot_index and args.pivot_cols and args.pivot_values:
         df = apply_pivot(df, args.pivot_index, args.pivot_cols,
-                         args.pivot_values, args.pivot_aggfunc)
+                         args.pivot_values, args.pivot_aggfunc, kept)
 
     if args.melt_id:
         df = apply_melt(df, args.melt_id, args.melt_value_name, args.melt_var_name)
@@ -243,12 +290,15 @@ def main():
         col_name, expr = args.add_col.split("=", 1)
         # quote column names with spaces for pandas eval
         safe_expr = expr.strip()
-        df[col_name.strip()] = df.eval(safe_expr)
+        if safe_expr.strip("`") in kept:     # a plain copy of a column kept as text stays text
+            df[col_name.strip()] = df[safe_expr.strip("`")]
+        else:
+            df[col_name.strip()] = as_numbers(df, used_as_numbers(safe_expr, kept)).eval(safe_expr)
         print(f"  added column '{col_name.strip()}'")
 
     # sort and keep run last — after all reshaping — so new column names exist
     if args.sort:
-        df = apply_sort(df, args.sort)
+        df = apply_sort(df, args.sort, kept)
 
     if args.keep:
         cols = [c.strip() for c in args.keep.split(",")]

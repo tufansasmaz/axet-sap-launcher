@@ -71,6 +71,80 @@ MODULES = {
     ],
 }
 
+# HR (2026-12-01), measured on NS4 the same way. The types are counted in the data table
+# alone and their texts read in a second query: most HR text tables carry a grouping the
+# data table does not (T554T is keyed by MOABW, T556B by MOPGK and MOZKO, T512T by MOLGA,
+# T706B5 by MOREI), so a join would repeat a type once per grouping, and an INNER JOIN on a
+# language with no text would drop a type that is in use. A code with several texts shows
+# them side by side; a code with no text in the language falls back to English.
+HR_MODULES = {
+    "PA": [
+        {"what": "Personel işlemi", "table": "PA0000", "code": "MASSN",
+         "text_table": "T529T", "text": "MNTXT", "lang": "SPRSL"},
+        {"what": "Bordro alanı (bugün)", "table": "PA0001", "code": "ABKRS", "where": "endda = '99991231'",
+         "text_table": "T549T", "text": "ATEXT", "lang": "SPRSL"},
+    ],
+    "PT": [
+        {"what": "Devamsızlık türü", "table": "PA2001", "code": "AWART",
+         "text_table": "T554T", "text": "ATEXT", "lang": "SPRSL"},
+        {"what": "Devam türü", "table": "PA2002", "code": "AWART",
+         "text_table": "T554T", "text": "ATEXT", "lang": "SPRSL"},
+        {"what": "Devamsızlık kotası", "table": "PA2006", "code": "KTART",
+         "text_table": "T556B", "text": "KTEXT", "lang": "SPRSL"},
+    ],
+    "PY": [
+        {"what": "Sürekli ödeme/kesinti (IT0014)", "table": "PA0014", "code": "LGART",
+         "text_table": "T512T", "text": "LGTXT", "lang": "SPRSL"},
+        {"what": "Ek ödeme (IT0015)", "table": "PA0015", "code": "LGART",
+         "text_table": "T512T", "text": "LGTXT", "lang": "SPRSL"},
+    ],
+    "TV": [
+        {"what": "Seyahat masraf türü (fiş)", "table": "PTRV_SREC", "code": "EXP_TYPE",
+         "text_table": "T706B5", "text": "SPTXT", "lang": "SPRAS", "text_code": "SPKZL"},
+    ],
+}
+ALL_MODULES = {**MODULES, **HR_MODULES}
+
+
+def hr_count_query(spec: dict) -> str:
+    where = f"WHERE {spec['where']} " if spec.get("where") else ""
+    return (f"SELECT {spec['code']}, COUNT(*) AS cnt FROM {spec['table']} {where}"
+            f"GROUP BY {spec['code']} ORDER BY cnt DESCENDING")
+
+
+def hr_text_query(spec: dict, language: str, codes: list[str]) -> str:
+    code = spec.get("text_code", spec["code"])
+    listed = ", ".join("'" + c.replace("'", "''") + "'" for c in codes)
+    return (f"SELECT DISTINCT {code}, {spec['text']} FROM {spec['text_table']} "
+            f"WHERE {spec['lang']} = '{language}' AND {code} IN ({listed})")
+
+
+def hr_texts(rows: list) -> dict[str, str]:
+    """{code: 'text1 / text2'} from (code, text) rows; at most two texts per code."""
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        if len(r) < 2:
+            continue
+        code, text = str(r[0]).strip(), str(r[1] or "").strip()
+        if text and text not in out.setdefault(code, []):
+            out[code].append(text)
+    return {c: " / ".join(t[:2]) for c, t in out.items()}
+
+
+def scan_hr(client, spec: dict, language: str, max_types: int) -> list[dict]:
+    res = client.run_sql_query(hr_count_query(spec), max_types)
+    counted = [(str(r[0]).strip(), int(str(r[1]).strip() or 0))
+               for r in (res or {}).get("data") or [] if len(r) >= 2 and str(r[0]).strip()]
+    if not counted:
+        return []
+    codes = [c for c, _ in counted]
+    texts = hr_texts((client.run_sql_query(hr_text_query(spec, language, codes), 1000) or {}).get("data") or [])
+    missing = [c for c in codes if c not in texts]
+    if missing and language != "E":
+        texts.update({c: t for c, t in hr_texts(
+            (client.run_sql_query(hr_text_query(spec, "E", missing), 1000) or {}).get("data") or []).items()})
+    return [{"code": c, "text": texts.get(c, ""), "count": n} for c, n in counted]
+
 
 def build_query(spec: dict, language: str) -> str:
     """ABAP Open SQL, not ANSI. Two differences that cost a round trip each.
@@ -79,16 +153,36 @@ def build_query(spec: dict, language: str) -> str:
     join uses the tilde form `a~field`; `a.field` with an alias answers "Only
     one SELECT statement is allowed", which reads like a parser giving up rather
     than the syntax note it is.
+
+    LEFT OUTER with the language in the ON: a type with no text in it is still in use, and its
+    English text stands in. One clause per line, so that no line is long enough to be cut.
     """
     d, t = spec["table"], spec["text_table"]
-    on = f"d~{spec['code']} = t~{spec['code']}"
-    if spec["extra_key"]:
-        on += f" AND d~{spec['extra_key']} = t~{spec['extra_key']}"
-    return (f"SELECT d~{spec['code']}, t~{spec['text']}, COUNT(*) AS cnt "
-            f"FROM {d} AS d INNER JOIN {t} AS t ON {on} "
-            f"WHERE t~spras = '{language}' "
-            f"GROUP BY d~{spec['code']}, t~{spec['text']} "
-            f"ORDER BY cnt DESCENDING")
+    keys = [k for k in (spec["code"], spec["extra_key"]) if k]
+
+    def join(alias: str, lang: str) -> list[str]:
+        first, *rest = [f"{alias}~{k} = d~{k}" for k in keys] + [f"{alias}~spras = '{lang}'"]
+        return [f"LEFT OUTER JOIN {t} AS {alias} ON {first}"] + [f"AND {c}" for c in rest]
+    return "\n".join([
+        f"SELECT d~{spec['code']}, t~{spec['text']} AS text_own, e~{spec['text']} AS text_en, COUNT(*) AS cnt",
+        f"FROM {d} AS d",
+        *join("t", language), *join("e", "E"),
+        f"GROUP BY d~{spec['code']}, t~{spec['text']}, e~{spec['text']}",
+        "ORDER BY cnt DESCENDING"])
+
+
+def merge_types(rows: list) -> list[dict]:
+    """One entry per code and shown text from (code, own text, English text, count) rows."""
+    out: dict[tuple[str, str], int] = {}
+    for r in rows:
+        if len(r) < 4:
+            continue
+        code = str(r[0] or "").strip()
+        if not code:
+            continue
+        text = str(r[1] or "").strip() or str(r[2] or "").strip()
+        out[(code, text)] = out.get((code, text), 0) + int(str(r[3]).strip() or 0)
+    return [{"code": c, "text": t, "count": n} for (c, t), n in sorted(out.items(), key=lambda kv: -kv[1])]
 
 
 class ReadOnlyHttpClient:
@@ -113,6 +207,11 @@ class ReadOnlyHttpClient:
             raise RuntimeError(f"/health: {health}")
         # Tablo okuma kararı sunucunun: araç listesinde yoksa kapalı.
         self.serves_sql = "adt_sql" in [str(t) for t in health.get("tools") or []]
+
+    def run_sql_query(self, query: str, max_rows: int) -> dict:
+        """Yukarı akışın motor istemcisiyle aynı yüz (2026-12-28 kit: `scan_hr` bunu çağırıyor)."""
+        res = self.sql(query, max_rows)
+        return {"columns": res.get("columns") or [], "data": res.get("rows") or res.get("data") or []}
 
     def sql(self, query: str, max_rows: int) -> dict:
         res = self._call("POST", "/tool/adt_sql", {"query": query, "max_rows": max_rows})
@@ -147,15 +246,16 @@ class ReadOnlyHttpClient:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--module", required=True, choices=sorted(MODULES),
-                    help="SAP module to scan")
+    ap.add_argument("--module", required=True, choices=sorted(ALL_MODULES),
+                    help="SAP module to scan (HR: PA actions and payroll areas, PT absences, "
+                         "attendances and quotas, PY wage types in IT0014/IT0015, TV expense types)")
     ap.add_argument("--language", default="T",
                     help="description language key (default T = Turkish; E for English)")
     ap.add_argument("--max-types", type=int, default=200,
                     help="row cap per document kind (default 200)")
     ap.add_argument("--json", help="also write the result to this JSON file")
     ap.add_argument("--cwd", help="(NTT Studio: yok sayılır — oturum sunucuda)")
-    ap.add_argument("--server", default=os.environ.get("ADT_RO_URL", "http://127.0.0.1:8787"),
+    ap.add_argument("--server", default=(os.environ.get("ADT_RO_URL") or os.environ.get("ABAP_HTTP_URL") or "http://127.0.0.1:8787"),
                     help="read-only ADT HTTP gate (default http://127.0.0.1:8787)")
     args = ap.parse_args()
 
@@ -181,18 +281,17 @@ def main() -> int:
         return 2
 
     out = {"module": args.module, "language": args.language, "kinds": []}
-    for spec in MODULES[args.module]:
-        query = build_query(spec, args.language)
+    for spec in ALL_MODULES[args.module]:
         try:
-            res = client.sql(query, args.max_types)
+            if args.module in HR_MODULES:
+                types = scan_hr(client, spec, args.language, args.max_types)
+            else:
+                res = client.run_sql_query(build_query(spec, args.language), args.max_types)
+                types = merge_types((res or {}).get("data") or [])
         except Exception as exc:
             print(f"[WARN] {spec['what']} ({spec['table']}): {exc}")
             out["kinds"].append({**spec, "error": str(exc)[:300], "types": []})
             continue
-        rows = (res or {}).get("rows") or (res or {}).get("data") or []
-        types = [{"code": str(r[0]).strip(),
-                  "text": str(r[1]).strip(),
-                  "count": int(str(r[2]).strip() or 0)} for r in rows if len(r) >= 3]
         out["kinds"].append({"what": spec["what"], "table": spec["table"],
                              "code_field": spec["code"], "types": types})
         print(f"\n{spec['what']}  ({spec['table']}.{spec['code']})  "

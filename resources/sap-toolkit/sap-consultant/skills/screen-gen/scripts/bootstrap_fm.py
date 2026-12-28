@@ -16,9 +16,10 @@ create attribute, 400 "Unexpected Case in Branch"), which is why this used to en
 SE37 click per system. Measured on DS4 (S/4HANA 2023): TFDIR-FMODE = R right after the
 call, with nobody touching SAP GUI.
 
-Usage:
-    python bootstrap_fm.py --cwd /path/to/project                 # $TMP, default names
-    python bootstrap_fm.py --package ZNT --transport TRX --cwd .  # transportable
+Usage (a MAINTAINER tool: this command line opens its own SAP session. An agent
+uses the engine: adt_generate_screen mode CHECK / INSTALL):
+    py bootstrap_fm.py --cwd /path/to/project                 # $TMP, default names
+    py bootstrap_fm.py --package ZNT --transport TRX --cwd .  # transportable
 """
 import argparse
 import re
@@ -38,10 +39,12 @@ for _stream in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
-if sys.platform == 'win32':
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+# No second wrapping of sys.stdout/sys.stderr here. This module is also imported
+# by the engine (first-use install, adt_generate_screen CHECK/INSTALL) while the
+# engine has stderr redirected into a buffer; `sys.stderr.buffer` does not exist
+# there, and the import died with "'_io.StringIO' object has no attribute
+# 'buffer'" -- on Windows only, which is every consultant machine (seen on the
+# first CHECK against NS4, 2026-11-19). The reconfigure above is enough.
 
 _THIS = Path(__file__).resolve()
 _SKILL_DIR = _THIS.parents[1]
@@ -68,6 +71,29 @@ def _retarget_function_name(source: str, fm_name: str) -> str:
 
 
 RFC_NS = 'urn:sap-com:document:sap:rfc:functions'
+
+
+def mode_literals(source: str) -> set:
+    """Every IV_MODE value a generator FM source branches on (`iv_mode = 'X'`, `<> 'X'`)."""
+    return {m.upper() for m in re.findall(
+        r"(?i)\biv_mode\s*(?:=|<>|EQ|NE)\s*'([A-Z0-9_]+)'", source)}
+
+
+def fork_check(adt, fm_name: str, fg_name: str, new_source: str):
+    """Modes the FM ON THE SYSTEM handles that the source about to replace it does not.
+
+    An in-place update overwrites the whole FM. On MUSTERI-Q DEV (15.11.2026) two kit
+    generators had been extended by colleagues: ZND_FM_SCREEN_FIELDS with six modes
+    (ADD_BTN, ADD_CUA, CLEAN_BUT, CHK_CUA, ADD_TB, WRITE_FULL) and ZND_FM_ADOBE_GEN with
+    DEQUEUE_DELETE. Pushing the kit's source over them would have deleted that work
+    without a word. Returns (missing_modes, note); note says why nothing could be read.
+    """
+    url = f"/sap/bc/adt/functions/groups/{fg_name.lower()}/fmodules/{fm_name.lower()}"
+    try:
+        remote = adt.get_object_source(url)
+    except Exception as exc:  # unreadable is not "no fork": say so, do not guess
+        return set(), f"could not read the current source ({type(exc).__name__})"
+    return mode_literals(remote) - mode_literals(new_source), ""
 
 
 def _create_fm_remote_enabled(adt, fm_name, fg_name, description, transport, is_local):
@@ -188,6 +214,9 @@ def main():
                         help='FM/FG short text.')
     parser.add_argument('--no-activate', action='store_true', help='Skip activation after source push.')
     parser.add_argument('--cwd', help='Working directory containing .conn_adt')
+    parser.add_argument('--force', action='store_true',
+                        help='Overwrite an existing FM even if it handles modes the new source '
+                             'lacks (a local fork). Only after the owner agreed.')
     args = parser.parse_args()
 
     if args.cwd:
@@ -243,6 +272,24 @@ def main():
     print(f"[{'OK' if ok else 'FAIL'}] FM: {msg}")
     if not ok:
         return 1
+
+    # 2b) An existing FM may be a local fork: never erase someone's modes silently.
+    if msg.startswith("already exists"):
+        missing, note = fork_check(adt, args.fm_name, args.fg_name, source)
+        if note:
+            print(f"[WARN] fork check: {note}; compare the system's FM by hand before updating.")
+            if not args.force:
+                return 1
+        elif missing and not args.force:
+            print(f"[FAIL] {args.fm_name} on this system handles modes the new source does not: "
+                  f"{', '.join(sorted(missing))}")
+            print("[INFO] Someone extended it here. Updating would delete those modes.")
+            print("[INFO] Take them into the kit first, or ask the owner; --force overwrites anyway.")
+            return 1
+        elif missing:
+            print(f"[WARN] --force: dropping modes {', '.join(sorted(missing))}")
+        else:
+            print("[OK] fork check: the new source keeps every mode the system's FM has.")
 
     # 3) Push full source (inline signature + body) + activate
     try:

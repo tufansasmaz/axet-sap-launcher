@@ -1,0 +1,153 @@
+{
+ "what": "clean-core release index: a projection of SAP's Cloudification Repository",
+ "source": "https://github.com/SAP/abap-atc-cr-cv-s4hc",
+ "commit": "c6ab2158eb36bf6b8f8978027ae71d9cb0b24009",
+ "commit_date": "2026-11-18T09:21:21Z",
+ "licence": "Apache-2.0",
+ "licence_file": "LICENSE.txt",
+ "licence_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+ "built": "2026-11-19",
+ "schema": "1",
+ "files": {
+  "objectClassifications_SAP.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectClassifications_SAP.json",
+   "sha256": "70ea2beee43d694df890b865d9d179f704927077c1eb7927c82ef3b523910a89",
+   "bytes": 2417731,
+   "rows": 8978
+  },
+  "objectReleaseInfoLatest.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfoLatest.json",
+   "sha256": "407843e4a566cd20beb348c07e298188d261f93950b25ea15eea66307ed6b63d",
+   "bytes": 10497675,
+   "rows": 37030
+  },
+  "objectReleaseInfo_BTPLatest.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_BTPLatest.json",
+   "sha256": "8d315050e7db046e99ebb2e5aaf5b900d9e869db1e37c2fba5fa969036cdc711",
+   "bytes": 1925951,
+   "rows": 7067
+  },
+  "objectReleaseInfo_PCE2022.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2022.json",
+   "sha256": "38476e4e78c929a249eeb532b87e758295ee2c6233d1fa7d002a93af3615581b",
+   "bytes": 3842791,
+   "rows": 13553
+  },
+  "objectReleaseInfo_PCE2022_1.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2022_1.json",
+   "sha256": "42c4d4451bb6a2228d6161d8faea8a972154c61be85b7abacd85b3aae4acdaac",
+   "bytes": 4137514,
+   "rows": 14517
+  },
+  "objectReleaseInfo_PCE2022_2.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2022_2.json",
+   "sha256": "88f6f3e083ac0fe5ec31a677be9c533ba952e9b71fe4e3d5e4d45e6614d7f4be",
+   "bytes": 4403793,
+   "rows": 15447
+  },
+  "objectReleaseInfo_PCE2023_0.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2023_0.json",
+   "sha256": "d26fc71006ec714856db40a8c4fc21521b3c9f56c705143ac753b1d7c45a6113",
+   "bytes": 4572764,
+   "rows": 16119
+  },
+  "objectReleaseInfo_PCE2023_1.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2023_1.json",
+   "sha256": "2c788bffea0eb983f583219ce3fca180468cbe59fb95cf59dc94acc5fcdad7e1",
+   "bytes": 4580403,
+   "rows": 16150
+  },
+  "objectReleaseInfo_PCE2023_2.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2023_2.json",
+   "sha256": "c6bcd62a30f83ac108a5f3175d9995fc26a0fbc32ea065da7476388e07196502",
+   "bytes": 10693568,
+   "rows": 39925
+  },
+  "objectReleaseInfo_PCE2023_3.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2023_3.json",
+   "sha256": "a2ae2db5368e72b46329b6f5e1364ca3b92728edb3c6c5adadf1078af1c03ed1",
+   "bytes": 10820810,
+   "rows": 40413
+  },
+  "objectReleaseInfo_PCE2025_0.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2025_0.json",
+   "sha256": "03be02f49fc56397cf1973510c92d6713bf2f1d999e6afc9991785cb914ed56e",
+   "bytes": 11642164,
+   "rows": 43400
+  },
+  "objectReleaseInfo_PCE2025_1.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2025_1.json",
+   "sha256": "007ecfebcc3986c140039fffac2a70f237c54eeaa0304795351e9d1e267a9810",
+   "bytes": 11972881,
+   "rows": 44541
+  },
+  "objectReleaseInfo_PCE2025_2.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCE2025_2.json",
+   "sha256": "8c703dc82f8040959298ec6ea2e1ae0edeb064d9da1713313c9bcc1450db3aa6",
+   "bytes": 12148056,
+   "rows": 45148
+  },
+  "objectReleaseInfo_PCELatest.json": {
+   "url": "https://raw.githubusercontent.com/SAP/abap-atc-cr-cv-s4hc/c6ab2158eb36bf6b8f8978027ae71d9cb0b24009/src/objectReleaseInfo_PCELatest.json",
+   "sha256": "8c703dc82f8040959298ec6ea2e1ae0edeb064d9da1713313c9bcc1450db3aa6",
+   "bytes": 12148056,
+   "rows": 45148
+  }
+ },
+ "pce_versions": [
+  "2022",
+  "2022_1",
+  "2022_2",
+  "2023_0",
+  "2023_1",
+  "2023_2",
+  "2023_3",
+  "2025_0",
+  "2025_1",
+  "2025_2"
+ ],
+ "pce_latest_is": "2025_2",
+ "db": {
+  "file": "release.db",
+  "sha256": "ac4396b4419cb1c1649da7e917111887656a16162166f2cf0f627c86f24fe2c4",
+  "bytes": 6418432,
+  "rows": {
+   "str": 3028,
+   "obj": 69434,
+   "target": 13,
+   "rel": 90160,
+   "succset": 584,
+   "succ": 788,
+   "cls": 8978
+  }
+ },
+ "hub": {
+  "what": "SAP Business Accelerator Hub catalog (API, CDS view, BAdI): keyword candidates only",
+  "source": "https://api.sap.com/api/1.0/container/API/artifacts",
+  "types": [
+   "API",
+   "CDSVIEW",
+   "BADI"
+  ],
+  "fetched": "2026-11-19",
+  "terms": "catalog metadata is SAP's; the terms of use apply (https://help.sap.com/viewer/c8d59beee28140499436402f31a98063/Cloud/en-US); not Apache-2.0",
+  "terms_url": "https://help.sap.com/viewer/c8d59beee28140499436402f31a98063/Cloud/en-US",
+  "copyright_url": "https://www.sap.com/corporate/en/legal/copyright.html",
+  "dropped_fields": [
+   "CreatedBy",
+   "ModifiedBy",
+   "CreatedAt",
+   "reg_id"
+  ],
+  "projection_sha256": "0b64c9b154bbe3d0e2324d92c9ea5cd03f3607aa17f5f3f5dd6580715326bc13",
+  "file": "hub.db",
+  "sha256": "dbd32f6e62b1a8292fc1468e878dfb84926c3313310070c18b03d24bfb1c1af0",
+  "bytes": 7528448,
+  "rows": {
+   "API": 5702,
+   "BADI": 3267,
+   "CDSVIEW": 17869
+  },
+  "schema": "1"
+ }
+}

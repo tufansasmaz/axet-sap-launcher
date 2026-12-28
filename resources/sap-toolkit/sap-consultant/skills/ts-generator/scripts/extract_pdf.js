@@ -12,8 +12,15 @@ const fs = require('fs');
 const path = require('path');
 
 async function extractPdfText(pdfPath) {
-    // Dynamic import for ES module compatibility
-    const pdfjsLib = require('pdfjs-dist');
+    // The package lives outside the catalog cache (deps.js says where and why).
+    let pdfjsLib;
+    try {
+        pdfjsLib = require('./deps').requireDep('pdfjs-dist');
+    } catch (error) {
+        console.error('[extract_pdf] ERROR: pdfjs-dist is not installed on this machine.');
+        console.error('[extract_pdf] One-time setup: node "' + path.join(__dirname, 'deps.js') + '" --install');
+        process.exit(3);
+    }
 
     const data = new Uint8Array(fs.readFileSync(pdfPath));
     const doc = await pdfjsLib.getDocument({ data }).promise;

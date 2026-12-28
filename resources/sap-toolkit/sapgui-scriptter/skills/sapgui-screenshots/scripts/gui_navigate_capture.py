@@ -30,7 +30,7 @@ Steps file (STEPS.json)
   {
     "title": "How to View Table Contents in SE16 - ZAI_T_AI_CONFIG",
     "author": "NTT DATA",
-    "window": "optional title substring to target (else active SAP session)",
+    "window": "part of the window's title, or its number from --list; needed when several SAP windows are open",
     "steps": [
       {"action":"okcode","value":"/nSE16","title":"Open SE16","description":"...","shot":true},
       {"action":"type","value":"ZAI_T_AI_CONFIG","title":"Enter table","description":"...","shot":true},
@@ -238,20 +238,50 @@ def sap_session_windows():
 
 
 def resolve_window(title_substr=None):
-    """Pick the target SAP GUI session window. Explicit title substring wins;
-    else the foreground SAP window; else the first. Returns (hwnd, title)."""
+    """Pick the target SAP GUI session window: the one named, or the only one open. Returns
+    (hwnd, title). Typing into a guessed window can end in another system, so anything else stops."""
     wins = sap_session_windows()
     if not wins:
         return None, None
-    if title_substr:
-        for h, c in wins:
-            if title_substr.lower() in c.lower():
-                return h, c
-    fg = user32.GetForegroundWindow()
-    for h, c in wins:
-        if h == fg:
-            return h, c
-    return wins[0]
+    wins = [w for w in wins if win32gui.IsWindowVisible(w[0])] or wins
+    name = str(title_substr or "").strip()
+    hits = [w for w in wins if name.lower() in w[1].lower() or name == str(w[0])]
+    if len(hits) == 1:
+        return hits[0]
+    why = (f"{len(hits)} SAP GUI windows match" if name and hits else "no SAP GUI window matches" if name
+           else f"{len(wins)} SAP GUI windows are open")
+    sys.exit(f"ERROR: {why}{f' {name!r}' if name else ''}; nothing was typed. Put part of the title, or the "
+             "number, of the right one in \"window\" of the steps file:\n"
+             + "\n".join(f"  {h}  {c!r}" for h, c in wins))
+
+
+def is_front(hwnd):
+    """hwnd, or a dialog it owns (an SAP popup is a window of its own), has the keyboard."""
+    h = user32.GetForegroundWindow()
+    while h and h != hwnd:
+        try:
+            h = win32gui.GetWindow(h, win32con.GW_OWNER)
+        except Exception:
+            return False
+    return bool(h)
+
+
+def need_front(hwnd, step):
+    if not is_front(hwnd):
+        sys.exit(f"ERROR: step {step}: another window ({win32gui.GetWindowText(user32.GetForegroundWindow())!r}) is "
+                 "in front of the chosen SAP window; stopped before typing. Leave the keyboard and mouse alone and "
+                 "run it again.")
+
+
+def same_window(hwnd, at_start):
+    """The chosen window by handle; when SAP GUI replaced it, the one window that was not there at the start."""
+    wins = [h for h, _ in sap_session_windows()]
+    if hwnd in wins:
+        return hwnd
+    new = [h for h in wins if h not in at_start]
+    if len(new) != 1:
+        sys.exit("ERROR: SAP GUI window vanished mid-run.")
+    return new[0]
 
 
 def force_fg(hwnd):
@@ -354,6 +384,7 @@ def run_steps(spec, shot_dir, okcode_xy, settle):
     if hwnd is None:
         sys.exit("ERROR: no classic SAP GUI session window found. "
                  "Open SAP GUI and log in first (see --preflight).")
+    at_start = {h for h, _ in sap_session_windows()}
     print(f"[gui] driving hwnd={hwnd} {title!r}")
     ox, oy = okcode_xy
     manifest_steps = []
@@ -366,23 +397,25 @@ def run_steps(spec, shot_dir, okcode_xy, settle):
 
         got = force_fg(hwnd)
         if got != hwnd:  # handle may be stale (session re-rendered) — re-resolve once
-            hwnd, title = resolve_window(spec.get("window"))
-            if hwnd is None:
-                sys.exit("ERROR: SAP GUI window vanished mid-run.")
+            hwnd = same_window(hwnd, at_start)
             force_fg(hwnd)
+        need_front(hwnd, i)
         r = win32gui.GetWindowRect(hwnd)
 
         if action == "okcode":
             click(r[0] + ox, r[1] + oy)       # focus OK-code field (single click)
             time.sleep(0.3)
+            need_front(hwnd, i)
             type_text(value)
             time.sleep(0.15)
+            need_front(hwnd, i)
             press_key("Enter")
         elif action == "type":
             if st.get("click"):
                 cx, cy = st["click"]
                 click(r[0] + int(cx), r[1] + int(cy))
                 time.sleep(0.3)
+                need_front(hwnd, i)
             type_text(value)
         elif action == "key":
             press_key(value)

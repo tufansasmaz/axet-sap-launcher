@@ -13,6 +13,9 @@
  *   - a numbered circle (①-style) anchored at the element's top-left corner
  *
  * The document text must use the same numbers (①, ②...) so text and image align.
+ *
+ * Last, it refreshes <dir>/review/ (review.js): the copies, long side <= 1500 px, that the
+ * agent looks at instead of the 2x originals.
  */
 
 const fs = require('fs');
@@ -69,4 +72,6 @@ function overlaySvg(width, height, marks) {
       .toFile(out);
     console.log(`annotated: ${out} (${marks.length} marker${marks.length > 1 ? 's' : ''})`);
   }
+  const written = await require('./review').makeReviewCopies(dir, sharp);
+  console.log(`Review copies: ${written.length} in ${path.join(dir, 'review')} -- view only these, never the originals`);
 })().catch(err => { console.error(err); process.exit(1); });

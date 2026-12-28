@@ -2,7 +2,7 @@
 
 Field reports from another team's ADT tooling (Ozgur Yilmaz's axet-template, MIT —
 `skills-sap/sap-adt-foundation/references/known-errors-adt.md`). Each was measured on
-their systems, **not re-measured on ours**; what this engine itself does is in SKILL.md. Use these to read a symptom, never to argue
+their systems, **not re-measured on ours** unless the row says so; what this engine itself does is in SKILL.md. Use these to read a symptom, never to argue
 with what the tool or SAP actually returned.
 
 | Symptom | What it usually means | Do |
@@ -23,6 +23,7 @@ with what the tool or SAP actually returned.
 | transport list says 0 | not proof of no transport | check `E070` / `E071` with `adt_sql` before anyone opens a new request |
 | object "does not exist" | an include asked as a program, a function module asked without its group, or a network error | ask with the right type / `adt_search`, cross-check `TADIR` / `TRDIR` before recreating anything |
 | `401` after the password was fixed | a long-running server read the old credentials at start | restart the server; never retry logon to "see" (account lock) |
+| `adt_unit_test` says passed 0, failed 0 although the class has tests | SAP skipped the test class: its `RISK LEVEL` is above the client's limit ("No execution, risk level of test class exceeds upper limit"). Without an entry in `SAUNIT_CLIENT_SETUP` a customer system allows only HARMLESS (measured on our NS4, 2026-12-22) | read `warning` and `skipped_classes`; report the tests as not run. Whoever owns the system decides on the limit. Never relabel a risky test as HARMLESS: the label is what keeps it from changing data there |
 | a deleted object in the inactive list | the list includes objects with `TADIR-DELFLAG = 'X'` | cross-check `TADIR` |
 | syntax check reports an error, activation succeeds | known for CDS/class interplay and SADL-generated types | cross-check by activation or in SAP GUI; "not measured" is neither "invalid" nor "valid" |
 | "when did this object change" from `E070-AS4DATE` | that is the request's date, not the object's | use `adt_revisions` |

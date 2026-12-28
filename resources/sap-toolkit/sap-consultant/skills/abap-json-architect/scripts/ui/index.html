@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABAP JSON Architect</title>
+<link rel="stylesheet" href="ui/app.css">
+<script src="ui/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>ABAP JSON Architect</h1>
+  <span id="meta" class="muted"></span>
+  <span class="grow"></span>
+  <label>Target
+    <select id="target">
+      <option value="classic">/ui2/cl_json (on-premise, private)</option>
+      <option value="cloud">xco_cp_json (ABAP Cloud)</option>
+    </select>
+  </label>
+  <label title="Navigation levels in the request body (deep insert)">Request depth
+    <input id="er" type="number" min="0" max="4" value="1"></label>
+  <label title="Navigation levels in the response ($expand)">Response depth
+    <input id="es" type="number" min="0" max="4" value="0"></label>
+</header>
+<main>
+  <section id="apis" aria-labelledby="h-apis">
+    <h2 id="h-apis">1 &middot; API</h2>
+    <input id="q" type="search" placeholder="sales order, API_PRODUCT_SRV, CE_PURCHASEORDER..." autocomplete="off">
+    <select id="kind">
+      <option value="">all kinds</option>
+      <option value="odata-v2">OData V2</option>
+      <option value="odata-v4">OData V4</option>
+      <option value="rest">REST</option>
+    </select>
+    <ul id="api-list" class="list"></ul>
+    <details>
+      <summary>Not in the list?</summary>
+      <p class="muted">Download the API's JSON spec from api.sap.com with <b>your own</b> account
+        (open the API page, download the API specification as JSON) and choose the file here.
+        It stays on this computer.</p>
+      <input id="file" type="file" accept=".json,application/json">
+    </details>
+  </section>
+  <section id="ops" aria-labelledby="h-ops">
+    <h2 id="h-ops">2 &middot; Method and path</h2>
+    <input id="opq" type="search" placeholder="filter: POST, A_SalesOrder..." autocomplete="off">
+    <ul id="op-list" class="list"></ul>
+  </section>
+  <section id="out" aria-labelledby="h-out">
+    <h2 id="h-out">3 &middot; Result</h2>
+    <div id="title" class="muted">Pick an API and an operation.</div>
+    <nav id="tabs" role="tablist"></nav>
+    <div class="bar"><button id="copy" type="button">Copy</button><span id="status" class="muted"></span></div>
+    <pre id="pane" tabindex="0"></pre>
+  </section>
+</main>
+<footer class="muted" id="terms"></footer>
+</body>
+</html>

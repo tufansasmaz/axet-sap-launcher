@@ -11,7 +11,8 @@ description: >
   test coverage, and the forbidden/obsolete keyword list. Use whenever the
   user asks to review, audit, check, or grade ABAP code/objects, invokes
   %abap-code-review, or asks "is this ABAP code compliant / clean / following our
-  standards".
+  standards". NOT for whether an object or transport on a system is ready to
+  release: that is abap-code-checker.
 ---
 
 # ABAP Code Review (abap_core v2.0)
@@ -75,17 +76,21 @@ this skill never edits or pushes code, it only produces a review report.
    there, do not judge from memory. The same `SELECT` from `MARA` is a critical issue
    on `public`, a finding that asks for its written reason on `s4-balanced`, and a
    listed item on `s4-legacy`; a modification of SAP code is critical everywhere,
-   except that on `s4-legacy` one the code merely carries is listed. Name the profile
-   in the Summary. When the review depends on an object's level, ask the `clean-core`
+   except that on `s4-legacy` one the code merely carries is listed. Say in the
+   Summary which rule the review used: the profile's sentence from PROFILES.md, not its
+   name, which the document builders refuse. When the review depends on an object's level, ask the `clean-core`
    checker with `--profile` and the brief's release; an object it cannot verify is
    reported as unverified. No `clean_core:` line → ask once; with no answer review
    against the strictest profile of the brief's platform and say so in the Summary.
+   A call to a BAPI SAP note 2438131 flags, or a brief with `fm_wrapper:`: apply
+   ABAP_DEV_GUIDELINES.md §4.1 -- a call through the wrapper is reported as relocated,
+   never as fixed.
    On `public`, also apply the `clean-core` skill's `references/PUBLIC_CLOUD.md`,
    section "What this changes in a code review or quality gate".
 5. **If the user asks you to fix/change SAP objects directly** — this skill is
-   advisory only. Point them at the `abapgit-workflow` skill (edit `src/` →
-   export ZIP → SAPGUI import) for the compliant delivery path; never claim to
-   have written to SAP.
+   advisory only. With `sap-adt` installed, the change goes through that skill after
+   the user's yes; without it, give the corrected lines for the developer to apply.
+   Never claim to have written to SAP.
 6. When generating or modifying any object as part of a fix, prepend the
    **program header / künye** (see below) at the very top of the main program,
    filling in every mandatory field — never leave a placeholder unfilled.

@@ -302,7 +302,7 @@ The library uses typed exceptions:
 | `SAPAuthenticationError` | Invalid credentials (401/403) | Check ADT_SAP_USER/ADT_SAP_PASSWORD |
 | `SAPLockError` | Object locked by another user | Wait, ask them, or use SM12 to release |
 | `SAPLockError` (same user) | Stale enqueue lock | Auto-recovered: lock-unlock cycle clears it |
-| `SAPTransportError` | Transport issue | Use `list_transports.py --modifiable-only` |
+| `SAPTransportError` | Transport issue | `adt_list_transports`, then ask the user |
 | `SAPObjectNotFoundError` | Object doesn't exist | Check object name and type |
 | `SAPActivationError` | Syntax or dependency error | Run syntax_check first |
 | `SAPADTError` | Generic API error | Check status_code and response_text |

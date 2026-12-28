@@ -14,14 +14,16 @@ not by its name.
                syntax check and ATC, and fails only at the first real activation with
                "Literals across more than one line are not allowed".
   RAP-BD-08    a managed behavior definition with create/update/delete but no
-               `lock master`, or no `etag master` / `etag dependent`.
+               `lock master`, or a root (the `lock master` behavior) without its own
+               `etag master`. A child's `etag dependent` does not cover the root.
 
 Exit: 0 nothing found · 1 at least one finding · 2 nothing could be checked (no file
 was an AMDP class or a managed BDEF -- "not checked" is never "clean").
 
 Adapted from Ozgur Yilmaz's axet-template (MIT): validators
 check_amdp_comment_apostrophe.py and check_rap_managed_etag.py, helper
-utils/kaynak_tarama.py (amdp_govde_araliklari, sqlscript_yorumu). Copyright (c) 2026
+utils/kaynak_tarama.py (amdp_govde_araliklari, sqlscript_yorumu); the per-behavior etag
+rule follows its v0.5.25. Copyright (c) 2026
 Ozgur Yilmaz, MIT licence -- full text in THIRD_PARTY_NOTICES.txt beside this file.
 """
 from __future__ import annotations
@@ -103,26 +105,51 @@ _DEFINE_BEHAVIOR = re.compile(r"\bdefine\s+behavior\s+for\b", re.I)
 _MANAGED = re.compile(r"^\s*managed\b", re.I | re.M)
 _WRITE_OP = re.compile(r"^\s*(?:internal\s+)?(?:create|update|delete)\b", re.I | re.M)
 _LOCK_MASTER = re.compile(r"\block\s+master\b", re.I)
-_ETAG = re.compile(r"\betag\s+(?:master|dependent)\b", re.I)
+_ETAG_MASTER = re.compile(r"\betag\s+master\b", re.I)
+_ETAG_DEPENDENT = re.compile(r"\betag\s+dependent\b", re.I)
 
 
 def _strip_bdef_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    """The code without its comments; every line keeps its number."""
+    text = re.sub(r"/\*.*?\*/", lambda m: " " + "\n" * m.group(0).count("\n"), text, flags=re.S)
     return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
 
 
+def behavior_blocks(code: str) -> list[tuple[int, str]]:
+    """[(first line, text)] per `define behavior for`, each up to the next one, so a
+    block holds its own header (lock, etag) and body."""
+    starts = [m.start() for m in _DEFINE_BEHAVIOR.finditer(code)]
+    return [(code.count("\n", 0, start) + 1, code[start:end])
+            for start, end in zip(starts, starts[1:] + [len(code)])]
+
+
 def check_bdef(text: str) -> list[tuple[int, str]]:
+    """Judged per behavior, not per file: a child's `etag dependent` says nothing about
+    the root. Once any behavior writes, every root (the `lock master` one) needs its own
+    `etag master`, also when the root itself only offers actions."""
     code = _strip_bdef_comments(text)
     if not _WRITE_OP.search(code):
         return []
-    findings = []
-    if not _LOCK_MASTER.search(code):
-        findings.append((0, "no `lock master` -- a managed BO that writes needs one on its "
-                            "root (children: `lock dependent by _assoc`)"))
-    if not _ETAG.search(code):
-        findings.append((0, "no `etag master <field>` (children: `etag dependent by _assoc`) "
-                            "-- optimistic locking is missing"))
-    return findings
+    roots = [(line, block) for line, block in behavior_blocks(code) if _LOCK_MASTER.search(block)]
+    if not roots:
+        findings = [(0, "no `lock master` -- a managed BO that writes needs one on its "
+                        "root (children: `lock dependent by _assoc`)")]
+        if not _ETAG_MASTER.search(code):
+            findings.append((0, "no `etag master <field>` on the root -- optimistic locking "
+                                "is missing"))
+        return findings
+    return [(line, f"line {line}: the root (`lock master`) has no `etag master <field>` -- "
+                   "optimistic locking is missing"
+                   + ("; `etag dependent` is for children only"
+                      if _ETAG_DEPENDENT.search(block) else ""))
+            for line, block in roots if not _ETAG_MASTER.search(block)]
+
+
+def children_without_etag(text: str) -> int:
+    """Writing children with no etag at all. SAP activates them, so this is told, not judged."""
+    return sum(1 for _, block in behavior_blocks(_strip_bdef_comments(text))
+               if not _LOCK_MASTER.search(block) and _WRITE_OP.search(block)
+               and not _ETAG_MASTER.search(block) and not _ETAG_DEPENDENT.search(block))
 
 
 # ---------------------------------------------------------------- main ----
@@ -165,8 +192,12 @@ def main(argv: list[str]) -> int:
                 print(f"RAP-BD-08    {name}: {message}")
             total += len(rows)
             if not rows:
-                print(f"OK           {name}: managed BDEF has lock master and etag "
-                      f"(or does not write)")
+                print(f"OK           {name}: managed BDEF: every root has lock master and "
+                      f"etag master (or nothing writes)")
+                loose = children_without_etag(text)
+                if loose:
+                    print(f"             not judged: {loose} child behavior(s) that write "
+                          f"carry no etag (SAP allows it)")
         else:
             reason = ("not a managed behavior definition" if kind == "bdef-other"
                       else "no AMDP body and no behavior definition")

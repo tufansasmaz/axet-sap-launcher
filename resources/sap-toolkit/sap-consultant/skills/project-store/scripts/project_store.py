@@ -5,8 +5,8 @@ Python stdlib ONLY: this runs on consultant machines.
 
 Why this exists
 ---------------
-An FS or TS generated inside aXet.code used to end its life in `./fs-output/` on
-one consultant's disk. Nobody else could find it, nothing said which version the
+An FS or TS generated inside aXet.code used to end its life in a local output folder
+on one consultant's disk (since 2026-11-19 the project's docs/<Type>/<Module>/<development>/ folder). Nobody else could find it, nothing said which version the
 customer saw, and "approved" meant whatever the author remembered. The store is a
 SharePoint folder synced through OneDrive; this script copies a document into it
 and writes a record next to it saying who approved which bytes, when.
@@ -28,13 +28,18 @@ Layout (2026-09-28)
 -------------------
     Projects/<project>/00 Belge Listesi.xlsx   every document, one row, rebuilt on each save
     Projects/<project>/_Proje/<KIND>/          project documents: BBP, Fast Scan, meetings
-    Projects/<project>/<ID> <CODE>/<KIND>/     e.g. musteri-q/SAP-10465 EWM001/FS/
+    Projects/<project>/<CODE> <ID>/<KIND>/     e.g. musteri-q/EWM001 SAP-10465/FS/
     Projects/<project>/_Listesiz/<KIND>/       no list loaded, or no item given
     Projects/<project>/_liste.json             the development list (Orbit, Trace Lens)
 
-The item folder carries the key AND the code a person knows it by (EWM001):
-nobody browsing SharePoint recognises SAP-10465. The key leads and is what the
-tool matches on, so a code changed in the tracker does not orphan the folder.
+The item folder carries the code a person knows it by (EWM001) AND the key:
+nobody browsing SharePoint recognises SAP-10465. Since 2026-11-19 the code leads,
+the same order as the project's local docs/ layout (`<dev ID> <Jira ID> <name>`),
+because some projects have no tracker key and the development code is the stable
+one. The tool still matches on the KEY, wherever it stands in the name, so a code
+changed in the tracker does not orphan the folder and a folder made before
+2026-11-19 (`SAP-10465 EWM001`) is still found; `reconcile` proposes renaming it
+and renames only with `--apply --rename`.
 The "all FS of the project" view is the index workbook, not a second tree.
 
 One folder per development ITEM, a KIND folder always inside it, because the
@@ -55,7 +60,8 @@ Commands
   save   --kind K --file F [--file F ...] --approved
          [--item ID] [--project DIR] [--skill NAME]
   assign --record R --item ID  name the item for a set saved before the list
-  reconcile [--apply]          move _Listesiz sets into their item folders
+  reconcile [--apply] [--rename]  move _Listesiz sets into their item folders;
+                               --rename also turns old-order folders around
   verify --record R            recompute the hashes; exit 1 if anything changed
 
 Exit codes: 0 ok, 1 verify mismatch, 2 usage, 3 store not synced,
@@ -86,6 +92,10 @@ DEFAULT_KINDS = ("FS", "TS", "Test", "Kullanici-Dokumani",
 # PROJECT_DIR whatever the list says. BBP used to land in _Listesiz, which reads
 # as "information missing" for a document that was never meant to have an item.
 PROJECT_KINDS = ("BBP", "Fast-Scan", "Toplanti-Notlari")
+# Kinds the kit itself produces for every development, whatever the list's vocabulary says
+# (2026-11-19): the dev-memory card of a finished development. A tracker's list names the
+# deliverables the CUSTOMER receives; the card is the team's own, so no list carries it.
+KIT_KINDS = ("Kart",)
 PROJECT_DIR = "_Proje"
 INDEX_NAME = "00 Belge Listesi.xlsx"
 # A code goes into a folder name, so it is held to a short safe spelling.
@@ -375,11 +385,10 @@ def read_list(store: Path, code: str) -> dict | None:
 def list_kinds(lst: dict | None) -> tuple:
     """The kind vocabulary. Fixed, never free text: `Test`, `Testler` and
     `test-dokumani` would otherwise become three folders for one deliverable."""
+    ks = DEFAULT_KINDS
     if lst:
-        ks = tuple(str(k).strip() for k in (lst.get("kinds") or []) if str(k).strip())
-        if ks:
-            return ks
-    return DEFAULT_KINDS
+        ks = tuple(str(k).strip() for k in (lst.get("kinds") or []) if str(k).strip()) or DEFAULT_KINDS
+    return ks + tuple(k for k in KIT_KINDS if k.lower() not in {x.lower() for x in ks})
 
 
 def resolve_kind(kinds: tuple, wanted: str) -> str:
@@ -425,20 +434,43 @@ def item_code(lst: dict | None, iid: str) -> str:
     return ""
 
 
-def folder_id(name: str) -> str:
-    """The key an item folder is named after: `SAP-10465 EWM001` -> SAP-10465."""
-    return name.split(" ", 1)[0]
+# A tracker key: letters, a dash, a number that does not start with 0 (SAP-10465,
+# PRJK-1911). A development code with a dash (SD-007) is therefore not a key.
+KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]+-[1-9][0-9]*$")
+
+
+def folder_id(name: str, lst: dict | None = None) -> str:
+    """The key an item folder carries, in either order.
+
+    `EWM001 SAP-10465` (since 2026-11-19) and `SAP-10465 EWM001` (before) both give
+    SAP-10465: a word the list knows as an id wins, else the key-shaped word, else
+    the first word (a bare key folder).
+    """
+    words = name.split(" ")[:2]
+    ids = item_ids(lst)
+    for w in words:
+        if w.lower() in ids:
+            return w
+    for w in words:
+        if KEY_RE.match(w):
+            return w
+    return words[0]
+
+
+def new_item_name(lst: dict | None, iid: str) -> str:
+    """`<code> <key>`, or the bare key when the item has no code."""
+    code = item_code(lst, iid)
+    return f"{code} {iid}" if code else iid
 
 
 def item_dir(root: Path, lst: dict | None, iid: str) -> Path:
-    """The item's folder: the one already there for this key, whatever code it
-    carries, else `<key> <code>` (or the bare key when there is no code)."""
+    """The item's folder: the one already there for this key, in either order and
+    whatever code it carries, else `<code> <key>` (or the bare key without a code)."""
     if long_path(root).is_dir():
         for d in long_path(root).iterdir():
-            if d.is_dir() and folder_id(d.name).lower() == iid.lower():
+            if d.is_dir() and folder_id(d.name, lst).lower() == iid.lower():
                 return root / d.name
-    code = item_code(lst, iid)
-    return root / (f"{iid} {code}" if code else iid)
+    return root / new_item_name(lst, iid)
 
 
 # --- the index workbook --------------------------------------------------------
@@ -568,11 +600,15 @@ def _xlsx(path: Path, head: list, rows: list, links: dict, widths: list,
     os.replace(long_path(tmp), long_path(path))
 
 
-def coverage_sheet(lst: dict | None, filed: dict) -> tuple | None:
+UNREAD = "Onay kaydı okunamadı"
+
+
+def coverage_sheet(lst: dict | None, filed: dict, unsure: set = frozenset()) -> tuple | None:
     """The `Kapsam` sheet: one row per development of the loaded list, and for each
     document kind the newest approved version on file, or `Yok`. This is what answers
     "which development has no FS yet" -- the `Belgeler` sheet lists only what exists.
-    `filed` maps (item id, kind) -> highest version. None when no list is loaded."""
+    `filed` maps (item id, kind) -> highest version, `unsure` holds those with a record that
+    could not be read. None when no list is loaded."""
     items = [i for i in (lst or {}).get("items", []) if isinstance(i, dict) and i.get("id")]
     if not items:
         return None
@@ -584,7 +620,8 @@ def coverage_sheet(lst: dict | None, filed: dict) -> tuple | None:
         rows.append([iid, it.get("code", ""), it.get("title", ""), it.get("module", ""),
                      it.get("type", ""), it.get("phase", ""), it.get("scope", ""),
                      it.get("status", "")]
-                    + [(f"v{filed[(iid, k)]}" if (iid, k) in filed else "Yok") for k in kinds])
+                    + [(f"v{filed[(iid, k)]}" if (iid, k) in filed else UNREAD if (iid, k) in unsure else "Yok")
+                       for k in kinds])
     return ("Kapsam", head, rows, [14, 10, 48, 10, 14, 10, 18, 18] + [14] * len(kinds))
 
 
@@ -596,7 +633,7 @@ def write_index(store: Path, code: str, lst: dict | None) -> str:
     if not long_path(root).is_dir():
         return ""
     info = {str(i.get("id")): i for i in (lst or {}).get("items", []) if isinstance(i, dict)}
-    rows, links, filed = [], {}, {}
+    rows, links, filed, unread, unsure = [], {}, {}, [], set()
     # Developments first, then _Proje and _Listesiz: the underscore folders
     # would otherwise sort to the top of every filter.
     recs = sorted(long_path(root).rglob("*" + RECORD_SUFFIX),
@@ -604,11 +641,23 @@ def write_index(store: Path, code: str, lst: dict | None) -> str:
     for rec in recs:
         try:
             d = json.loads(rec.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError("not a record")
         except (OSError, ValueError):
+            rel = Path(os.path.relpath(rec, long_path(root)))
+            unread.append(str(rel).replace("\\", "/"))
+            top, kind = (rel.parts[0], rel.parts[1]) if len(rel.parts) > 2 else ("", "")
+            iid = "" if top in ("", PROJECT_DIR, UNLISTED) else folder_id(top, lst)
+            it = info.get(iid, {})
+            # Its own row: the list is what people open, the console line is gone by then.
+            rows.append([iid or (PROJECT_DIR if top == PROJECT_DIR else UNLISTED), it.get("code", ""),
+                         it.get("title", ""), kind, "?", f"{UNREAD}: {rel.name}", "", "", it.get("module", ""),
+                         it.get("status", ""), str(rel.parent).replace("\\", "/")])
+            unsure.add((iid, kind))
             continue
         rel = Path(os.path.relpath(rec, long_path(root)))
         top = rel.parts[0] if len(rel.parts) > 1 else ""
-        iid = "" if top in (PROJECT_DIR, UNLISTED) else folder_id(top)
+        iid = "" if top in (PROJECT_DIR, UNLISTED) else folder_id(top, lst)
         it = info.get(iid, {})
         files = [f.get("name", "") for f in d.get("files", [])]
         main = next((n for n in files if n.lower().endswith(".docx")), files[0] if files else "")
@@ -635,23 +684,34 @@ def write_index(store: Path, code: str, lst: dict | None) -> str:
     try:
         _xlsx(root / INDEX_NAME, head, rows, links,
               [14, 10, 48, 18, 7, 40, 22, 12, 10, 22, 36],
-              extra=coverage_sheet(lst, filed))
+              extra=coverage_sheet(lst, filed, unsure))
     except OSError as exc:
         return (f"  NOTE: {INDEX_NAME} could not be rebuilt ({exc.__class__.__name__}"
                 f" -- open in Excel?). Run `index` later; the save itself is done.")
-    return f"  index: {INDEX_NAME} ({len(rows)} document(s))"
+    note = f"  index: {INDEX_NAME} ({len(rows) - len(unread)} document(s))"
+    if unread:
+        note += (f"\n  WARNING: {len(unread)} approval record(s) could not be read, so their documents are "
+                 f"in the list only as '{UNREAD}' (damaged, or not downloaded by OneDrive):\n    " + "\n    ".join(unread))
+    return note
 
 
 def next_version(folder: Path, stem: str) -> tuple[int, str]:
     """Never overwrite an approved record: the next free version wins.
 
     v1 is the bare stem, so the first approval reads as the document's own name;
-    later ones are <stem>-v2, -v3.
+    later ones are <stem>-v2, -v3. A version is taken when its record OR any file of
+    that name is there: a colleague's document can arrive before its record does.
     """
-    if not (long_path(folder / (stem + RECORD_SUFFIX))).exists():
+    there = {p.name.lower() for p in long_path(folder).iterdir() if p.is_file()}
+    stems = {os.path.splitext(n)[0] for n in there}
+
+    def taken(base: str) -> bool:
+        return base.lower() in stems or (base + RECORD_SUFFIX).lower() in there
+
+    if not taken(stem):
         return 1, stem
     n = 2
-    while (long_path(folder / f"{stem}-v{n}{RECORD_SUFFIX}")).exists():
+    while taken(f"{stem}-v{n}"):
         n += 1
     return n, f"{stem}-v{n}"
 
@@ -718,10 +778,19 @@ def cmd_save(args) -> int:
             "--project at the folder that already is.", EXIT_REFUSED)
     code = code_from_pin(project)
 
-    files = [Path(f) for f in args.file]
+    files = list({Path(f).resolve(): Path(f) for f in args.file}.values())
     for f in files:
         if not f.is_file():
             die(f"{f} does not exist", EXIT_USAGE)
+    # Every file of a set is stored under the first one's name, so two of one type
+    # would land on each other: an appendix once replaced the FS it belonged to.
+    by_type: dict[str, Path] = {}
+    for f in files:
+        other = by_type.setdefault(f.suffix.lower(), f)
+        if other is not f:
+            die(f"{other.name} and {f.name} are both {f.suffix.lower() or 'without an extension'}: a set holds one file "
+                f"per type, and the second would replace the first. Save them one by one. "
+                f"NOTHING was saved.", EXIT_USAGE)
 
     store = find_store()
     if store is None:
@@ -818,6 +887,11 @@ def cmd_save(args) -> int:
     for s in saved:
         print(f"  {folder / s['name']}")
     print(f"  record: {rec_path}")
+    unrecorded = [b for b in [stem] + [f"{stem}-v{n}" for n in range(2, version)]
+                  if version > 1 and not long_path(folder / (b + RECORD_SUFFIX)).exists()]
+    if unrecorded:
+        print(f"  NOTE: {', '.join(unrecorded)} is already there with no approval record (not synced yet, "
+              f"or put there by hand); it was left as it is.")
     print(f"  approved by: {ident['name']} <{ident['email']}>")
     if not ident["identity_consistent"]:
         print("  WARNING: OneDrive and Windows name different accounts.")
@@ -911,7 +985,17 @@ def cmd_reconcile(args) -> int:
     known = item_ids(lst)
     orphans = sorted(d.name for d in root.iterdir()
                      if d.is_dir() and d.name not in (UNLISTED, PROJECT_DIR)
-                     and folder_id(d.name).lower() not in known)
+                     and folder_id(d.name, lst).lower() not in known)
+    # Folders named before 2026-11-19 put the key first. Proposed, renamed only on
+    # --apply --rename: a rename is a move every synced machine replays.
+    renames = []
+    for d in sorted(x for x in root.iterdir() if x.is_dir() and x.name not in (UNLISTED, PROJECT_DIR)):
+        iid = folder_id(d.name, lst)
+        if iid.lower() not in known:
+            continue
+        want = new_item_name(lst, find_item(lst, iid)[0])
+        if d.name.split(" ")[0].lower() == iid.lower() and want != d.name and " " in want:
+            renames.append((d, root / want))
 
     for src, dest, names, iid in moves:
         print(f"  MOVE  {src.relative_to(root)}/ -> {iid}/{dest.name}/  "
@@ -927,11 +1011,16 @@ def cmd_reconcile(args) -> int:
         # take a folder of approved documents with it.
         print(f"  ORPHAN  {name}/  is not in the list -- left untouched")
 
-    if not moves:
+    for old, new in renames:
+        state = "  (target exists -- left as it is)" if long_path(new).exists() else ""
+        print(f"  RENAME  {old.name}/ -> {new.name}/  (old order: key first){state}")
+
+    if not moves and not renames:
         print("nothing to move.")
         return 0
     if not args.apply:
-        print(f"{len(moves)} set(s) would move. Re-run with --apply.")
+        print(f"{len(moves)} set(s) would move, {len(renames)} folder(s) could be renamed. "
+              "Re-run with --apply (sets) and --apply --rename (folders); nothing is deleted.")
         return 0
 
     done = 0
@@ -943,6 +1032,13 @@ def cmd_reconcile(args) -> int:
         if not any(src.iterdir()):
             src.rmdir()
     print(f"moved {done} set(s).")
+    if args.rename:     # after the moves: a set moved above went into the old name
+        turned = 0
+        for old, new in renames:
+            if not long_path(new).exists():
+                long_path(old).rename(long_path(new))
+                turned += 1
+        print(f"renamed {turned} folder(s).")
     note = write_index(store, code, lst)
     if note:
         print(note)
@@ -1050,6 +1146,8 @@ def main() -> int:
     p = sub.add_parser("reconcile"); p.add_argument("--project")
     p.add_argument("--apply", action="store_true",
                    help="actually move; without it, only the plan is printed")
+    p.add_argument("--rename", action="store_true",
+                   help="with --apply: rename old-order folders (key first) to <code> <key>")
     p.set_defaults(func=cmd_reconcile)
     p = sub.add_parser("verify"); p.add_argument("--record", required=True)
     p.set_defaults(func=cmd_verify)

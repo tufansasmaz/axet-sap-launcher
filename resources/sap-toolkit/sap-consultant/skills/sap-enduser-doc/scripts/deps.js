@@ -18,11 +18,12 @@
  * so nothing that works today stops working.
  *
  *   node scripts/deps.js --where     print the folder (and whether it is installed)
- *   node scripts/deps.js --install   the one-time, person-run install: npm ci into
+ *   node scripts/deps.js --install   the one-time install: npm ci into
  *                                    that folder, then Playwright's Chromium
  *
- * `--install` is a step a PERSON runs once per machine (the installer prints it).
- * The skill's own rule stands: nothing in a documentation run installs anything.
+ * `--install` runs once per machine, and only after the person said yes: the skill
+ * asks one question and then runs it itself (SKILL.md, Operating rule 1). Nothing is
+ * installed unasked or in the middle of a capture.
  */
 
 const fs = require('fs');

@@ -37,6 +37,7 @@ language.
 | Zorunlu kontroller | Mandatory controls |
 | Dil ve biçim | Language and form |
 | Okunabilirlik | Readability |
+| Uzunluk | Length |
 | Bulgular | Findings |
 | Bulgu yok. | No finding. |
 | Önem | Severity |

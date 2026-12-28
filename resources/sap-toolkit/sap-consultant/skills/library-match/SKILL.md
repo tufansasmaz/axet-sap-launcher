@@ -106,8 +106,11 @@ It:
 - writes `batches/batch_NNN.json`, **one module per batch**, max 10 G records each,
   with that module's candidate list carried **once** rather than repeated beside
   every request;
-- writes `batches/eliminated.json` and recreates
-  `Sonuc/<proje>/Analiz_Sonuclari.xlsx` with its header row.
+- writes `batches/eliminated.json` and recreates `docs/_Project/Library-Match/Analiz_Sonuclari.xlsx`
+  under the project root with its header row — the project's one docs layout
+  ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)); until 2026-11-19 it was
+  `Sonuc/<proje>/`, which `scripts/docs_layout.py propose-move` offers to move. A results
+  file that already has rows is first copied to `work/edited/<time>/`, and the script says where.
 
 Report the counts it prints before moving on.
 
@@ -150,7 +153,9 @@ between batches.
 py scripts/write_results.py --project "<proje adi>" --finalize
 ```
 
-Appends the pre-eliminated records and prints the totals.
+Appends the pre-eliminated records and prints the totals. If a batch has no rows yet it says
+`ANALIZ BITMEDI` with the batch names (exit 1): score those, then finalize again. A batch written
+twice replaces its own rows.
 
 ---
 
@@ -180,7 +185,7 @@ Offer another single comparison when it is done.
 
 ## Output contract
 
-`Sonuc/<proje>/Analiz_Sonuclari.xlsx`, one sheet in the house workbook look
+`docs/_Project/Library-Match/Analiz_Sonuclari.xlsx` (under the project root), one sheet in the house workbook look
 (`office-tools/lib/xlsx_theme.py`: header block, a filterable Excel table, a bar in
 the score column, A4 print), 15 columns in this order:
 

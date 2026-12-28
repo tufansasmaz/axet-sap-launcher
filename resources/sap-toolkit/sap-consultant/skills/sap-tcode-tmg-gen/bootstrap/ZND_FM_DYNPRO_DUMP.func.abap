@@ -32,7 +32,8 @@ FUNCTION znd_fm_dynpro_dump
       flow_logic            = lt_flow
       fields_list           = lt_native
     EXCEPTIONS
-      OTHERS                = 4.
+      error_message         = 98
+      OTHERS                = 99.
   IF sy-subrc <> 0.
     ev_text = |RPY_DYNPRO_READ subrc { sy-subrc }|.
     RETURN.

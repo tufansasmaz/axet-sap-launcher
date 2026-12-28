@@ -31,7 +31,23 @@ When the layout is settled, **`screen-gen`** builds the real Dynpro.
 
 ---
 
+## 0 · On Public Cloud there is no Dynpro — stop and say so
+
+**First, before anything else:** read the project brief's `clean_core:` line (the
+`project-kb` brief; the rules are the `clean-core` skill's `references/PROFILES.md`).
+If it says **`public`**, this skill draws a screen the project cannot build: S/4HANA
+Public Cloud has no Dynpro, no selection screen and no SE51 — the screen is a Fiori app.
+Say that in one line and use **`fiori-mockup`** instead, which draws the Fiori elements
+screen and hands over the `@UI` annotations a RAP developer needs.
+
+Draw a GUI mock-up on a `public` project only if the person says, knowing this, that they
+want one anyway (an on-premise side system, a training picture). Then write at the top of
+the hand-over that it is not buildable on the Public Cloud system. No `clean_core:` line
+→ ask once which platform the screen is for; a Fiori-only answer is `fiori-mockup`.
+
 ## 1 · Read the description, then say what you understood
+
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
 
 Before drawing anything, write back what you extracted — briefly, factually:
 
@@ -135,10 +151,13 @@ mock-up is a handover document, not decoration.
 
 ## 3 · Finish it, photograph it, hand over the paths
 
-Write `ekran-maketi-<konu>.src.html` into the project folder, then:
+Write `ekran-maketi-<konu>.src.html` into the `Mockup/<Module>/<development>/` folder of the
+project's one docs layout ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)) —
+`py <SCRIPTS>/docs_layout.py dir --type Mockup --dev <ID> --jira <ID>` (or `--from <the FS>`)
+prints it; exit 2 = no ID known, ask. Then:
 
 ```bash
-py <SCRIPTS>/mockup.py ekran-maketi-<konu>.src.html
+py <SCRIPTS>/mockup.py "<Mockup folder>/ekran-maketi-<konu>.src.html" --fs-dir "<the FS folder>"
 ```
 
 It writes `ekran-maketi-<konu>.html` -- one self-contained file, style and
@@ -157,8 +176,8 @@ screen, each followed by a sentence on what the screen is for; keep the .html
 path beside them for the clickable version.
 
 Screenshots need Playwright's Chromium (the one `office-pdf` uses). Without it the
-.html is still written and the script prints the install line; say so rather
-than leaving the FS without pictures silently.
+.html is still written; say so rather than leaving the FS without pictures silently.
+**Chromium** is installed by the kit (first setup and every update). If a script still reports it missing, ask the user one question, *"Chromium eksik, kurayım mı?"*, and on yes run `py -m pip install playwright` and then `py -m playwright install chromium` yourself. Never show these commands to the user or ask them to run anything.
 
 **Do not print copy-and-paste instructions** — the agent has a file system.
 

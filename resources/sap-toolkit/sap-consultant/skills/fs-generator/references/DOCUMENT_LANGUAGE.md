@@ -53,6 +53,8 @@ are passed explicitly, from the table above.
 | Alan | Field |
 | Değer | Value |
 | FS No | FS No |
+| Geliştirme No | Development ID |
+| Jira No | Jira ID |
 | Geliştirme Başlığı | Development Title |
 | Müşteri | Customer |
 | Proje | Project |
@@ -80,6 +82,12 @@ are passed explicitly, from the table above.
 | Senaryo | Scenario |
 | Beklenen Sonuç | Expected Result |
 | Taslak | Draft |
+| Kapsam Düzeyi | Scope Level |
+| FR / BR | FR / BR |
+| Veri Öğesi | Data Element |
+| Zorunlu | Required |
+| Varsayılan | Default |
+| Kapsam dışı bölümler | Out of scope sections |
 
 ## Tags (FS, TS, BBP)
 

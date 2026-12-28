@@ -12,9 +12,9 @@ The most powerful aspect of CeloSQL is its portability. During the publishing an
 
 For detailed information on supported syntax and logic, refer to the following:
 
-- [Data Types and Literals](data-types.html "Data Types")
-- [Operators](operators.html "Operators")
-- [Functions](functions.html "Functions")
+- [Data Types and Literals](https://docs.celonis.com/en/data-types.html "Data Types")
+- [Operators](https://docs.celonis.com/en/operators.html "Operators")
+- [Functions](https://docs.celonis.com/en/functions.html "Functions")
 
 
 ---
@@ -71,9 +71,9 @@ Situations like this create a representation of the same real event more than on
 
 ## Related topics
 
-- [Running transformations](running-transformation-data-jobs.html "Running transformation data jobs")
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
-- [Transformations](troubleshooting-transformations.html "Troubleshooting transformations")
+- [Running transformations](https://docs.celonis.com/en/running-transformation-data-jobs.html "Running transformation data jobs")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Transformations](https://docs.celonis.com/en/troubleshooting-transformations.html "Troubleshooting transformations")
 
 
 ---
@@ -88,7 +88,7 @@ During a Private Preview, only customers who have agreed to our Private Preview 
 
 If you would like to use this feature, create a Support ticket at [Celonis Support](https://support.celonis.com/).
 
-For more information about our Private Preview releases, including the level of Support offered with them, see: [Feature release types](feature_release_types.html "Feature release types")
+For more information about our Private Preview releases, including the level of Support offered with them, see: [Feature release types](https://docs.celonis.com/en/feature_release_types.html "Feature release types")
 
 The AI-powered Celonis Assistant in the Objects and Events module recommends a set of objects and events and the associated attributes and relationships based on your intended use case and the available data. The Celonis Assistant builds an initial model that you can conversationally refine by using the chat to explain what you do or don’t need in the model. You can also upload files and other examples to help explain to the Celonis Assistant what you need in your data model and then allow the Celonis Assistant to build it for you.
 
@@ -126,9 +126,9 @@ Once you are satisfied with the configuration of your model, you can add the  c
 
 ## Related topics
 
-- [Modeling objects and events](modeling-objects-and-events.html "Modeling objects and events")
-- [Object and Event IDs](creating-ids-for-objects-and-events.html "Creating IDs for objects and events")
-- [Objects and Events](troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
+- [Modeling objects and events](https://docs.celonis.com/en/modeling-objects-and-events.html "Modeling objects and events")
+- [Object and Event IDs](https://docs.celonis.com/en/creating-ids-for-objects-and-events.html "Creating IDs for objects and events")
+- [Objects and Events](https://docs.celonis.com/en/troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
 
 
 ---
@@ -145,25 +145,25 @@ Whether you’re just getting started or refining an existing model, the topics 
 
 Objects represent real-world business entities that participate in processes, such as orders, invoices, customers, deliveries, or employees. Objects form the structural backbone of object-centric process mining (OCPM) by defining what a process acts on. Each object belongs to an object type, which defines how the object is uniquely identified, which attributes describe it, and how it relates to events and other objects. When you create an object type and populate it through transformations, Celonis creates one object instance for each unique object ID found in the source data.
 
-To learn more about creating and modeling objects, see: [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types").
+To learn more about creating and modeling objects, see: [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types").
 
 ## Events
 
 Events represent actions related to business entities, such as orders being created, invoices paid, or deliveries shipped. Events form the chronological backbone of process mining by capturing what happens and when. Each event belongs to an event type, which defines its identifier, attributes, and links to objects and other events. Celonis creates one event instance for each unique row in the source data.
 
-To learn more about creating and modeling events, see: [Events](creating-and-importing-events.html "Creating and importing events")
+To learn more about creating and modeling events, see: [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 ## Transformations
 
 Custom transformations take your extracted business data and map it into Celonis so that objects, events, and relationships can be used in analyses. They can include scripts for object and event attributes, many-to-many relationships, and (for objects only) changes to object attributes over time. These transformations ensure that your extracted business data is structured correctly so Celonis features and analyses can use it effectively.
 
-To learn more about creating and running transformations, see: [Transformations](creating-custom-transformations.html "Creating custom transformations").
+To learn more about creating and running transformations, see: [Transformations](https://docs.celonis.com/en/creating-custom-transformations.html "Creating custom transformations").
 
 ## Perspectives
 
 A perspective is a way to look at your process data from a specific angle. It shows which object types (for example, Purchase Orders or Vendors), event types (such as Order Created or Invoice Paid), and the relationships between them are included in the analysis. Perspectives help you focus on the part of the process that matters for your question, without changing the underlying data model. This makes it easier to analyze complex processes that involve multiple objects.
 
-To learn more about creating and using perspectives, see: [Perspectives](using-objects-and-events-for-process-mining.html "Creating and extending perspectives").
+To learn more about creating and using perspectives, see: [Perspectives](https://docs.celonis.com/en/using-objects-and-events-for-process-mining.html "Creating and extending perspectives").
 
 
 ---
@@ -184,35 +184,35 @@ This section includes:
 - Learning the key concepts involved with object-centric process mining.
 - Configuring core processes
 
-For more information, see: [Getting started](object-centric-process-mining-overview.html "Getting started with object-centric process mining").
+For more information, see: [Getting started](https://docs.celonis.com/en/object-centric-process-mining-overview.html "Getting started with object-centric process mining").
 
 ## Quickstart: Extract and transform your data into objects and events
 
 While you can configure your own object-centric data model (OCDM), the quickest way to start modeling objects and events is to use the Celonis provided core processes. These core processes provide you with the object types, event types, relationships, and perspectives for your chosen process. You can then use these assets to view your Process Intelligence Graph and then create content using Celonis Platform features such as Studio.
 
-To learn more, see: [Quickstart: Extract and transform your data into objects and events](quickstart--extract-and-transform-your-data-into-objects-and-events.html "Quickstart: Extract and transform your data into objects and events").
+To learn more, see: [Quickstart: Extract and transform your data into objects and events](https://docs.celonis.com/en/quickstart--extract-and-transform-your-data-into-objects-and-events.html "Quickstart: Extract and transform your data into objects and events").
 
 ## Modeling objects and events
 
 Understand how to create objects and events, configure perspectives, and version and deploy your object-centric data models.
 
-For more information, see: [Modeling objects and events](modeling-objects-and-events.html "Modeling objects and events").
+For more information, see: [Modeling objects and events](https://docs.celonis.com/en/modeling-objects-and-events.html "Modeling objects and events").
 
 ## Troubleshooting
 
 These topics provide troubleshooting tips and best practices for building object-centric data models. They cover the most common scenarios you’ll encounter and explains how to navigate them efficiently.
 
-- [Data extraction and pre-processing](troubleshooting-data-extraction-and-pre-processing.html "Troubleshooting data extraction and pre-processing")
-- [Objects and Events](troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
-- [Transformations](troubleshooting-transformations.html "Troubleshooting transformations")
-- [Perspectives](troubleshooting-perspectives.html "Troubleshooting perspectives")
-- [Views and Analyses](troubleshooting-views-and-analyses.html "Troubleshooting Views and Analyses")
+- [Data extraction and pre-processing](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html "Troubleshooting data extraction and pre-processing")
+- [Objects and Events](https://docs.celonis.com/en/troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
+- [Transformations](https://docs.celonis.com/en/troubleshooting-transformations.html "Troubleshooting transformations")
+- [Perspectives](https://docs.celonis.com/en/troubleshooting-perspectives.html "Troubleshooting perspectives")
+- [Views and Analyses](https://docs.celonis.com/en/troubleshooting-views-and-analyses.html "Troubleshooting Views and Analyses")
 
 ## Service and data permissions
 
 Access to **Objects and Events** depends on your role and data pool permissions. Analysts and Admins can work with Objects and Events, while Members interact with applications and assets built on published perspectives.
 
-To learn more about permissions, see: [Service permissions](data-permissions-for-object-centric-process-mining.html "Object-centric process mining service permissions").
+To learn more about permissions, see: [Service permissions](https://docs.celonis.com/en/data-permissions-for-object-centric-process-mining.html "Object-centric process mining service permissions").
 
 
 ---
@@ -232,7 +232,7 @@ Each table name is made up of these components:
 - The name of the object type, event type, or relationship that the table holds data for. Relationship tables are only used for many-to-many relationships (m:n). The data for one-to-many relationships (1:m and m:1) is stored in a column in the table for the object type or event type.
 - For an object type that's embedded in a perspective, a suffix of a double underscore followed by the name of the relationship that the object type was embedded with (for example, `__approver`).
 
-[Object-centric process mining table prefixes](object-centric-process-mining-database-tables.html#UUID-e154f2b9-f69e-819f-0fbb-a9991e85eada_table-idm1643368834744390 "Table 19. Object-centric process mining table prefixes") lists the possible letter prefixes for table names. They can be combined with each other to give a complete description of the table. For example:
+[Object-centric process mining table prefixes](https://docs.celonis.com/en/object-centric-process-mining-database-tables.html#UUID-e154f2b9-f69e-819f-0fbb-a9991e85eada_table-idm1643368834744390 "Table 19. Object-centric process mining table prefixes") lists the possible letter prefixes for table names. They can be combined with each other to give a complete description of the table. For example:
 
 - `c_o` at the start of a table name means it's a table of changes (`c`) to objects of the specified type (`o`).
 - `t_r_o` at the start of a table name means it's a table of object to object relationships (`r_o`) , and it's in the development environment (`t`).
@@ -312,9 +312,9 @@ For each date in the range, the CELONIS\_CALENDAR table includes the attributes 
 
 ## Related topics
 
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -367,14 +367,14 @@ Example of an object in the Celonis Platform:
 
 Example of an event in the Celonis Platform:
 
-To learn more about objects, events, and relationships see: [Objects, events, and relationships](objects-events.html "Objects, events, and relationships")
+To learn more about objects, events, and relationships see: [Objects, events, and relationships](https://docs.celonis.com/en/objects-events.html "Objects, events, and relationships")
 
 - **Object-centric data model (OCDM)**: A structure that combines objects, events, and relationships into a single framework. Celonis provides a prebuilt model with commonly used object and event types to help you get started quickly, ensuring consistency and enabling reusable analytics across processes.
 
-  To learn more about the object-centric data model, see: [Object-centric data model (OCDM)](ocdm.html "Object-centric data model (OCDM)").
+  To learn more about the object-centric data model, see: [Object-centric data model (OCDM)](https://docs.celonis.com/en/ocdm.html "Object-centric data model (OCDM)").
 - **Perspectives**: Views that determine which objects, events, and relationships are relevant for a specific process or analysis. They let you examine the same data from different angles, such as order-centric, invoice-centric, or supplier-centric, guiding how Celonis applications visualize and analyze processes.
 
-  To learn more about perspectives, see: [Perspectives and event logs](perspectives.html "Perspectives and event logs").
+  To learn more about perspectives, see: [Perspectives and event logs](https://docs.celonis.com/en/perspectives.html "Perspectives and event logs").
 
 An example of a duplicate invoice checker in the Celonis Platform:
 
@@ -390,7 +390,7 @@ The following core processes can be enabled for your team:
 - Order management
 - Procurement
 
-To learn more about using these core processes, see: [Quickstart: Extract and transform your data into objects and events](quickstart--extract-and-transform-your-data-into-objects-and-events.html "Quickstart: Extract and transform your data into objects and events").
+To learn more about using these core processes, see: [Quickstart: Extract and transform your data into objects and events](https://docs.celonis.com/en/quickstart--extract-and-transform-your-data-into-objects-and-events.html "Quickstart: Extract and transform your data into objects and events").
 
 
 ---
@@ -487,9 +487,9 @@ Filter
 
 ## Related topics
 
-- [Modeling objects and events](modeling-objects-and-events.html "Modeling objects and events")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Modeling objects and events](https://docs.celonis.com/en/modeling-objects-and-events.html "Modeling objects and events")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -529,11 +529,11 @@ The most important difference between data models and perspectives is the fact t
 
 - **Activity Tables are split up in event type tables**: The former activity tables will be split up in event type tables: For each distinct activity name, there will be a new event type table. Therefore, since the former activity column would entail redundant information, the event table will be named after the respective activity name. The new tables will be called event\_type tables. The syntax is as follows: `e_<namespace>_<EventName>`.
 - **event\_type table joins**: Event type tables can be either directly joined to object tables or they can be connected using a relation table. Since each event can be relevant to various objects, relationship tables (also called mapping tables) can be used to store this information about how the event types and the objects are connected.
-- **no user access to event-type and relationship tables**: In OCPM perspectives, not all tables will be visible and accessible to users. The event-type tables and relationship tables will be hidden from the user and only accessible through the [CREATE\_EVENTLOG](create_eventlog.html "CREATE_EVENTLOG") operator. The main idea behind this is the fact that all events only make sense in the context of the lead objects which they are connected to. In case event instances which are not linked to any object will not be accessible and cannot be considered in any event count operation.
+- **no user access to event-type and relationship tables**: In OCPM perspectives, not all tables will be visible and accessible to users. The event-type tables and relationship tables will be hidden from the user and only accessible through the [CREATE\_EVENTLOG](https://docs.celonis.com/en/create_eventlog.html "CREATE_EVENTLOG") operator. The main idea behind this is the fact that all events only make sense in the context of the lead objects which they are connected to. In case event instances which are not linked to any object will not be accessible and cannot be considered in any event count operation.
 
 The following figures summarize the differences between the two data models. In Fig.1 tables can be classified as activity or case tables and need to be connected via their join relationship. Every table defined in the data model can be accessed via PQL queries directly from the frontend components.
 
-In contrast to data model definitions, object-centric perspectives are defined as a subset of centrally defined objects, events and their relations. The automatically generated tables can be classified in object tables, event tables and relationship tables. Event and relationship tables are hidden tables and cannot be accessed directly with PQL queries in the frontend. Instead, accessing the event tables is only possible by defining a lead object which is the starting point of a user's perspective and by using the [CREATE\_EVENTLOG](create_eventlog.html "CREATE_EVENTLOG") operator. By using this operator, there is no limitation of functionalities when accessing the former activity tables: The user can entirely re-build the activity table and use all functionalities and operators which have been available accessing the well known activity tables in data models.
+In contrast to data model definitions, object-centric perspectives are defined as a subset of centrally defined objects, events and their relations. The automatically generated tables can be classified in object tables, event tables and relationship tables. Event and relationship tables are hidden tables and cannot be accessed directly with PQL queries in the frontend. Instead, accessing the event tables is only possible by defining a lead object which is the starting point of a user's perspective and by using the [CREATE\_EVENTLOG](https://docs.celonis.com/en/create_eventlog.html "CREATE_EVENTLOG") operator. By using this operator, there is no limitation of functionalities when accessing the former activity tables: The user can entirely re-build the activity table and use all functionalities and operators which have been available accessing the well known activity tables in data models.
 
 **Fig.1:** EMS 1 data model components including activity tables, case tables and other object tables. All types of tables are configurable and accessible by the users and can be used in PQL statements.
 
@@ -541,7 +541,7 @@ In contrast to data model definitions, object-centric perspectives are defined a
 
 ## Examples
 
-In the following example there is a data model defined which consists of a sales order header and item table, a delivery table as well as three event type tables being connected to two relationship tables. The three event types can have sales order header, sales order items or deliveries as lead objects. The examples are intended to demonstrate how the result tables of the [CREATE\_EVENTLOG](create_eventlog.html "CREATE_EVENTLOG") operators change when using different methods to create an eventlog from event tables:
+In the following example there is a data model defined which consists of a sales order header and item table, a delivery table as well as three event type tables being connected to two relationship tables. The three event types can have sales order header, sales order items or deliveries as lead objects. The examples are intended to demonstrate how the result tables of the [CREATE\_EVENTLOG](https://docs.celonis.com/en/create_eventlog.html "CREATE_EVENTLOG") operators change when using different methods to create an eventlog from event tables:
 
 - case-centric data model: Activity table
 - object-centric perspective: Using sales order items as leading object
@@ -559,7 +559,7 @@ COUNT(CREATE_EVENTLOG ("o_celonis_Sales_Order_Item", INCLUDE [ "e_celonis_Create
 
 ### 2. object-centric perspective: Using sales order items as leading object
 
-When using the sales order items as leading objects, the `LEAD_OBJECT_ID` is generated by the [CREATE\_EVENTLOG](create_eventlog.html "CREATE_EVENTLOG") operator from the primary key of the sales order item table.
+When using the sales order items as leading objects, the `LEAD_OBJECT_ID` is generated by the [CREATE\_EVENTLOG](https://docs.celonis.com/en/create_eventlog.html "CREATE_EVENTLOG") operator from the primary key of the sales order item table.
 
 The result is very similar to the data model example (in which the step of connecting to lead objects is already done in the transformations):
 
@@ -567,7 +567,7 @@ The result is very similar to the data model example (in which the step of conne
 - The `ACTIVITY` column is auto generated by using the event type table name.
 - All other column names originate from the event table column names.
 
-The `ACTIVITY_TABLE.ACTIVITY_COLUMN` statement can be replaced with the [CREATE\_EVENTLOG](create_eventlog.html "CREATE_EVENTLOG") statement to get the same results compared to using an activity table.
+The `ACTIVITY_TABLE.ACTIVITY_COLUMN` statement can be replaced with the [CREATE\_EVENTLOG](https://docs.celonis.com/en/create_eventlog.html "CREATE_EVENTLOG") statement to get the same results compared to using an activity table.
 
 ### 3. object-centric perspective: Using delivery items as leading object
 
@@ -648,9 +648,9 @@ When working with event logs:
 
 ## Related topics
 
-- [Perspectives](using-objects-and-events-for-process-mining.html "Creating and extending perspectives")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Perspectives](https://docs.celonis.com/en/using-objects-and-events-for-process-mining.html "Creating and extending perspectives")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -663,8 +663,8 @@ While you can configure your own object-centric data model (OCDM), the quickest 
 
 To use your data for modeling objects and events, you need to create a connection between your data source and the Celonis Platform. The commonly supported connections are:
 
-- **SAP ECC / Oracle EBS**: Celonis supplies prebuilt extractions and transformations for SAP ECC and Oracle EBS systems. These are available by downloading the extraction package from the Celonis Marketplace. For the steps, see: [Quickstart for SAP ECC and Oracle EBS](quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_section-idm4593366769342433741990233359 "Quickstart for SAP ECC and Oracle EBS").
-- **Other source systems**: For other source systems, you can use the supplied extractor or create one with the Extractor Builder. You then import your data tables or upload a sample file, before creating SQL transformations using the editor. For the steps, see: [Quickstart for other source systems](quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_section-idm4593366870993633742164586904 "Quickstart for other source systems").
+- **SAP ECC / Oracle EBS**: Celonis supplies prebuilt extractions and transformations for SAP ECC and Oracle EBS systems. These are available by downloading the extraction package from the Celonis Marketplace. For the steps, see: [Quickstart for SAP ECC and Oracle EBS](https://docs.celonis.com/en/quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_section-idm4593366769342433741990233359 "Quickstart for SAP ECC and Oracle EBS").
+- **Other source systems**: For other source systems, you can use the supplied extractor or create one with the Extractor Builder. You then import your data tables or upload a sample file, before creating SQL transformations using the editor. For the steps, see: [Quickstart for other source systems](https://docs.celonis.com/en/quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_section-idm4593366870993633742164586904 "Quickstart for other source systems").
 
 Expand all
 
@@ -688,8 +688,8 @@ To start, you need to establish a connection between your source system and the 
    - **With a data connection**: The extractor sets up a data pool, connects to the source system, and uses data jobs and schedules to pull the required data from the Celonis catalog. It includes predefined parameters to customize which data to extract for analysis.
    - **Without a data connection**: The installation creates a data pool from which you need to then configure a data connection.
 
-     - For SAP ECC, see: [SAP ECC and S/4 HANA (on-prem + private cloud)](connecting-to-sap-ecc-and-s-4-hana-on-prem-and-private-cloud.html "Connecting to SAP ECC and S/4 HANA (on-prem + private cloud)").
-     - For Oracle EBS, see: [Oracle EBS](connecting-to-oracle-ebs.html "Connecting to Oracle EBS").
+     - For SAP ECC, see: [SAP ECC and S/4 HANA (on-prem + private cloud)](https://docs.celonis.com/en/connecting-to-sap-ecc-and-s-4-hana-on-prem-and-private-cloud.html "Connecting to SAP ECC and S/4 HANA (on-prem + private cloud)").
+     - For Oracle EBS, see: [Oracle EBS](https://docs.celonis.com/en/connecting-to-oracle-ebs.html "Connecting to Oracle EBS").
 
    |  |
    | --- |
@@ -697,7 +697,7 @@ To start, you need to establish a connection between your source system and the 
 3. *Optional*: If your objects and events require additional data from any other source systems, add further data connections to them. You can reuse the data jobs that the extractor supplies.
 4. Run the data jobs to extract your source system data into the extraction data pool.
 
-   For more information about data jobs, see: [Executing data jobs](executing-data-jobs.html "Executing data jobs").
+   For more information about data jobs, see: [Executing data jobs](https://docs.celonis.com/en/executing-data-jobs.html "Executing data jobs").
 5. Share the data from the extraction data pool into the the data pool where you’re working with objects and events.
 
    - From the main menu, click **Data** - **Objects and Events** and then click **Dashboards** - **OCPM Data Pool**. When you do this for the first time, the OCPM Data Pool is created in your team.
@@ -742,7 +742,7 @@ Now that you have access to an OCPM data pool, you need to enable the core proce
    |  |
 7. You can now create a version of the data model. To do this, click **Data - Objects and Events** and then click **Create version**.
 
-   To learn more about creating versions and deploying them to production, see: [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+   To learn more about creating versions and deploying them to production, see: [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
 8. You can now deploy the latest version to production. To do this, click **Deploy** and then follow the wizard.
 
 [### Step 3: Running the extractions and transformations](#UUID-6073660b-1e61-d04e-7084-aa1b61737569_section-idm4543400398329633742037824475_body)
@@ -773,8 +773,8 @@ Use the following steps to extract and transform data from non-SAP ECC or Oracle
 
 To start with, you need to create an object-centric process mining data pool. The method you use here depends on how your Celonis Platform data pools are currently configured:
 
-- **Creating a new data connection**: If your data is not currently in the Celonis Platform or you want to create a data connection just for your objects and events, see: [Connecting data sources](connecting-data-sources.html "Connecting data sources").
-- **Copying data from an existing data pool**: If you already have the data in a Celonis Platform data pool, you can copy this into the OCPM data pool. To do this, see: [Sharing data between data pools](sharing-data-between-data-pools.html "Sharing data between data pools").
+- **Creating a new data connection**: If your data is not currently in the Celonis Platform or you want to create a data connection just for your objects and events, see: [Connecting data sources](https://docs.celonis.com/en/connecting-data-sources.html "Connecting data sources").
+- **Copying data from an existing data pool**: If you already have the data in a Celonis Platform data pool, you can copy this into the OCPM data pool. To do this, see: [Sharing data between data pools](https://docs.celonis.com/en/sharing-data-between-data-pools.html "Sharing data between data pools").
 
 Once you've established a connection between your source system and the Celonis Platform, you then need to extract your data from it into the data pool. To do this from your data pool diagram:
 
@@ -819,14 +819,14 @@ Now that you have access to an OCPM data pool, you need to enable the core proce
    |  |
 6. You can now create a version of the data model. To do this, click **Data - Objects and Events** and then click **Create version**.
 
-   To learn more about creating versions and deploying them to production, see: [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+   To learn more about creating versions and deploying them to production, see: [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
 7. You can now deploy the latest version to production. To do this, click **Deploy** and then follow the wizard.
 
 [### Step 3: Creating custom transformations and running extractions](#id528388_body)
 
 The final step is to create your custom transformations and then run your extractions. This pulls raw data from your source systems and convert it into a usable format in the Celonis Platform. To do this:
 
-1. Follow the instructions in [Transformations](creating-custom-transformations.html "Creating custom transformations") to create your own SQL transformations to map your extracted data to the object-centric data model. You’ll need to do this for the Celonis object types and event types in your selected processes, as well as for any custom types that you create.
+1. Follow the instructions in [Transformations](https://docs.celonis.com/en/creating-custom-transformations.html "Creating custom transformations") to create your own SQL transformations to map your extracted data to the object-centric data model. You’ll need to do this for the Celonis object types and event types in your selected processes, as well as for any custom types that you create.
 2. Click **Data - Data Integration** and select the object-centric data pool you deployed in the previous steps.
 3. Click **Data Jobs**, opening the overview of your configured data jobs.
 4. For each of the data jobs listed, click **Options - Execute Data Jobs**.
@@ -835,14 +835,14 @@ The final step is to create your custom transformations and then run your extrac
 5. To run the extractions, click **Full Load**, then **Execute Selection**.
 
    The extractions now run, taking your raw data and transforming it into usable content in the Celonis Platform.
-6. Follow the [Suggested steps after extracting your data](quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_N1764783270255 "Suggested steps after extracting your data").
+6. Follow the [Suggested steps after extracting your data](https://docs.celonis.com/en/quickstart--extract-and-transform-your-data-into-objects-and-events.html#UUID-6073660b-1e61-d04e-7084-aa1b61737569_N1764783270255 "Suggested steps after extracting your data").
 
 [## Suggested steps after extracting your data](#UUID-6073660b-1e61-d04e-7084-aa1b61737569_N1764783270255_body)
 
-- Set up a schedule to run your data pipeline regularly. See: [Scheduling the execution of data jobs](scheduling-the-execution-of-data-jobs.html "Scheduling the execution of data jobs").
-- When available, apply updates to the object types and event types that you've installed from the Celonis catalog. See: [Core process catalog](using-the-objects-and-events-catalog.html "Using the Objects and Events catalog").
-- Customize and extend the object-centric data model for your business’s specific needs. See: [Extending or editing existing objects and events](creating-custom-object-types-and-custom-event-types.html#UUID-c62f456f-4581-292f-9911-efbaa4411c8b_UUID-74179387-d296-e5c7-9acc-d32f05c68907 "Extending or editing existing objects and events").
-- Analyze your business processes using the objects and events you’ve built. See: [Views](creating-views.html "Creating and configuring Views").
+- Set up a schedule to run your data pipeline regularly. See: [Scheduling the execution of data jobs](https://docs.celonis.com/en/scheduling-the-execution-of-data-jobs.html "Scheduling the execution of data jobs").
+- When available, apply updates to the object types and event types that you've installed from the Celonis catalog. See: [Core process catalog](https://docs.celonis.com/en/using-the-objects-and-events-catalog.html "Using the Objects and Events catalog").
+- Customize and extend the object-centric data model for your business’s specific needs. See: [Extending or editing existing objects and events](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html#UUID-c62f456f-4581-292f-9911-efbaa4411c8b_UUID-74179387-d296-e5c7-9acc-d32f05c68907 "Extending or editing existing objects and events").
+- Analyze your business processes using the objects and events you’ve built. See: [Views](https://docs.celonis.com/en/creating-views.html "Creating and configuring Views").
 
 
 ---
@@ -909,9 +909,9 @@ To fix SQL syntax errors:
 
 To fix SQL semantic errors:
 
-- Check that all the tables and columns you are referencing exist in the selected data source. If they don’t, see [I have not extracted all the tables that are used in the Celonis transformations](troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-9fd7f367-06d4-04dd-abab-7224ca6718ab "Not all tables required by the Celonis transformations were extracted") for guidance on how to handle this.
-- Check that all the functions you are using are allowed. If a function is not allowed, the error message will say so. See [Vertica-specific SQL functions aren't supported for object-centric process mining](troubleshooting-transformations.html#UUID-7918cba9-d005-f3d2-2e91-5176e0e7b896_UUID-304b98be-31e1-c05a-8267-65331cba18c1 "Vertica-specific SQL functions aren't supported for object-centric process mining") for guidance on how to handle this.
-- Check the data type of the columns in your source system data, and the data type of the object or event attributes they are populating, and make sure they match. If there’s a mismatch, you either need to change the data type for the attribute, or adjust the data type of the source column, as described in [The table names or column data types in my extracted data are different to the SAP standard (for example, because I am extracting it from a Data Lake)](troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-394a79f3-440a-8e69-64c4-d9241912bf4b "The table names or column data types in the extracted data differ from the SAP standard").
+- Check that all the tables and columns you are referencing exist in the selected data source. If they don’t, see [I have not extracted all the tables that are used in the Celonis transformations](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-9fd7f367-06d4-04dd-abab-7224ca6718ab "Not all tables required by the Celonis transformations were extracted") for guidance on how to handle this.
+- Check that all the functions you are using are allowed. If a function is not allowed, the error message will say so. See [Vertica-specific SQL functions aren't supported for object-centric process mining](https://docs.celonis.com/en/troubleshooting-transformations.html#UUID-7918cba9-d005-f3d2-2e91-5176e0e7b896_UUID-304b98be-31e1-c05a-8267-65331cba18c1 "Vertica-specific SQL functions aren't supported for object-centric process mining") for guidance on how to handle this.
+- Check the data type of the columns in your source system data, and the data type of the object or event attributes they are populating, and make sure they match. If there’s a mismatch, you either need to change the data type for the attribute, or adjust the data type of the source column, as described in [The table names or column data types in my extracted data are different to the SAP standard (for example, because I am extracting it from a Data Lake)](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-394a79f3-440a-8e69-64c4-d9241912bf4b "The table names or column data types in the extracted data differ from the SAP standard").
 
 [## Error message: “Object reference ‘*object name*’ with namespace 'custom' for relationship '*relationship name*' with namespace 'custom' not found.”](#UUID-0d7b83c8-d222-cd80-f9f4-e7d2bfc78593_UUID-899bcc7c-7a64-89a2-fbee-a6f707ddb913_body)
 
@@ -928,9 +928,9 @@ You should now be able to add the customization that you were trying to add.
 
 ## Related topics
 
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -941,11 +941,11 @@ You should now be able to add the customization that you were trying to add.
 
 These topics provide troubleshooting tips and best practices for building object-centric data models. They cover the most common scenarios you’ll encounter and explains how to navigate them efficiently.
 
-- [Data extraction and pre-processing](troubleshooting-data-extraction-and-pre-processing.html "Troubleshooting data extraction and pre-processing")
-- [Objects and Events](troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
-- [Transformations](troubleshooting-transformations.html "Troubleshooting transformations")
-- [Perspectives](troubleshooting-perspectives.html "Troubleshooting perspectives")
-- [Views and Analyses](troubleshooting-views-and-analyses.html "Troubleshooting Views and Analyses")
+- [Data extraction and pre-processing](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html "Troubleshooting data extraction and pre-processing")
+- [Objects and Events](https://docs.celonis.com/en/troubleshooting-for-modeling-objects-and-events.html "Troubleshooting for modeling objects and events")
+- [Transformations](https://docs.celonis.com/en/troubleshooting-transformations.html "Troubleshooting transformations")
+- [Perspectives](https://docs.celonis.com/en/troubleshooting-perspectives.html "Troubleshooting perspectives")
+- [Views and Analyses](https://docs.celonis.com/en/troubleshooting-views-and-analyses.html "Troubleshooting Views and Analyses")
 
 The **Issues to Fix** list on the Objects and Events dashboard highlights any critical issues that need your attention. Click an issue to see details and go straight to where it can be fixed. If there are no critical issues, the dashboard will let you know.
 
@@ -972,7 +972,7 @@ For object-centric process mining perspectives, join relationships in the data m
    - Filter duplicates during data extraction, or
    - Remove duplicates during pre-processing.
 
-For instructions on pre-processing raw data before transforming it into objects and events, see: [Pre-processing raw data before transforming it into objects and events](troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-b0939bf1-a404-8b4d-30cc-7d45cd004908 "Pre-processing raw data before transforming it into objects and events")
+For instructions on pre-processing raw data before transforming it into objects and events, see: [Pre-processing raw data before transforming it into objects and events](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-b0939bf1-a404-8b4d-30cc-7d45cd004908 "Pre-processing raw data before transforming it into objects and events")
 
 [## Error message: “The export failed: There is no column on the table to export for schema … and table …”](#UUID-b419a2a4-63bb-f0bb-2302-8e38707a8d86_UUID-a6eaff42-f16c-7736-8a4e-f2569afbe204_body)
 
@@ -1002,7 +1002,7 @@ This error message names two tables. At least one of these tables should not con
    GROUP BY "object_id"
    HAVING COUNT(*) > 1
    ```
-2. If this query returns any results, investigate those in the source system. You can use filtering during data extraction to remove unwanted duplicate records, or remove the duplicates in pre-processing. [I want to pre-process my raw data before transforming it into objects and events](troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-b0939bf1-a404-8b4d-30cc-7d45cd004908 "Pre-processing raw data before transforming it into objects and events") explains how to set up a pre-processing stage.
+2. If this query returns any results, investigate those in the source system. You can use filtering during data extraction to remove unwanted duplicate records, or remove the duplicates in pre-processing. [I want to pre-process my raw data before transforming it into objects and events](https://docs.celonis.com/en/troubleshooting-data-extraction-and-pre-processing.html#UUID-6e9cc24e-21c0-55e0-3e49-0bf72b2cd935_UUID-b0939bf1-a404-8b4d-30cc-7d45cd004908 "Pre-processing raw data before transforming it into objects and events") explains how to set up a pre-processing stage.
 3. If the query returns no results, try to join the main object table and the custom attribute table together and check if that query identifies any duplicates:
 
    ```
@@ -1019,9 +1019,9 @@ This error message names two tables. At least one of these tables should not con
 
 ## Related topics
 
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -1040,7 +1040,7 @@ The following is an example of a checked invoice perspective:
 | --- |
 |  |
 
-To learn more about perspectives and their key components, see: [Perspectives and event logs](perspectives.html "Perspectives and event logs").
+To learn more about perspectives and their key components, see: [Perspectives and event logs](https://docs.celonis.com/en/perspectives.html "Perspectives and event logs").
 
 Expand all
 
@@ -1050,7 +1050,7 @@ Expand all
 
 Event log creation in the Perspective Builder is being discontinued and replaced by a more powerful experience in the Knowledge Model. To avoid workflow interruptions, begin using the Knowledge Model going forward.
 
-To start using the event log builder, see: [Event logs (object-centric)](eventlogs-oc.html "Knowledge Model - Event Logs (object-centric)").
+To start using the event log builder, see: [Event logs (object-centric)](https://docs.celonis.com/en/eventlogs-oc.html "Knowledge Model - Event Logs (object-centric)").
 
 To create a custom perspective from the **Object and Events** dashboard:
 
@@ -1098,7 +1098,7 @@ To create a custom perspective from the **Object and Events** dashboard:
    Your new perspective appears in the list of perspectives in the Perspectives view. If you need to make any further changes to it, select its name and click Edit.
 7. To use this perspective, create a version of your object-centric data model and then deploy it to development or production.
 
-   See: [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models").
+   See: [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models").
 
 [## Extending perspectives](#UUID-645fd144-c37a-0e3b-7009-cafdfe8ee4b0_section-id235401324986516_body)
 
@@ -1109,13 +1109,13 @@ To extend perspectives from the **Objects and Events** dashboard:
 1. Click **Perspectives**.
 2. For the perspective you want to extend, click **Options - Extend**.
 3. Add an extension name and click **Next**.
-4. Configure the extension using the same features as outlined in [Creating custom perspectives](using-objects-and-events-for-process-mining.html#UUID-645fd144-c37a-0e3b-7009-cafdfe8ee4b0_section-id235401323080447 "Creating custom perspectives").
+4. Configure the extension using the same features as outlined in [Creating custom perspectives](https://docs.celonis.com/en/using-objects-and-events-for-process-mining.html#UUID-645fd144-c37a-0e3b-7009-cafdfe8ee4b0_section-id235401323080447 "Creating custom perspectives").
 5. When you've configured your extended perspective, click **Save**.
 
    Your extended perspective appears in the list of perspectives in the Perspectives view. If you need to make any further changes to it, select its name and click Edit.
 6. To use this perspective, create a version of your object-centric data model and then deploy it to development or production.
 
-   See: [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models").
+   See: [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models").
 
 [## Using aliases in perspectives](#UUID-645fd144-c37a-0e3b-7009-cafdfe8ee4b0_section-id235406176349238_body)
 
@@ -1123,7 +1123,7 @@ To extend perspectives from the **Objects and Events** dashboard:
 
 During a Public Preview, only eligible customers can access this feature. Additionally, there may be minor updates to the functionality and design of these features when they are released in General Availability.
 
-For more information about our Public Preview releases, including the level of Support offered with them, see: [Feature release types](feature_release_types.html "Feature release types").
+For more information about our Public Preview releases, including the level of Support offered with them, see: [Feature release types](https://docs.celonis.com/en/feature_release_types.html "Feature release types").
 
 You can enable and use aliases in your perspectives, allowing you to use your preferred terminology on top of Celonis objects and events. An alias is an alternative name or label you give to something so it’s easier to understand, remember, or use. In Celonis, aliases can be used for:
 
@@ -1142,9 +1142,9 @@ The alias / display name will now be used in this perspective.
 
 ## Related topics
 
-- [Perspectives and event logs](perspectives.html "Perspectives and event logs")
-- [Perspectives](troubleshooting-perspectives.html "Troubleshooting perspectives")
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Perspectives and event logs](https://docs.celonis.com/en/perspectives.html "Perspectives and event logs")
+- [Perspectives](https://docs.celonis.com/en/troubleshooting-perspectives.html "Troubleshooting perspectives")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
 
 
 ---
@@ -1171,7 +1171,7 @@ To access the catalog from the Objects and Events dashboard, click **Catalog**:
 
 You then have access to the following features:
 
-- **Celonis provided core processes**: Enable, configure, or disable the Celonis-provided core processes. See: [Enabling core processes](enabling-and-configuring-core-processes.html "Enabling and configuring core processes").
+- **Celonis provided core processes**: Enable, configure, or disable the Celonis-provided core processes. See: [Enabling core processes](https://docs.celonis.com/en/enabling-and-configuring-core-processes.html "Enabling and configuring core processes").
 - **Celonis provided core process version**: Displays the version of the Celonis-provided core processes currently used by your **Objects and Events** dashboard.
 - **Auto-update**: Enable Auto-update to automatically apply minor or patched new versions to all Celonis Catalog processes. Auto-update is off by default and, when enabled, suppresses update notifications on the dashboard.
 
@@ -1209,13 +1209,13 @@ To update your catalog:
    - **Check transformations**: Confirm partial/full overwrites remain appropriate; for full overwrites, populate any new attributes with SQL as needed.
 6. To use the latest catalog version, create a version of your object-centric data model and then deploy it to development or production.
 
-   See: [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models").
+   See: [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models").
 
 ## Related topics
 
-- [Versioning and deploying OCDM](version-deploy-ocdm.html "Versioning and deploying object-centric data models")
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
+- [Versioning and deploying OCDM](https://docs.celonis.com/en/version-deploy-ocdm.html "Versioning and deploying object-centric data models")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
 
 
 ---
@@ -1226,7 +1226,7 @@ To update your catalog:
 
 You can create and deploy numbered versions of your object-centric data models (OCDM) using built-in versioning and deployment tools. These tools let you test and deploy versions across development and production environments, giving you the option to review version histories and roll back to previous versions when needed.
 
-The same versioning and deployment workflow is available in Studio, offering consistent benefits when creating and managing Studio packages and assets. See: [Versioning and deploying packages](version-deploy.html "Versioning and deploying packages")
+The same versioning and deployment workflow is available in Studio, offering consistent benefits when creating and managing Studio packages and assets. See: [Versioning and deploying packages](https://docs.celonis.com/en/version-deploy.html "Versioning and deploying packages")
 
 For a video overview of the versioning and deployment features:
 
@@ -1280,7 +1280,7 @@ Expand all
 
 You can create an OCDM version from within the **Objects & Events** area, generating a timestamped snapshot of its assets. Versions can then be deployed to target environments, loaded into draft, and compared with other versions.
 
-Creating a version takes a snapshot of the assets and doesn't deploy the changes to a data pool yet. This is done via a separate deploy step, with further details provided here: [Deploying an OCDM version to development or production](version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
+Creating a version takes a snapshot of the assets and doesn't deploy the changes to a data pool yet. This is done via a separate deploy step, with further details provided here: [Deploying an OCDM version to development or production](https://docs.celonis.com/en/version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
 
 For the video overview of these features:
 
@@ -1302,7 +1302,7 @@ To create an OCDM version from your dashboard:
 3. Click **Create Version**.
 
    The OCDM version is created and available in the **Package History** area:
-4. *Optional*: If you have selected to open deployment after creating this version, continue to the steps provided in [Deploying an OCDM version to development or production](version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
+4. *Optional*: If you have selected to open deployment after creating this version, continue to the steps provided in [Deploying an OCDM version to development or production](https://docs.celonis.com/en/version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
 
 ### OCDM version status
 
@@ -1382,7 +1382,7 @@ In the **Package History** area, you then have the following management options:
 
 - **Versions**: Each OCDM version has the following options:
 
-  - **Deploy version**: Make this version available in the respective environment in the data pool. See: [Deploying an OCDM version to development or production](version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
+  - **Deploy version**: Make this version available in the respective environment in the data pool. See: [Deploying an OCDM version to development or production](https://docs.celonis.com/en/version-deploy-ocdm.html#UUID-560a2185-1896-f10b-17c6-0336cbac2be7_section-id235297572247398 "Deploying an OCDM version to development or production").
   - **Compare version**: Run a 1:1 comparison between available versions of this OCDM, showing you the differences between them.
   - **Load version**: Open a draft version of this OCDM, giving you the ability to make changes from the timestamped version you've selected.
 
@@ -1400,9 +1400,9 @@ In the **Package History** area, you then have the following management options:
 
 ## Related topics
 
-- [Objects](creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
-- [Events](creating-and-importing-events.html "Creating and importing events")
-- [Enabling core processes](enabling-and-configuring-core-processes.html "Enabling and configuring core processes")
+- [Objects](https://docs.celonis.com/en/creating-custom-object-types-and-custom-event-types.html "Creating and importing object types")
+- [Events](https://docs.celonis.com/en/creating-and-importing-events.html "Creating and importing events")
+- [Enabling core processes](https://docs.celonis.com/en/enabling-and-configuring-core-processes.html "Enabling and configuring core processes")
 
 
 ---

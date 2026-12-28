@@ -75,6 +75,11 @@ FUNCTION znd_fm_adobe_gen
 *   WRITE        interface + form yarat ve aktive et
 *   READ         var/yok durumunu SAP'in kendi metniyle bildir
 *   DELETE       form + interface sil (bağımlılık sırasıyla)
+*   DEQUEUE_DELETE  DELETE'ten önce form/interface kilidini bırakmayı dener.
+*                Yalnız BU oturumun kilidini bırakır; yarım kalan başka bir
+*                oturumun kilidi için sap-lock-release skill'i (SM12'nin
+*                yaptığını yalnız çağıranın kendi kilidinde yapar). MUSTERI-Q
+*                DEV'deki ekip kopyasından alındı (D_MYKEPEK).
 *   GET_LAYOUT   XDP'yi base64 oku
 *   SET_LAYOUT   base64 XDP yaz + layout tipi + aktive et
 *   SET_LAYOUT_TYPE  yalnızca layout tipini düzeltir (mevcut XDP'ye dokunmaz)
@@ -213,6 +218,7 @@ FUNCTION znd_fm_adobe_gen
               lo_data_set   TYPE REF TO if_fp_interface_data,
               lo_params_set TYPE REF TO if_fp_parameters,
               lt_import     TYPE tfpiopar,
+              lt_new        TYPE tfpiopar,
               ls_import     TYPE sfpiopar.
 
         lo_wb_if_set = cl_fp_wb_interface=>load( i_name = iv_interface
@@ -223,19 +229,33 @@ FUNCTION znd_fm_adobe_gen
         lo_data_set = lo_if_set->get_interface_data( ).
         lo_params_set = lo_data_set->get_parameters( ).
 
+*       set_import_parameters listenin TAMAMINI degistirir: mevcutlar okunmadan
+*       cagrilinca eski parametreler siliniyordu (NS4, 23.12.2026).
+        lt_import = lo_params_set->get_import_parameters( ).
+
         CLEAR ls_import.
         ls_import-name     = iv_param1_name.
         ls_import-typing   = 'TYPE'.
         ls_import-typename = iv_param1_type.
-        APPEND ls_import TO lt_import.
+        APPEND ls_import TO lt_new.
 
         IF iv_param2_name IS NOT INITIAL AND iv_param2_type IS NOT INITIAL.
           CLEAR ls_import.
           ls_import-name     = iv_param2_name.
           ls_import-typing   = 'TYPE'.
           ls_import-typename = iv_param2_type.
-          APPEND ls_import TO lt_import.
+          APPEND ls_import TO lt_new.
         ENDIF.
+
+        LOOP AT lt_new INTO ls_import.
+          READ TABLE lt_import ASSIGNING FIELD-SYMBOL(<ls_old>) WITH KEY name = ls_import-name.
+          IF sy-subrc = 0.
+            <ls_old>-typing   = ls_import-typing.
+            <ls_old>-typename = ls_import-typename.
+          ELSE.
+            APPEND ls_import TO lt_import.
+          ENDIF.
+        ENDLOOP.
 
         lo_params_set->set_import_parameters( lt_import ).
         lo_wb_if_set->save( ).
@@ -243,7 +263,8 @@ FUNCTION znd_fm_adobe_gen
         cl_fp_wb_helper=>interface_activate( i_name = CONV e071-obj_name( iv_interface ) ).
 
         ev_rc = 0.
-        ev_message = |INTERFACE { iv_interface }: parametreler yazildi ve aktive edildi.|.
+        ev_message = |INTERFACE { iv_interface }: parametreler yazildi ve aktive edildi | &&
+                     |(toplam { lines( lt_import ) } import parametresi).|.
       CATCH cx_root INTO DATA(lx_par).
         ev_rc = 8.
         ev_message = |SET_PARAMS basarisiz: { lx_par->get_text( ) }|.
@@ -697,8 +718,94 @@ FUNCTION znd_fm_adobe_gen
                                   |kopyalanan formlarda tipik. Duzeltme SFP'de: | &&
                                   |Baglam sekmesi -> dugumleri sil -> "Arayuzden Al". |.
                 ELSE.
-                  lv_status_msg = |{ lv_status_msg }context/interface uyumlu | &&
-                                  |{ lv_par_names }. |.
+*                 UST DUZEY ADLAR AYNI OLSA DA ALANLAR EKSIK OLABILIR.
+*                 Bir DDIC yapisina alan eklendiginde interface alani alir, context
+*                 ALMAZ: layout alani bos basar ve hicbir hata cikmaz. 15.11.2026'da
+*                 yasandi - buradaki karsilastirma yalnizca ust dugum adlarina
+*                 bakiyordu ([IS_HEADER]), bu yuzden "uyumlu" dedi ve kimsenin
+*                 ZND_FM_ADOBE_CTX'e uzanmasi icin bir sebebi olmadi. Onarim zaten
+*                 vardi, kullanilmadi. Simdi her ust dugumun alt dugumleri, o
+*                 parametrenin DDIC bilesenleriyle karsilastiriliyor.
+                  DATA: lv_missing   TYPE string,
+                        lo_fnode     TYPE REF TO if_fp_node,
+                        lo_fchild    TYPE REF TO if_fp_node,
+                        lv_have      TYPE string,
+                        lo_ftype     TYPE REF TO cl_abap_typedescr,
+                        lo_fstruct   TYPE REF TO cl_abap_structdescr,
+                        lo_ftable    TYPE REF TO cl_abap_tabledescr,
+                        lt_fcomp     TYPE abap_component_tab.
+                  LOOP AT lt_imp_st INTO DATA(ls_imp_fl).
+                    CLEAR: lt_fcomp, lv_have.
+                    TRY.
+                        cl_abap_typedescr=>describe_by_name(
+                          EXPORTING p_name = CONV string( ls_imp_fl-typename )
+                          RECEIVING p_descr_ref = lo_ftype
+                          EXCEPTIONS type_not_found = 1 OTHERS = 2 ).
+                        IF sy-subrc <> 0 OR lo_ftype IS NOT BOUND.
+                          CONTINUE.
+                        ENDIF.
+                        CASE lo_ftype->kind.
+                          WHEN cl_abap_typedescr=>kind_struct.
+                            lo_fstruct ?= lo_ftype.
+                            lt_fcomp = lo_fstruct->get_components( ).
+                          WHEN cl_abap_typedescr=>kind_table.
+                            lo_ftable ?= lo_ftype.
+                            TRY.
+                                lo_fstruct ?= lo_ftable->get_table_line_type( ).
+                                lt_fcomp = lo_fstruct->get_components( ).
+                              CATCH cx_root.
+                                CONTINUE.
+                            ENDTRY.
+                          WHEN OTHERS.
+*                           Elemanter parametrenin alt dugumu yok; karsilastirilacak sey yok.
+                            CONTINUE.
+                        ENDCASE.
+                      CATCH cx_root.
+                        CONTINUE.
+                    ENDTRY.
+*                   Ilgili ust dugumu bul.
+                    CLEAR lo_fnode.
+                    lo_cchild = lo_form_st->get_context( )->if_fp_node~get_child( ).
+                    WHILE lo_cchild IS BOUND.
+                      IF lo_cchild->get_name( ) = ls_imp_fl-name.
+                        lo_fnode = lo_cchild.
+                        EXIT.
+                      ENDIF.
+                      lo_cchild = lo_cchild->get_successor( ).
+                    ENDWHILE.
+                    IF lo_fnode IS NOT BOUND.
+                      CONTINUE.
+                    ENDIF.
+*                   Tabloda alanlar dogrudan dugumde degil, altindaki DATA dugumunde
+*                   durur (CREATE_LOOP bir CL_FP_LOOP_DATA cocugu ekler). Bir seviye in.
+                    IF lo_ftype->kind = cl_abap_typedescr=>kind_table.
+                      lo_fnode = lo_fnode->get_child( ).
+                      IF lo_fnode IS NOT BOUND.
+                        CONTINUE.
+                      ENDIF.
+                    ENDIF.
+                    lo_fchild = lo_fnode->get_child( ).
+                    WHILE lo_fchild IS BOUND.
+                      lv_have = |{ lv_have }[{ lo_fchild->get_name( ) }]|.
+                      lo_fchild = lo_fchild->get_successor( ).
+                    ENDWHILE.
+                    LOOP AT lt_fcomp INTO DATA(ls_fcomp).
+                      IF lv_have NS |[{ ls_fcomp-name }]|.
+                        lv_missing = |{ lv_missing }[{ ls_imp_fl-name }-{ ls_fcomp-name }]|.
+                      ENDIF.
+                    ENDLOOP.
+                  ENDLOOP.
+                  IF lv_missing IS NOT INITIAL.
+                    lv_status_msg = |{ lv_status_msg }UYARI: context ALAN DUZEYINDE | &&
+                                    |EKSIK - { lv_missing } interface'te var, context'te | &&
+                                    |yok. Layout bu alanlari BOS basar ve hata vermez. | &&
+                                    |Duzeltme: ZND_FM_ADOBE_CTX ile SYNC_CONTEXT | &&
+                                    |(--fm-name ZND_FM_ADOBE_CTX, ilgili dugumu --param1 | &&
+                                    |olarak ver); bkz. references/context-new-fields.md. |.
+                  ELSE.
+                    lv_status_msg = |{ lv_status_msg }context/interface uyumlu | &&
+                                    |{ lv_par_names } (alan duzeyinde de). |.
+                  ENDIF.
                 ENDIF.
               ENDIF.
             CATCH cx_root INTO DATA(lx_ctx).
@@ -751,7 +858,19 @@ FUNCTION znd_fm_adobe_gen
 *----------------------------------------------------------------------
 * DELETE - önce form, sonra interface (bağımlılık sirasi)
 *----------------------------------------------------------------------
-  IF iv_mode = 'DELETE'.
+  IF iv_mode = 'DELETE' OR iv_mode = 'DEQUEUE_DELETE'.
+    IF iv_mode = 'DEQUEUE_DELETE'.
+      IF iv_form IS NOT INITIAL.
+        CALL FUNCTION 'DEQUEUE_EFPFORM'
+          EXPORTING name    = iv_form
+          EXCEPTIONS error_message = 98 OTHERS = 99.
+      ENDIF.
+      IF iv_interface IS NOT INITIAL.
+        CALL FUNCTION 'DEQUEUE_EFPINTERFACE'
+          EXPORTING name    = iv_interface
+          EXCEPTIONS error_message = 98 OTHERS = 99.
+      ENDIF.
+    ENDIF.
     TRY.
         IF iv_form IS NOT INITIAL.
           cl_fp_wb_form=>delete( i_name = iv_form i_ordernum = iv_transport
@@ -763,14 +882,15 @@ FUNCTION znd_fm_adobe_gen
         ev_rc = 0.
       CATCH cx_root INTO DATA(lx_del).
         ev_rc = 8.
-        ev_message = |DELETE basarisiz: { lx_del->get_text( ) }|.
+        ev_message = |DELETE basarisiz: { lx_del->get_text( ) }| &&
+                     | - kilit ise: sap-lock-release ile kendi kilidini listele/sil.|.
     ENDTRY.
     RETURN.
   ENDIF.
 
   IF iv_mode <> 'WRITE'.
     ev_rc = 8.
-    ev_message = |Bilinmeyen IV_MODE '{ iv_mode }' - WRITE/READ/DELETE/GET_LAYOUT/SET_LAYOUT/SET_PARAMS/GET_PARAMS/STATUS/SYNC_CONTEXT bekleniyor.|.
+    ev_message = |Bilinmeyen IV_MODE '{ iv_mode }' - WRITE/READ/DELETE/DEQUEUE_DELETE/GET_LAYOUT/SET_LAYOUT/SET_PARAMS/GET_PARAMS/STATUS/SYNC_CONTEXT bekleniyor.|.
     RETURN.
   ENDIF.
 

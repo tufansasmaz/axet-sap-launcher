@@ -354,6 +354,8 @@ is no classic window — use a browser screenshot.
 
 - `skills/abapgit-deploy/scripts/abapgit_bootstrap.py` (this plugin) — pulls code FROM SAP into `cwd`. Agent prints the `!python …` command; developer runs it.
 - `skills/abapgit-deploy/scripts/abapgit_deploy.py` (this plugin) — pushes edits from `cwd` back TO SAP. Agent prints the `!python …` command; developer runs it.
+- `skills/abapgit-deploy/scripts/gui_run_zabapgit_bootstrap_multi.py` (this plugin) — exports a list of objects from **several packages** into one ZIP (`--objs <list.txt> --root <package> --out <zip>`; the list has one `<OBJ_TYPE> <OBJ_NAME>` per line). Agent prints the `!python …` command; developer runs it.
+- `skills/abapgit-deploy/scripts/gui_run_zabapgit_deploy_multi.py` (this plugin) — imports such a ZIP back; every object returns to its own package, all in one transport request (`--zip <zip> --root <package> --transport <TR>`). Agent prints the `!python …` command; developer runs it.
 - `skills/abapgit-deploy/scripts/take_screenshot.py` (this plugin) — captures the current SAPGUI window to PNG. Agent prints the `!python …` command; developer runs it.
 - `/abapgit-export-zip`, `/abapgit-import-status-zip`, `/abapgit-howto` (abapgit-bridge plugin) — local/read-only, agent may invoke directly.
 - `abapgit-workflow` skill (abapgit-bridge plugin) — the manual cycle and folder-layout conventions still apply.

@@ -63,7 +63,7 @@ module's general package.
 | Data element / Domain | `Z<M><N>_E_<D>` / `Z<M><N>_D_<D>` | `ZSD001_E_STATUS` | 30 |
 | Search help | `Z<M><N>_SH_<D>` | `ZSD001_SH_CUSTOMER` | 30 |
 | Append structure | `ZZ<standard table>` | `ZZMARA` | 30 |
-| Message class / Number range | `Z<M><N>_MC` / `Z<M><N>_NR` | `ZSD001_MC` | 20 / 10 |
+| Message class / Number range | `Z<M><N>_MC` / `Z<M><N>_<desc>` | `ZSD001_MC` / `ZSD001_INV` | 20 / 10 |
 | Transaction code | `Z<M><tcode no>` — the tcode's own number, not the package's | `ZSD007` | 20 |
 | Enhancement impl. / BAdI impl. | `Z<M>000_ENH_<standard object>` / `Z<M>000_IMP_<D>` | `ZSD000_IMP_PO_CUST` | 30 |
 | Classic DB view | `Z<M><N>_V_<D>` — `V` never on a CDS view | `ZFI001_V_SIZE` | 30 |
@@ -190,6 +190,31 @@ declaring the code complete.
    - **Sorted Access:** Use `SORTED`/`HASHED` internal tables or secondary keys for repeated key access.
 
 ---
+
+### 4.1 Write code ATC will not report (added 2026-12-12)
+
+The engine runs the kit's rules on every push (`abap-code-checker/scripts/abap_rules.py
+--rules` lists them; the rule text lives there, not here). A SELECT reached from a loop
+through a method or FORM of the same source is refused like one written in the loop; a
+LOOP in a LOOP, a POSIX regex, an offset/length key split, a SELECT with no WHERE, a
+single-row INSERT/UPDATE/MODIFY/DELETE in a loop, `TYPE <table>-<field>` and `TABLES`
+are reported. Write the fixed form first; `FOR`/`REDUCE` instead of a nested `LOOP` hides
+nothing from the reviewer and is not a fix.
+
+**Function modules SAP note 2438131 flags.** ATC reports calls to some BAPIs (e.g.
+`BAPI_DOCUMENT_GETDETAIL2`) as not to be used in this way. For a **read**, use the
+unflagged path **only where it returns the same result** for the development's case:
+`CVAPI_DOC_GETDETAIL` for a document's detail, a classification CDS view
+(`I_ClfnObjectCharcValueBasic`, see the `clean-core` skill's `references/CDS_SUCCESSORS.md`)
+for "has this object this value or not". When the result is not the same, keep the BAPI
+and say so. A **write** keeps its BAPI: the checks and the LUW are the point.
+
+**`fm_wrapper:` in the project brief** (format in `plugins/project-kb/README.md`): every FM
+the generated code calls goes through that class -- `<class>=>`*fm name*`( ... )`, one
+static method per FM, the same parameters, `TABLES` as `CHANGING`. A missing method is
+added to the wrapper in the same development. This **relocates** the 2438131 finding into
+the wrapper; it does not remove it, and a review or TS must not call it fixed. Without the
+line, call the FM directly.
 
 ## 5. Error Handling, Messages & Logging
 

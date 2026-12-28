@@ -1,0 +1,450 @@
+{
+ "lang": "tr",
+ "dev": "KQ901",
+ "title": "Sipariş tutar eşiği kontrolü",
+ "system": "NS4",
+ "package": "$TMP",
+ "date": "2026-11-19",
+ "contexts": [
+  {
+   "id": "dialog",
+   "label": "Diyalog (SE38)"
+  }
+ ],
+ "card": {
+  "what": "Bir satınalma siparişinin kalem tutarlarını toplar; eşik aşılırsa satınalmaya mail hazırlar, sonucu `ZKQDM_LOG`'a yazar.",
+  "why": "Eşiği aşan siparişler satınalmanın gözünden kaçmasın diye. Kimin istediği [BİLİNMİYOR] (test geliştirmesi, FS yok).",
+  "trigger": "SE38 ile `ZKQDM_PO_REPORT` elle çalışır: sipariş no + 'mail' işareti. Job ya da BAdI yok.",
+  "objects": [
+   "ZKQDM_PO_REPORT",
+   "ZCL_KQDM_PO_CHECK",
+   "ZKQDM_LOG"
+  ],
+  "breaks": [
+   {
+    "where": "Mail: `notify`",
+    "why": "send( ) var, COMMIT WORK yok: mail SOST'ta bekler, gitmez."
+   },
+   {
+    "where": "Tutar: `sum_amount`",
+    "why": "silinmiş kalemler (LOEKZ) de toplanır."
+   },
+   {
+    "where": "Satıcı adı: `read_vendor`",
+    "why": "LFA1 okunamazsa alan sessizce boş kalır."
+   }
+  ]
+ },
+ "story": {
+  "example": "Bir satınalma siparişi, üç kalem, biri silinmiş; toplam eşiğin üstünde, 'mail' işaretli.",
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Kullanıcı raporu çalıştırır",
+    "object": "ZKQDM_PO_REPORT",
+    "where": "START-OF-SELECTION",
+    "context": "dialog",
+    "line": 9,
+    "code": {
+     "from": 8,
+     "text": "  DATA(lo_check) = NEW zcl_kqdm_po_check( ).\n  DATA(ls_res) = lo_check->check_po( iv_ebeln = p_ebeln\n                                     iv_mail  = p_mail )."
+    },
+    "detail": "Rapor işi sınıfa bırakır; kendi yaptığı tek şey sonucu yazmak.",
+    "breakpoint": "`ls_res` dönüşünde tutar, satıcı ve `mailed` dolu mu bak.",
+    "symptoms": [
+     "rapor çalışmıyor",
+     "sonuç gelmiyor",
+     "sipariş bulunamadı mesajı"
+    ],
+    "look": [
+     "SE38 seçim ekranı: sipariş no doğru mu",
+     "ST22 (dump varsa)"
+    ],
+    "causes": [
+     "Sipariş numarası başında sıfır olmadan girildi",
+     "Tutar sıfırsa 'Siparis bulunamadi' mesajıyla çıkar (satır 11)"
+    ]
+   },
+   {
+    "id": "s2",
+    "title": "Kalem tutarları toplanır",
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "sum_amount",
+    "context": "dialog",
+    "line": 55,
+    "reads": [
+     "EKKO",
+     "EKPO"
+    ],
+    "code": {
+     "from": 53,
+     "text": "  METHOD sum_amount.\n    SELECT SINGLE waers FROM ekko WHERE ebeln = @iv_ebeln INTO @ev_waers.\n    SELECT SUM( netwr ) FROM ekpo WHERE ebeln = @iv_ebeln INTO @ev_netwr.\n  ENDMETHOD."
+    },
+    "breakpoint": "`ev_netwr` ile ME23N'deki net toplamı karşılaştır.",
+    "symptoms": [
+     "yanlış tutar",
+     "tutar fazla",
+     "toplam hatalı",
+     "tutar tutmuyor"
+    ],
+    "look": [
+     "EKPO kalemleri: SE16N, LOEKZ alanı",
+     "ME23N sipariş net toplamı"
+    ],
+    "causes": [
+     "WHERE'de LOEKZ yok: silinmiş kalemler toplama girer",
+     "NETWR kalem net değeri; ME23N'deki brüt/vergili toplamla aynı değil",
+     "Para birimi yalnız EKKO'dan okunur; kalem birimi farklıysa toplam anlamsız [ÇIKARIM]"
+    ]
+   },
+   {
+    "id": "s3",
+    "title": "Satıcı ve adı okunur",
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "read_vendor",
+    "context": "dialog",
+    "line": 61,
+    "reads": [
+     "EKKO",
+     "LFA1"
+    ],
+    "code": {
+     "from": 59,
+     "text": "  METHOD read_vendor.\n    SELECT SINGLE lifnr FROM ekko WHERE ebeln = @iv_ebeln INTO @ev_lifnr.\n    SELECT SINGLE name1 FROM lfa1 WHERE lifnr = @ev_lifnr INTO @ev_name1.\n  ENDMETHOD."
+    },
+    "breakpoint": "`ev_lifnr` dolu mu, ikinci SELECT'ten sonra `sy-subrc` 0 mı.",
+    "symptoms": [
+     "ekranda alan boş",
+     "satıcı adı görünmüyor",
+     "satıcı boş"
+    ],
+    "look": [
+     "LFA1: SE16N, siparişin satıcısı",
+     "EKKO-LIFNR dolu mu"
+    ],
+    "causes": [
+     "Satıcının LFA1'de NAME1'i boş",
+     "sy-subrc kontrol edilmiyor: okuma başarısızsa alan sessizce boş kalır",
+     "S/4'te iş ortağı (BP) adı LFA1'e yansımamış [ÇIKARIM]"
+    ]
+   },
+   {
+    "id": "s4",
+    "title": "Eşik aşıldıysa mail hazırlanır",
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "notify",
+    "context": "dialog",
+    "line": 89,
+    "code": {
+     "from": 86,
+     "text": "        lo_send->set_document( lo_doc ).\n        DATA(lo_rcp) = cl_cam_address_bcs=>create_internet_address( 'satinalma@example.com' ).\n        lo_send->add_recipient( lo_rcp ).\n        rv_sent = lo_send->send( )."
+    },
+    "detail": "Yalnız tutar `c_threshold`'u aşar ve 'mail' işaretliyse çağrılır (`check_po`, satır 46).",
+    "breakpoint": "Önce satır 46'daki IF'e: `over` ve `iv_mail` ikisi de X mi. Sonra 89: `rv_sent`.",
+    "symptoms": [
+     "mail gitmedi",
+     "e-posta gelmedi",
+     "bildirim yok",
+     "mail gelmiyor"
+    ],
+    "look": [
+     "SOST: gönderim kuyruğu",
+     "SCOT: SMTP düğümü",
+     "SBWP giden kutusu"
+    ],
+    "causes": [
+     "send( ) sonrası COMMIT WORK yok: BCS gönderimi commit ile başlar",
+     "Eşik aşılmadı ya da 'mail' işaretsiz: notify hiç çağrılmaz (satır 46)",
+     "SCOT'ta SMTP düğümü ya da SAPconnect işi çalışmıyor"
+    ]
+   },
+   {
+    "id": "s5",
+    "title": "Sonuç log tablosuna yazılır",
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "write_log",
+    "context": "dialog",
+    "line": 73,
+    "writes": [
+     "ZKQDM_LOG"
+    ],
+    "code": {
+     "from": 72,
+     "text": "                      erdat  = sy-datum ).\n    MODIFY zkqdm_log FROM @ls_log.\n  ENDMETHOD."
+    },
+    "breakpoint": "`ls_log` alanlarını kontrol et, sonra SE16N'de satırı.",
+    "symptoms": [
+     "log yok",
+     "kayıt yazılmadı",
+     "log tablosu yanlış",
+     "mailed alanı yanlış"
+    ],
+    "look": [
+     "SE16N: ZKQDM_LOG, sipariş numarasıyla"
+    ],
+    "causes": [
+     "MODIFY: aynı sipariş ikinci kez çalışınca eski satırın üstüne yazar",
+     "mailed, mailin gerçekten gittiğini değil send( )'in döndüğünü gösterir"
+    ]
+   },
+   {
+    "id": "s6",
+    "title": "Sonuç ekrana yazılır",
+    "object": "ZKQDM_PO_REPORT",
+    "where": "START-OF-SELECTION",
+    "context": "dialog",
+    "line": 17,
+    "code": {
+     "from": 16,
+     "text": "  WRITE: / 'Siparis :', ls_res-ebeln,\n         / 'Satici  :', ls_res-lifnr, ls_res-name1,\n         / 'Tutar   :', ls_res-netwr CURRENCY ls_res-waers, ls_res-waers."
+    },
+    "breakpoint": "Ekranda boş görünen alanın `ls_res` içindeki değerine bak.",
+    "symptoms": [
+     "eşik mesajı yanlış",
+     "liste düzeni bozuk"
+    ],
+    "look": [
+     "Rapor çıktısı (liste)"
+    ],
+    "causes": [
+     "Ekrandaki değer sınıftan gelir; boşsa sorun yazdırmada değil okumadadır (adım 3)"
+    ]
+   }
+  ]
+ },
+ "deep": {
+  "objects": [
+   {
+    "name": "ZKQDM_PO_REPORT",
+    "type": "PROG",
+    "purpose": "Seçim ekranı, sınıfı çağırır, sonucu listeler",
+    "calls": [
+     "ZCL_KQDM_PO_CHECK"
+    ],
+    "if_changed": "Yalnız ekran ve liste; iş kuralı sınıfta"
+   },
+   {
+    "name": "ZCL_KQDM_PO_CHECK",
+    "type": "CLAS",
+    "purpose": "Toplar, satıcıyı okur, eşik, mail, log",
+    "called_by": [
+     "ZKQDM_PO_REPORT"
+    ],
+    "reads": [
+     "EKKO",
+     "EKPO",
+     "LFA1"
+    ],
+    "writes": [
+     "ZKQDM_LOG"
+    ],
+    "if_changed": "Eşik, mail ve log kuralı buradadır; her değişiklikte dört adımı yeniden dene"
+   },
+   {
+    "name": "ZKQDM_LOG",
+    "type": "TABL",
+    "purpose": "Sipariş başına son kontrolün sonucu",
+    "if_changed": "Alan eklenirse write_log ve ty_result birlikte değişir"
+   }
+  ],
+  "tables": [
+   {
+    "name": "EKKO",
+    "role": "read",
+    "text": "Sipariş başlığı: para birimi, satıcı",
+    "keys": [
+     "EBELN"
+    ]
+   },
+   {
+    "name": "EKPO",
+    "role": "read",
+    "text": "Sipariş kalemi: NETWR toplanır",
+    "keys": [
+     "EBELN",
+     "EBELP"
+    ]
+   },
+   {
+    "name": "LFA1",
+    "role": "read",
+    "text": "Satıcı adı (NAME1)",
+    "keys": [
+     "LIFNR"
+    ]
+   },
+   {
+    "name": "ZKQDM_LOG",
+    "role": "write",
+    "text": "Kontrol sonucu",
+    "keys": [
+     "CLIENT",
+     "EBELN"
+    ]
+   }
+  ],
+  "decisions": [
+   {
+    "what": "Eşik sınıfta sabit (`c_threshold`, 10.000)",
+    "why": "[BİLİNMİYOR]",
+    "source": "kod, satır 3"
+   },
+   {
+    "what": "Log INSERT değil MODIFY: sipariş başına tek satır",
+    "why": "Son kontrolün sonucu yeter [ÇIKARIM]",
+    "source": "kod, satır 73",
+    "mark": "çıkarım"
+   },
+   {
+    "what": "Alıcı adresi kodda sabit",
+    "why": "[BİLİNMİYOR]",
+    "source": "kod, satır 87"
+   }
+  ],
+  "code_map": [
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "sınıf sabiti",
+    "line": 3,
+    "anchor": "c_threshold TYPE netwr VALUE",
+    "what": "Eşik değeri"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "check_po",
+    "line": 46,
+    "anchor": "IF rs_result-over = abap_true AND iv_mail = abap_true",
+    "what": "Mail kararı"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "sum_amount",
+    "line": 55,
+    "anchor": "SELECT SUM( netwr ) FROM ekpo",
+    "what": "Tutar toplamı"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "read_vendor",
+    "line": 61,
+    "anchor": "FROM lfa1",
+    "what": "Satıcı adı"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "write_log",
+    "line": 73,
+    "anchor": "MODIFY zkqdm_log",
+    "what": "Log yazımı"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "notify",
+    "line": 87,
+    "anchor": "create_internet_address",
+    "what": "Mail alıcısı"
+   },
+   {
+    "object": "ZCL_KQDM_PO_CHECK",
+    "where": "notify",
+    "line": 89,
+    "anchor": "lo_send->send( )",
+    "what": "Gönderim"
+   },
+   {
+    "object": "ZKQDM_PO_REPORT",
+    "where": "START-OF-SELECTION",
+    "line": 16,
+    "to": 18,
+    "anchor": "WRITE:",
+    "what": "Liste çıktısı"
+   }
+  ],
+  "revisions": [
+   {
+    "ask": "Eşik değeri değişsin",
+    "objects": [
+     "ZCL_KQDM_PO_CHECK"
+    ],
+    "tables": [],
+    "tests": [
+     "Eşiğin hemen altında ve üstünde bir sipariş"
+    ],
+    "dont_touch": [
+     "ZKQDM_PO_REPORT",
+     "ZKQDM_LOG"
+    ]
+   },
+   {
+    "ask": "Mail bir dağıtım listesine gitsin",
+    "objects": [
+     "ZCL_KQDM_PO_CHECK"
+    ],
+    "tables": [],
+    "tests": [
+     "SOST'ta alıcı",
+     "COMMIT WORK sonrası gerçekten gidiyor mu"
+    ],
+    "dont_touch": [
+     "ZKQDM_LOG"
+    ]
+   },
+   {
+    "ask": "Silinmiş kalemler toplamdan çıksın",
+    "objects": [
+     "ZCL_KQDM_PO_CHECK"
+    ],
+    "tables": [
+     "EKPO"
+    ],
+    "tests": [
+     "Bir kalemi silinmiş sipariş",
+     "Hiç silinmiş kalemi olmayan sipariş"
+    ],
+    "dont_touch": [
+     "ZKQDM_PO_REPORT"
+    ]
+   },
+   {
+    "ask": "Log'a satıcı da yazılsın",
+    "objects": [
+     "ZKQDM_LOG",
+     "ZCL_KQDM_PO_CHECK"
+    ],
+    "tables": [
+     "ZKQDM_LOG"
+    ],
+    "tests": [
+     "Yeni alan dolu mu",
+     "Eski satırlar okunuyor mu"
+    ],
+    "dont_touch": [
+     "ZKQDM_PO_REPORT"
+    ]
+   }
+  ]
+ },
+ "unknowns": [
+  {
+   "what": "Eşiğin neden 10.000 olduğu ve kimin istediği",
+   "who": "modül danışmanı (FS yok)"
+  }
+ ],
+ "versions": {
+  "ZKQDM_PO_REPORT": {
+   "sha256": "104b4e52e031830cbabca4fe37eedf4d9c8f00a1c406036ca4033c8f1f6b61cb",
+   "lines": 23,
+   "read": "2026-11-19"
+  },
+  "ZCL_KQDM_PO_CHECK": {
+   "sha256": "4ced9a00755bf883ce6d1a622f1466610fcefb005e16742a8002bb24d3a39f12",
+   "lines": 95,
+   "read": "2026-11-19"
+  },
+  "ZKQDM_LOG": {
+   "sha256": "d12dd03974bd97b73518b8dc24e655210812d5175a0de7ed584cebb569a29afb",
+   "lines": 17,
+   "read": "2026-11-19"
+  }
+ }
+}

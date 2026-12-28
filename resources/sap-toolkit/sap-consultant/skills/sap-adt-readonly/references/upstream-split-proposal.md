@@ -33,8 +33,8 @@ Three tools break it. One name, read *or* write depending on an argument:
 
 | Tool | Argument | Reads | Writes |
 |---|---|---|---|
-| `adt_generate_screen` | `mode=` | `READ` | `WRITE`, `DELETE` |
-| `adt_generate_adobe` | `mode=` | `READ`, `STATUS`, `GET_PARAMS`, `GET_LAYOUT`, `RTTI_DEBUG` | `WRITE`, `DELETE`, `SET_LAYOUT`, `SET_PARAMS`, `SYNC_CONTEXT` |
+| `adt_generate_screen` | `mode=` | `READ`, `STATUS_READ`, `CHECK` | `WRITE`, `DELETE`, `STATUS_GENERATE`, `INSTALL` |
+| `adt_generate_adobe` | `mode=` | `READ`, `STATUS`, `GET_PARAMS`, `GET_CONTEXT`, `GET_LAYOUT`, `RTTI_DEBUG`, `RENDER`, `CHECK` | `WRITE`, `DELETE`, `DEQUEUE_DELETE`, `SET_LAYOUT`, `SET_LAYOUT_TYPE`, `SET_PARAMS`, `SYNC_CONTEXT`, `INSTALL` |
 | `adt_message_class` | `action=` | `read` | `create`, `write` |
 
 A name-level decision cannot express any of these.
@@ -82,8 +82,9 @@ adt_generate_adobe     ->  adt_adobe_inspect          (READ, STATUS, GET_PARAMS,
                            adt_adobe_modify           (WRITE, DELETE, SET_LAYOUT,
                                                        SET_PARAMS, SYNC_CONTEXT)
 
-adt_generate_screen    ->  adt_screen_read            (READ)
-                           adt_screen_modify          (WRITE, DELETE)
+adt_generate_screen    ->  adt_screen_read            (READ, STATUS_READ, CHECK)
+                           adt_screen_modify          (WRITE, DELETE, STATUS_GENERATE,
+                                                       INSTALL)
 ```
 
 The invariant, which is the whole point: **every registered tool name has exactly

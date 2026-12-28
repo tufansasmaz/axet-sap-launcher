@@ -2,7 +2,8 @@
 
 ## Supported Object Types
 
-All scripts now support multiple SAP object types beyond just classes and interfaces.
+The `object_type` argument of `adt_get_source`, `adt_create`, `adt_push`, `adt_activate`
+and `adt_syntax_check` takes any of these.
 
 ### Object Types
 
@@ -17,94 +18,28 @@ All scripts now support multiple SAP object types beyond just classes and interf
 
 *Function modules are created within function groups, not standalone.
 
-## Usage Examples
+**Enhancement implementations (ENHO)** are read-only: `adt_get_source(name="ZENH_X",
+object_type="enhancement")` (also `enho`). A source plugin (implicit/explicit
+enhancement, HOOK_IMPL) returns its code and `hooks` (where it is attached). A BAdI
+implementation returns `classes`; the code is in those classes, read each with
+`object_type="class"`. A class or function-group enhancement (CLASENH, FUGRENH) is read
+from its code include's newest stored version (`code_include`, `version_date`). A Web
+Dynpro enhancement (WDYENH) answers `not_readable_via_adt`. Never read the `<ENHNAME>===...E` include from
+TRDIR: ADT answers 500. Measured on S25 2026-12-11.
 
-### Download Any Object Type
+## Usage
 
-```bash
-# Download class (default)
-python download_class_from_sap.py ZAI_CL_AI_CLIENT
-
-# Download program/report
-python download_class_from_sap.py Z_MY_REPORT program
-
-# Download include
-python download_class_from_sap.py Z_MY_INCLUDE include
-
-# Download function group
-python download_class_from_sap.py Z_MY_FUNCGROUP functiongroup
-
-# Using aliases
-python download_class_from_sap.py Z_MY_REPORT prog
-python download_class_from_sap.py Z_MY_FUNCGROUP fugr
+```
+adt_get_source(name="Z_MY_REPORT", object_type="program")
+adt_get_source(name="Z_MY_INCLUDE", object_type="include")
+adt_create(name="ZCL_NEW", object_type="class", package=..., description=..., transport=...)
+adt_push(name="Z_MY_REPORT", object_type="program", source_file=..., transport=...)
+adt_syntax_check(name="Z_MY_REPORT", object_type="program")
+adt_activate(name="Z_MY_FUNCGROUP", object_type="functiongroup")
 ```
 
-### Push Any Object Type
-
-```bash
-# Push class
-python push_class_to_sap.py ZAI_CL_AI_CLIENT class IEDK934921
-
-# Push program
-python push_class_to_sap.py Z_MY_REPORT program IEDK934921
-
-# Push include
-python push_class_to_sap.py Z_MY_INCLUDE include IEDK934921
-
-# Push function group
-python push_class_to_sap.py Z_MY_FUNCGROUP functiongroup IEDK934921
-```
-
-### Create Any Object Type
-
-```bash
-# Create class
-python create_object.py class ZCL_NEW ZAI "New class" IEDK934921
-
-# Create program
-python create_object.py program Z_NEW_REPORT ZAI "New report" IEDK934921
-
-# Create include
-python create_object.py include Z_NEW_INCLUDE ZAI "New include" IEDK934921
-
-# Create function group
-python create_object.py functiongroup Z_NEW_FUNCGROUP ZAI "New function group" IEDK934921
-```
-
-### Syntax Check Any Type
-
-```bash
-python syntax_check.py ZAI_CL_AI_CLIENT class
-python syntax_check.py Z_MY_REPORT program
-python syntax_check.py Z_MY_INCLUDE include
-```
-
-### Activate Any Type
-
-```bash
-python activate_object.py ZAI_CL_AI_CLIENT class
-python activate_object.py Z_MY_REPORT program
-python activate_object.py Z_MY_FUNCGROUP functiongroup
-```
-
-### Unified CLI
-
-```bash
-# Download
-python sap_workflow.py download Z_MY_REPORT program
-
-# Push
-python sap_workflow.py push Z_MY_REPORT program IEDK934921
-
-# Create
-python sap_workflow.py create program Z_NEW_REPORT ZAI "Description"
-
-# Syntax check
-python sap_workflow.py syntax-check Z_MY_REPORT program
-
-# Activate
-python sap_workflow.py activate Z_MY_REPORT program
-```
+The aliases (`prog`, `fugr`, ...) are accepted. A function module is read and written
+under its group -- see "Function modules are the exception" in SKILL.md.
 
 ## Object Type Helper Module
 
@@ -213,18 +148,35 @@ OBJECT_TYPES = {
 }
 ```
 
-## Migration from Class-Only Scripts
+---
 
-If you have existing scripts that only support classes, you can now pass the object type parameter:
+## SQL dialect table and supported object types (from SKILL.md)
 
-**Before:**
-```bash
-python download_class_from_sap.py Z_MY_REPORT  # ❌ Fails - not a class
-```
+### Database operations & ABAP SQL (`adt_sql`)
 
-**After:**
-```bash
-python download_class_from_sap.py Z_MY_REPORT program  # ✅ Works!
-```
+Use SQL as a **last resort** — prefer the object-level tools. Results are business
+(possibly personal) data: minimum quotes, no bulk dumps.
 
-The script names haven't changed (for backward compatibility), but they now support all object types.
+| Feature | Standard SQL | ABAP SQL |
+|---------|-------------|----------|
+| Sort | `ORDER BY col DESC` | `ORDER BY col DESCENDING` |
+| Column qualifier | `table.column` | `table~column` (tilde!) |
+| Row limit | `LIMIT N` | `max_rows` parameter (or `UP TO n ROWS`) |
+| Boolean | `TRUE`/`FALSE` | `'X'`/`' '` |
+| Statement end | `;` | none |
+
+Examples: `adt_sql(query="SELECT DEVCLASS FROM TDEVC WHERE DEVCLASS LIKE 'ZMM%'")`,
+`adt_sql(query="SELECT COUNT(*) FROM ZSD001_T_LOG", max_rows=1)`.
+Full syntax: [references/ABAP_SQL_REFERENCE.md](ABAP_SQL_REFERENCE.md)
+
+### Supported object types
+
+| Category | Types |
+|----------|-------|
+| **Development** | class (CLAS), interface (INTF), program (PROG), include (INCL), functiongroup (FUGR), function (FUNC) |
+| **DDIC** | Domain, Data Element, Structure, Table, CDS View (DDL), Metadata Extension (DDLX), Access Control (DCL) |
+| **RAP** | Service Definition (SRVD), Service Binding (SRVB), Behavior Definition (BDEF), Annotation Definition (DDLA) |
+
+> Endpoints: the tables above · RAP details:
+> [references/RAP_CDS_OBJECTS.md](RAP_CDS_OBJECTS.md) · DDIC creation:
+> [references/DDIC_OBJECTS.md](DDIC_OBJECTS.md)

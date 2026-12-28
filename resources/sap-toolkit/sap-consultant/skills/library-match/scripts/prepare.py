@@ -31,6 +31,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import docs_layout  # noqa: E402  -- the project's one docs/ layout (references/DOCS_LAYOUT.md)
+
 # The console on a Turkish Windows machine is cp1254. Anything printed that is
 # not plain ASCII kills the process there -- including text this file never sees
 # in its own source, because a Turkish path or object name arrives through a
@@ -287,13 +290,29 @@ def bos_satir(g: dict, sebep: str) -> list:
             "Karsiligi Yok", "Karsiligi Yok", "", "", "", "", "", "", 0, sebep]
 
 
+def sonuclari_sakla(out: Path, kok: Path) -> Path | None:
+    """Icinde sonuc satiri olan (ya da okunamayan) dosyayi sifirlamadan once work/edited/ altina kopyalar."""
+    if not out.is_file():
+        return None
+    import write_results
+    try:
+        wb = openpyxl.load_workbook(out, read_only=True)
+        try:
+            dolu = bool(write_results.mevcut_satirlar(wb.active)[1])
+        finally:
+            wb.close()
+    except (Exception, SystemExit):     # okunamiyorsa icinde ne oldugu bilinmez: sakla
+        dolu = True
+    return docs_layout.keep_copy(out, kok) if dolu else None
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         description="Kutuphane/gelistirme listelerini analiz batch'lerine hazirlar.")
     # Zorunlu. Bu iki satir, SKILL.md'deki otuz satirlik "once SOR" blogunun yerini
     # aliyor: tahmin edilebilecek bir sey yok, cunku argumansiz calismiyor.
     ap.add_argument("--project", required=True,
-                    help="Proje adi. Sonuc/<proje>/ klasorunu belirler. ZORUNLU.")
+                    help="Proje adi (sonuc kitabinin basligi). ZORUNLU.")
     ap.add_argument("--root", default=".", help="Calisma klasoru (varsayilan: .)")
     ap.add_argument("--g", help="G listesi .xlsx (varsayilan: Gelistirme Listesi/ altinda tek dosya)")
     ap.add_argument("--k", help="K listesi .xlsx (varsayilan: Kutuphane Listesi/ altinda tek dosya)")
@@ -363,7 +382,8 @@ def main(argv: list[str]) -> int:
         else:
             gecen.append(g)
 
-    cikti = kok / "Sonuc" / a.project
+    # Sonuc projenin tek belge yerlesimine gider: <proje koku>/docs/_Project/Library-Match/ (2026-11-19).
+    cikti = docs_layout.type_dir(docs_layout.find_root(kok), "Library-Match")
     batch_dir = kok / "batches"
     for d in (cikti, batch_dir):
         d.mkdir(parents=True, exist_ok=True)
@@ -399,6 +419,9 @@ def main(argv: list[str]) -> int:
     # satirlarinin altina yenilerini eklemek, iki analizin karisimini tek dosyada
     # birakir ve hangisinin hangisi oldugu anlasilmaz.
     out = cikti / "Analiz_Sonuclari.xlsx"
+    sakli = sonuclari_sakla(out, docs_layout.find_root(kok))
+    if sakli:
+        print(f"\nNOT: onceki sonuclar saklandi: {sakli}")
     wb = openpyxl.Workbook()
     wb.active.append(OUT_COLS)
     try:
@@ -412,7 +435,7 @@ def main(argv: list[str]) -> int:
         print(f"         {n:5}  {s}")
     print(f"batch  : {batch_sayi} dosya ({len(gecen)} G kaydi, batch basina "
           f"en fazla {BATCH_SIZE})")
-    print(f"cikti  : {out.relative_to(kok)} ({len(OUT_COLS)} sutunlu baslik yazildi)")
+    print(f"cikti  : {out} ({len(OUT_COLS)} sutunlu baslik yazildi)")
     if batch_sayi:
         print(f"\nsirada : batches/batch_001.json oku ve HARD_GATE.md + SCORING.md "
               f"ile degerlendir.")

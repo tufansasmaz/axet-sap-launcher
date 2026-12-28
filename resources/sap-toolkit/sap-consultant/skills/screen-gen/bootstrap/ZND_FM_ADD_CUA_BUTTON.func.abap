@@ -87,7 +87,8 @@ FUNCTION znd_fm_add_cua_button
     EXCEPTIONS
       not_found       = 1
       unknown_version = 2
-      OTHERS          = 3.
+      error_message   = 98
+      OTHERS          = 99.
   IF sy-subrc <> 0.
     ev_rc = sy-subrc.
     ev_message = |RS_CUA_INTERNAL_FETCH failed subrc={ sy-subrc }|.
@@ -152,7 +153,8 @@ FUNCTION znd_fm_add_cua_button
         without_messages = 'X'
         without_checks   = 'X'
       EXCEPTIONS
-        OTHERS           = 5.
+        error_message    = 98
+        OTHERS           = 99.
     ev_rc = sy-subrc.
     ev_message = |RS_CUA_GENERATE({ iv_program }) rc={ sy-subrc }|.
     RETURN.
@@ -222,7 +224,8 @@ FUNCTION znd_fm_add_cua_button
         without_messages = 'X'
         without_checks   = 'X'
       EXCEPTIONS
-        OTHERS           = 5.
+        error_message    = 98
+        OTHERS           = 99.
     ev_message = ev_message && |; regenerate rc={ sy-subrc }|.
     RETURN.
   ENDIF.
@@ -317,14 +320,24 @@ FUNCTION znd_fm_add_cua_button
     APPEND ls_set TO sett.
   ENDIF.
 
+* A function pool (SAPL<group>, TRDIR-SUBC F) is written under FUGR + the group's name: SAP
+* refuses PROG for it (RS_CUA_INTERNAL_WRITE, message EU 651). The leading SAPL is dropped,
+* a /ns/ prefix stays. The package comes from the object's own TADIR row unless one is named.
+  SELECT SINGLE subc FROM trdir WHERE name = @iv_program INTO @DATA(l_subc).
+  IF sy-subrc = 0 AND l_subc = 'F'.
+    l_trkey-obj_type = 'FUGR'.
+    l_trkey-obj_name = replace( val = iv_program sub = `SAPL` with = `` occ = 1 ).
+  ELSE.
+    l_trkey-obj_type = 'PROG'.
+    l_trkey-obj_name = iv_program.
+  ENDIF.
   IF iv_devclass IS NOT INITIAL.
     l_trkey-devclass = iv_devclass.
   ELSE.
-    SELECT SINGLE devclass FROM tadir INTO l_trkey-devclass
-      WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = iv_program.
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid = 'R3TR' AND object = @l_trkey-obj_type AND obj_name = @l_trkey-obj_name
+      INTO @l_trkey-devclass.
   ENDIF.
-  l_trkey-obj_type = 'PROG'.
-  l_trkey-obj_name = iv_program.
   l_trkey-sub_type = 'CUAD'.
   l_trkey-sub_name = iv_program.
 
@@ -350,7 +363,8 @@ FUNCTION znd_fm_add_cua_button
     EXCEPTIONS
       not_found    = 1
       invalid_data = 2
-      OTHERS       = 3.
+      error_message = 98
+      OTHERS        = 99.
   IF sy-subrc <> 0.
     ev_rc = 10 + sy-subrc.
     ev_message = |RS_CUA_INTERNAL_WRITE failed subrc={ sy-subrc }|.
@@ -363,7 +377,8 @@ FUNCTION znd_fm_add_cua_button
       without_messages = 'X'
       without_checks   = 'X'
     EXCEPTIONS
-      OTHERS           = 5.
+      error_message    = 98
+      OTHERS           = 99.
   ev_rc = sy-subrc.
   ev_message = |{ iv_fcode } added to { iv_status } (butcode={ lv_butcode }); generate rc={ sy-subrc }|.
 

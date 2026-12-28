@@ -298,6 +298,16 @@ def _fresh_num_id(doc, style_name="List Number"):
         a = OxmlElement("w:abstractNumId")
         a.set(qn("w:val"), abstract)
         num.append(a)
+        # Word keeps counting across instances that share one abstract numbering
+        # unless each instance says where it starts (measured 2026-11-27: a second
+        # list after a heading came out 4-7 in Word, 1-4 elsewhere).
+        for level in range(9):
+            override = OxmlElement("w:lvlOverride")
+            override.set(qn("w:ilvl"), str(level))
+            start = OxmlElement("w:startOverride")
+            start.set(qn("w:val"), "1")
+            override.append(start)
+            num.append(override)
         numbering.append(num)
         return new_id
     except Exception:
@@ -930,9 +940,71 @@ def _build_footer(section, measure, left="", classification="", page_word="Sayfa
     _rule(p, "top", RULE_HEX, size=6, space=6)
 
 
+# The FS and TS density (Kit-4, 2026-11-19): a specification is read at a desk and printed, and in
+# the default style a five-page budget held about 1,000 words -- a very simple report's TS came to
+# 7 pages with nothing left to cut. `density="spec"` (CLI --density spec) sets it tighter; every
+# other document, and every caller that passes nothing (Kokpit), keeps the default.
+DENSITIES = ("default", "spec")
+SPEC_DENSITY = {
+    "body_pt": 10, "line": 1.15, "after_pt": 4,
+    "headings": {1: (14, 6), 2: (10, 4), 3: (8, 3), 4: (6, 2), 5: (6, 2), 6: (6, 2)},
+    "cell_pt": 9.5, "cell_space_pt": 2, "cell_line": 1.0,
+    "cell_margin_twips": {"top": 20, "bottom": 20, "left": 80, "right": 80},
+}
+
+
+def _densify(doc) -> None:
+    """Apply SPEC_DENSITY to a built document: body, headings, every table cell and its padding."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+    d = SPEC_DENSITY
+    normal = doc.styles["Normal"]
+    normal.font.size = Pt(d["body_pt"])
+    normal.paragraph_format.line_spacing = d["line"]
+    normal.paragraph_format.space_after = Pt(d["after_pt"])
+    for lvl, (before, after) in d["headings"].items():
+        try:
+            st = doc.styles[f"Heading {lvl}"]
+        except KeyError:
+            continue
+        st.paragraph_format.space_before = Pt(before)
+        st.paragraph_format.space_after = Pt(after)
+    for para in doc.paragraphs:
+        pf = para.paragraph_format
+        heading = para.style is not None and para.style.name.startswith("Heading")
+        if not heading and pf.space_after is not None and pf.space_after > Pt(6):
+            pf.space_after = Pt(d["after_pt"])
+        if isinstance(pf.line_spacing, float) and pf.line_spacing > 1.2:
+            pf.line_spacing = d["line"]
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                for para in cell.paragraphs:
+                    para.paragraph_format.space_before = Pt(d["cell_space_pt"])
+                    para.paragraph_format.space_after = Pt(d["cell_space_pt"])
+                    para.paragraph_format.line_spacing = d["cell_line"]
+                    for run in para.runs:
+                        if run.font.size is None or run.font.size > Pt(d["cell_pt"]):
+                            run.font.size = Pt(d["cell_pt"])
+        tbl_pr = table._tbl.tblPr
+        for old in tbl_pr.findall(qn("w:tblCellMar")):
+            tbl_pr.remove(old)
+        margins = OxmlElement("w:tblCellMar")
+        for side in ("top", "left", "bottom", "right"):
+            el = OxmlElement(f"w:{side}")
+            el.set(qn("w:w"), str(d["cell_margin_twips"][side]))
+            el.set(qn("w:type"), "dxa")
+            margins.append(el)
+        tbl_pr.append(margins)
+
+
 def build(md_text, out_path, title, base_dir=".", eyebrow="",
           classification="", logo=True, accent="", heading_font="",
-          toc="auto", toc_title="İçindekiler", page_word="Sayfa", lang=None):
+          toc="auto", toc_title="İçindekiler", page_word="Sayfa", lang=None,
+          density="default"):
+    if density not in DENSITIES:
+        raise ValueError(f"density must be one of {DENSITIES}, not {density!r}")
     from docx import Document
     from docx.shared import Cm, Emu, Pt, RGBColor
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -1167,8 +1239,10 @@ def build(md_text, out_path, title, base_dir=".", eyebrow="",
                     run = p.add_run()
                     run.add_picture(str(src))
                     shape = doc.inline_shapes[-1]
-                    if shape.width > share:
-                        ratio = int(share) / int(shape.width)
+                    # A picture taller than the page is cut off by Word: capped like a
+                    # diagram (a user guide's tall screenshot, 2026-12-07).
+                    ratio = min(1.0, int(share) / int(shape.width), int(max_height) / int(shape.height))
+                    if ratio < 1.0:
                         shape.width = int(int(shape.width) * ratio)
                         shape.height = int(int(shape.height) * ratio)
             i += 1
@@ -1288,6 +1362,8 @@ def build(md_text, out_path, title, base_dir=".", eyebrow="",
     # touches word/_rels only).
     doc.core_properties.comments = f"{SOURCE_STAMP}{source_sha(md_text)}"
 
+    if density == "spec":
+        _densify(doc)
     _keep_together(doc)
     # A contents list pays its way in a long document and is clutter in a short
     # one: `auto` adds it from eight headings up.
@@ -1310,7 +1386,8 @@ def build(md_text, out_path, title, base_dir=".", eyebrow="",
         tail.paragraph_format.space_after = Pt(0)
         tail.paragraph_format.line_spacing = Pt(1)
         tail.add_run("").font.size = Pt(1)
-    doc.save(out_path)
+    from doc_guard import save_checked   # no tool or AI name in a document (lib/doc_guard.py)
+    save_checked(doc, out_path)
     if want_toc and toc_anchor is not None:
         pages = _word_page_numbers(out_path)
         if pages:
@@ -1361,6 +1438,9 @@ def main(argv=None) -> int:
                     help="footer page label; overrides --lang")
     ap.add_argument("--toc-title", default=None,
                     help="its heading; overrides --lang")
+    ap.add_argument("--density", choices=DENSITIES, default="default",
+                    help="spec = the tighter FS/TS style (10pt, 1.15 leading, close table "
+                         "padding); default = the house style every other document uses")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args(argv)
     args.toc_title, args.page_word = resolve_lang_words(args.lang, args.toc_title, args.page_word)
@@ -1377,16 +1457,24 @@ def main(argv=None) -> int:
     if args.redact_pii:
         if redact_text is None:
             sys.exit("ERROR: --redact-pii requested but lib/redact.py not importable")
-        n = count_matches(md_text)
+        printed = ("title", "eyebrow", "classification")       # on the page too: the title block and the footer
+        n = count_matches(md_text) + sum(count_matches(getattr(args, k)) for k in printed)
         md_text = redact_text(md_text)
+        for k in printed:
+            setattr(args, k, redact_text(getattr(args, k)))
         sys.stderr.write(f"[redact] masked {n} ID(s) before writing\n")
 
-    build(md_text, args.output, args.title,
-          base_dir=os.path.dirname(os.path.abspath(args.input)),
-          eyebrow=args.eyebrow, classification=args.classification,
-          logo=not args.no_logo, accent=args.accent,
-          heading_font=args.heading_font, toc=args.toc, toc_title=args.toc_title,
-          page_word=args.page_word, lang=args.lang)
+    from doc_guard import DocGuardError
+    try:
+        build(md_text, args.output, args.title,
+              base_dir=os.path.dirname(os.path.abspath(args.input)),
+              eyebrow=args.eyebrow, classification=args.classification,
+              logo=not args.no_logo, accent=args.accent,
+              heading_font=args.heading_font, toc=args.toc, toc_title=args.toc_title,
+              page_word=args.page_word, lang=args.lang, density=args.density)
+    except DocGuardError as exc:
+        print(exc, file=sys.stderr)
+        return 3
     print(f"[office-docx] wrote {args.output}")
     return 0
 

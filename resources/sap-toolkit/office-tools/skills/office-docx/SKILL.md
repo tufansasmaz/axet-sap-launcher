@@ -30,6 +30,7 @@ py plugins/office-tools/skills/office-docx/scripts/build_docx.py \
   [--heading-font Cambria] \       # ...and its own display face
   [--toc auto|on|off] \            # contents list; auto = from 8 headings up
   [--toc-title "Contents"] \       # its heading (default "İçindekiler")
+  [--density spec] \               # FS/TS only: 10pt, 1.15 leading, close table padding
   [--redact-pii] \                 # mask TCKN / 10-11 digit tax IDs first
   [--force]
 ```
@@ -134,5 +135,5 @@ without the title appearing twice.
   (`office-docx`) — one source, two deliverables.
 - `--redact-pii` masks customer tax/TCKN numbers before the file is written
   (shared masker in `lib/redact.py`).
-- For a spreadsheet, use **office-excel-report**; for slides, **office-pptx** or
-  **office-slides**.
+- For a spreadsheet, use **office-excel-report**; for slides, **office-pptx**
+  (an editable deck, or a Marp deck straight from a data table).

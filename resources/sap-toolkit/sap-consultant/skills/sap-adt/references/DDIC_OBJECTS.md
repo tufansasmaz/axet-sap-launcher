@@ -21,6 +21,8 @@ By analyzing SAP's ADT Discovery endpoint and testing with actual API calls, we 
 ### ✅ Tables (TABL/DT)
 - **Client field**: a Z table's first field is `key mandt : mandt not null;` (name AND data element `mandt`). `adt_create_ddic_shell` generates `client : abap.clnt` as a placeholder; on the first push of the real definition onto that empty shell pass `ack_drop='client'`, or the data-loss guard refuses the rename. Gate DD-TBL-02.
 - **Field types**: every field except the client and plain technical flags takes a **data element** (the standard one if it exists, else a Z data element with its four labels), not a built-in type -- a built-in field has no column heading in SM30, F4 or ALV. Gate DD-TBL-11.
+- **Foreign-key fields**: give a field that points at a check table **the same data element as the check table's key field** in the first push (`matnr` for MARA, `werks_d` for T001W). Changing a field's type afterwards is a retype, and the data-loss guard refuses it; the smoke's DDIC scenario failed exactly so on 2026-11-20 and passed when the key type was right from the start.
+- **A table people maintain (SM30)**: `@AbapCatalog.deliveryClass : #C` and `@AbapCatalog.dataMaintenance : #ALLOWED`, from the first push. Do not copy these two from another table: with `#RESTRICTED` the dialog is generated and SM30 then refuses it (SV 792, *"can only be displayed and maintained with restrictions"*), and rows of class A go on no request. `adt_push` answers `sm30_note` when they do not fit. Rows: `sap-tcode-tmg-gen`'s `table_rows.py`, never typed on the screen.
 - **Endpoint**: `/sap/bc/adt/ddic/tables`
 - **Accept Header**: `application/vnd.sap.adt.tables.v2+xml`
 - **Methods**: GET, POST, PUT, DELETE

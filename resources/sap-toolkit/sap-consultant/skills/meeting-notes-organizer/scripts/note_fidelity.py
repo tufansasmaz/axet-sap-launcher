@@ -13,6 +13,9 @@ What it does, all mechanical:
   fix_names(text, lex)  a capitalised word that differs from a source name ONLY by Turkish
                         diacritics (s/s-cedilla, g/g-breve, i/dotless i, o/u/c variants) is put
                         back to the source's spelling -- the model's "correction" undone
+  strip_file_names(md)  a table cell that cites a source FILE ("a.docx", "a.docx - Mal giris") keeps only
+                        the heading part; a column left empty is dropped. The note goes to the
+                        customer, who has no use for an upload name (feedback 2026-11-05)
   new_terms(text, lex)  ALL-CAPS abbreviations and a few SAP terms the note uses that no source
                         contains (MIRO, "konsinyasyon"): listed for the consultant, never edited
   docx_images(path)     the images inside a .docx and the paragraph each one follows -- their
@@ -132,6 +135,52 @@ def new_terms(text: str, lex: dict):
     return [{"term": t, "count": c} for t, c in sorted(found.items())]
 
 
+FILE_EXT = r"(?:docx?|xlsx?|xlsm|pptx?|pdf|txt|md|vtt|csv|json|html?)"
+_FILE_SEG = re.compile(r"^\S.*\." + FILE_EXT + r"$", re.I)
+_CITE_SEP = re.compile("\\s+[\u00b7|]\\s+")          # the middle dot between a file and its heading
+_ROW_SPLIT = re.compile(r"(?<!\\)\|")
+
+
+def _clean_cell(cell: str) -> str:
+    parts = [p.strip() for p in _CITE_SEP.split(cell.strip()) if p.strip()]
+    return " \u00b7 ".join(p for p in parts if not _FILE_SEG.match(p))
+
+
+def strip_file_names(md: str):
+    """Remove source file names from the cells of the note's Markdown tables. A cell is only
+    touched when one of its parts is a file name (it ends in a known extension):
+    "20261104-x.docx . Mal giris" becomes "Mal giris", a bare file name an empty cell. A column
+    this emptied (every body cell blank, at least one of them by this) is dropped; one that was
+    blank from the start, a due date nobody named, stays (2026-12-23). Returns (new_md, number_of_cells_changed)."""
+    lines = (md or "").split("\n")
+    out, count, i = [], 0, 0
+    while i < len(lines):
+        if not lines[i].lstrip().startswith("|"):
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and lines[j].lstrip().startswith("|"):
+            j += 1
+        rows = [_ROW_SPLIT.split(l.strip().strip("|")) for l in lines[i:j]]
+        emptied = set()                            # the columns of THIS table that lost a cell
+        for row in rows[2:]:                       # rows 0 and 1 are the header and the --- line
+            for c, cell in enumerate(row):
+                new = _clean_cell(cell)
+                if new != cell.strip():
+                    count += 1
+                    row[c] = (" " + new + " ") if new else " "
+                    if not new:
+                        emptied.add(c)
+        empty = [c for c in sorted(emptied)
+                 if all(c >= len(r) or not r[c].strip() for r in rows[2:])]
+        if empty:
+            rows = [[cell for c, cell in enumerate(r) if c not in empty] for r in rows]
+        out += ["|" + "|".join(r) + "|" for r in rows]
+        i = j
+    return "\n".join(out), count
+
+
 _PARA_RE = re.compile(r"<w:p[ >].*?</w:p>", re.S)
 _TEXT_RE = re.compile(r"<w:t[^>]*>([^<]*)</w:t>")
 _IMG_RE = re.compile(r"<w:drawing|<w:pict|<v:imagedata")
@@ -185,10 +234,12 @@ def main() -> int:
     lex = lexicon(_source_texts(bundle))
     note = args.note.read_text(encoding="utf-8")
     fixed_text, fixes = fix_names(note, lex)
+    fixed_text, n_files = strip_file_names(fixed_text)
     terms = new_terms(fixed_text, lex)
     images = {d["file"]: d["images"] for d in bundle if d.get("images", {}).get("count")}
-    report = {"names_fixed": fixes, "terms_not_in_sources": terms, "images_not_read": images}
-    if args.fix and fixes:
+    report = {"names_fixed": fixes, "file_names_removed": n_files, "terms_not_in_sources": terms,
+              "images_not_read": images}
+    if args.fix and (fixes or n_files):
         args.note.write_text(fixed_text, encoding="utf-8")
     if args.json:
         args.json.write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -197,6 +248,8 @@ def main() -> int:
           (" (applied)" if args.fix and fixes else " (not applied: use --fix)" if fixes else ""))
     for f in fixes:
         print("  %s -> %s x%d" % (_ascii(f["from"]), _ascii(f["to"]), f["count"]))
+    print("source file names removed from table cells: %d" % n_files +
+          (" (applied)" if args.fix and n_files else " (not applied: use --fix)" if n_files else ""))
     print("terms in the note that no source contains: %d" % len(terms))
     for t in terms:
         print("  %s x%d  (remove it, or take the source's own words)" % (_ascii(t["term"]), t["count"]))

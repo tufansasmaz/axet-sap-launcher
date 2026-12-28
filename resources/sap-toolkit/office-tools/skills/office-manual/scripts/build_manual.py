@@ -158,7 +158,8 @@ def build_docx(spec: dict, out_path: str, manifest_dir: Path) -> None:
         # spacing between steps
         doc.add_paragraph()
 
-    doc.save(out_path)
+    from doc_guard import save_checked   # no tool or AI name in a document
+    save_checked(doc, out_path)
 
 
 # ─────────────────────────────────────── PPTX ──────────────────────────────
@@ -273,7 +274,8 @@ def build_pptx(spec: dict, out_path: str, manifest_dir: Path) -> None:
             p.text = description
             p.font.size = Pt(22)
 
-    prs.save(out_path)
+    from doc_guard import save_checked
+    save_checked(prs, out_path)
 
 
 # ─────────────────────────────────────── helpers ────────────────────────────
@@ -323,6 +325,8 @@ def build_pdf(spec: dict, out_path: str, manifest_dir: Path) -> None:
     # The title block shows the title; the spec's own `# title` line is not
     # printed a second time under it.
     md_text, title = md_to_pdf.take_leading_title(md_text, title)
+    from doc_guard import check_text
+    check_text(title + chr(10) + md_text, "manual")
     html = md_to_pdf.md_to_html(md_text, title)
     html_path = out_path + ".tmp.html"
     with open(html_path, "w", encoding="utf-8") as fh:
@@ -416,12 +420,17 @@ def main(argv=None) -> int:
         spec["lang"] = args.lang
 
     n = len(spec.get("steps", []))
-    if fmt == "docx":
-        build_docx(spec, args.output, manifest_dir)
-    elif fmt == "pdf":
-        build_pdf(spec, args.output, manifest_dir)
-    else:
-        build_pptx(spec, args.output, manifest_dir)
+    from doc_guard import DocGuardError
+    try:
+        if fmt == "docx":
+            build_docx(spec, args.output, manifest_dir)
+        elif fmt == "pdf":
+            build_pdf(spec, args.output, manifest_dir)
+        else:
+            build_pptx(spec, args.output, manifest_dir)
+    except DocGuardError as exc:
+        print(exc, file=sys.stderr)
+        return 3
 
     print(f"[office-manual] wrote {args.output} ({n} step{'s' if n != 1 else ''}, {fmt})")
     return 0

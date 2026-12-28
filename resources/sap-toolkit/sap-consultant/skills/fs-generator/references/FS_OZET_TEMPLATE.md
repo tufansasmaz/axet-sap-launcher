@@ -6,7 +6,7 @@
 > bir doküman zaten göz gezdirilerek okunabilirdi.
 >
 > **Sert sınır: 1 sayfa.** Ölç, tahmin etme:
-> `py <PLUGIN_ROOT>/scripts/summary_check.py <ozet.md> --kind fs`
+> `py <ts-generator SCRIPTS>/summary_check.py <ozet.md> --kind fs`
 > FAIL alırsan kısalt; sınırı esnetmek yerine cümleyi at.
 >
 > **Satır kaydırma sayfayı sessizce yer.** Ölçüldü: üç satırlık bir karar tablosu
@@ -48,12 +48,13 @@
 
 ## Kararın gereken [N] nokta
 
-<!-- ÖZETİN VAROLUŞ SEBEBİ. FS'teki her [Açık Konu], [Varsayım], [Bağımlılık] ve
-     [Netleştirilmesi Gereken Nokta] buraya bir madde olarak gelir — hiçbiri atlanmaz.
+<!-- ÖZETİN VAROLUŞ SEBEBİ. FS'teki her [Açık Konu], [Varsayım], [Bağımlılık],
+     [Netleştirilmesi Gereken Nokta] ve [Öneri] (11. bölümdeki küme) buraya bir madde olarak gelir — hiçbiri atlanmaz.
      Biçim: numara, kalın konu, tire, kim karar verir, orta nokta, FS'te nerede.
      Madde başına TEK SATIR: 92 karakteri geçme.
      En fazla 8 madde. Daha fazlaysa sorun özette değil — FS henüz teslim edilebilir
-     durumda değildir, önce onu konuş.
+     durumda değildir, önce onu konuş. [Öneri] maddeleri listeyi 8'in üstüne çıkarıyorsa
+     hiçbirini atma: hepsini tek satırda topla, "N öneri — Böl. 11".
      Hiçbiri yoksa tek satır: "Karar bekleyen nokta yok." -->
 
 1. **[konu, ≤45 krk]** — [kim karar verir] · [Böl. N]

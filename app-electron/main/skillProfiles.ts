@@ -90,10 +90,20 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   "abap-code-review": { path: "sap-consultant/skills/abap-code-review" },
   "screen-mockup": { path: "sap-consultant/skills/screen-mockup" },
   // 2026-11-12 kit senkronu. `fiori-mockup` SAP'a hiç bağlanmıyor (HTML maket +
-  // annotation listesi); `dev-walkthrough` sistemi yalnızca OKUYUP geliştiriciye
-  // yapılanı anlatıyor, hiçbir şey yazmıyor.
+  // annotation listesi).
   "fiori-mockup": { path: "sap-consultant/skills/fiori-mockup" },
-  "dev-walkthrough": { path: "sap-consultant/skills/dev-walkthrough" },
+  // 2026-12-28 kit senkronu. `dev-memory` yukarı akışta `dev-walkthrough`'un yerini aldı:
+  // geliştirme başına bir kart, sistemi yalnızca OKUYOR, kart proje klasörüne yazılıyor.
+  // `activity-generator` zaman girişi metnini kaynak + revizyonlardan yazıyor (yalnız okur);
+  // `abap-json-architect` çevrim dışı OpenAPI dizininden JSON/ABAP tipi üretiyor (SAP yok).
+  "dev-memory": { path: "sap-consultant/skills/dev-memory" },
+  "activity-generator": { path: "sap-consultant/skills/activity-generator" },
+  "abap-json-architect": { path: "sap-consultant/skills/abap-json-architect" },
+  // HR okuma (2026-12-28): ikisi de yalnız `adt_sql` okuyor (`hr_rfc.py sql`, NTT Studio'da
+  // HTTP'den); QA/PRD'de kişisel veri tabloları GR_PII ile reddediliyor. Yazan HR skill'leri
+  // (`hr-config`, `hr-test-data`) ve RFC ile okuyan `tr-payroll` alınmadı.
+  "hr-diagnose": { path: "sap-consultant/skills/hr-diagnose" },
+  "sf-hcm-integration": { path: "sap-consultant/skills/sf-hcm-integration" },
 
   // --- SAP: yazma yetenekli ------------------------------------------------
   "screen-gen": { path: "sap-consultant/skills/screen-gen", writeCapable: true },
@@ -110,6 +120,11 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   // aracından geçiyor (DEV + teknik danışman + her yazmada pencere).
   "sap-tcode-tmg-gen": { path: "sap-consultant/skills/sap-tcode-tmg-gen", writeCapable: true },
   "sap-badi-impl-gen": { path: "sap-consultant/skills/sap-badi-impl-gen", writeCapable: true },
+  // 2026-12-28 kit senkronu. SNRO sayı aralığı nesnesi: aynı `axet_rfc_uret` kapısı (DEV +
+  // teknik danışman + her yazmada pencere). `abap-unit-test` test sınıfını onaylı ADT
+  // sunucusundan (`adt_write_class_include`) yazıp aktive ediyor.
+  "sap-numrange-gen": { path: "sap-consultant/skills/sap-numrange-gen", writeCapable: true },
+  "abap-unit-test": { path: "sap-consultant/skills/abap-unit-test", writeCapable: true },
 
   // --- SAP: danışmanlık döngüsü (talep → geliştirme → teslim → arıza) -------
   // Dördü de canlı sistemi OKUYOR, hiçbiri yazmıyor: kullandıkları `adt_*`
@@ -124,6 +139,9 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   // bırak" hâline geldi — SAP'a yazma niyeti kalmadı.
   "sap-incident": { path: "sap-consultant/skills/sap-incident" },
   "test-scenarios": { path: "sap-consultant/skills/test-scenarios" },
+  // Süreç testi (2026-12-28): WebGUI/SAP GUI'de adım adım koşup ekran görüntüsü alıyor;
+  // sürücüler `sap-enduser-doc`'unkiler ve NTT Studio'da orada KAYDETME kapalı — belge yaratmaz.
+  "process-test": { path: "sap-consultant/skills/process-test" },
 
   // --- SAP dışı analiz/tasarım (sisteme hiç bağlanmıyor) -------------------
   // conversion-scope ve atc-remediation kendi tanımlarında "FILES ONLY —
@@ -175,6 +193,9 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   // ifadelerle tetikleniyor, yani ikisi birden kuruluysa ajan neredeyse özdeş iki
   // skill arasında rastgele seçiyor. Toptan bir senkron onu geri getirirse sil.
   "spec-reviewer": { path: "sap-consultant/skills/spec-reviewer" },
+  // FS geliştirmeye hazır mı (2026-12-28, yukarı akışta sap-specs): SAP'a bağlanmıyor; her
+  // değerlendirme ayrı bir `axet-code run` oturumu (FS başına ~250 bin jeton).
+  "fs-readiness": { path: "sap-consultant/skills/fs-readiness" },
   "meeting-notes-organizer": { path: "sap-consultant/skills/meeting-notes-organizer" },
   "fast-scan-question-generator": { path: "sap-consultant/skills/fast-scan-question-generator" },
   // Onaylanan dokümanı SharePoint'teki ortak depoya, kimin hangi baytları
@@ -203,13 +224,12 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   "session-recovery": { path: "axet-code/skills/session-recovery" },
 
   // --- Office --------------------------------------------------------------
+  // 2026-12-28 kit senkronu: yukarı akış dört skill'i birleştirdi — `office-excel-compare`
+  // `office-excel-read`'e, `office-excel-write` ve `office-excel-images` `office-excel-report`'a,
+  // `office-slides` `office-pptx`'e (script'leri o skill'lerin `scripts/`'inde).
   "office-excel-read": { path: "office-tools/skills/office-excel-read" },
-  "office-excel-write": { path: "office-tools/skills/office-excel-write" },
   "office-excel-transform": { path: "office-tools/skills/office-excel-transform" },
   "office-excel-report": { path: "office-tools/skills/office-excel-report" },
-  "office-excel-compare": { path: "office-tools/skills/office-excel-compare" },
-  "office-excel-images": { path: "office-tools/skills/office-excel-images" },
-  "office-slides": { path: "office-tools/skills/office-slides" },
   "office-pdf": { path: "office-tools/skills/office-pdf" },
   "office-pptx": { path: "office-tools/skills/office-pptx" },
   "office-docx": { path: "office-tools/skills/office-docx" },
@@ -276,17 +296,19 @@ export const SHARED_ASSETS: SharedAsset[] = [
       // 2026-10-20 kit senkronu: tablo yazanlar `xlsx_theme.py`'yi, slaytlar
       // temayi lib'den aliyor. `library-match` ve `fast-scan`'in yukari akis
       // yolu (`parents[3]/office-tools/lib`) kurulu agacta yok; ikisine
-      // `../../../lib` satiri eklendi.
-      "office-excel-compare",
+      // `../../../lib` satiri eklendi. 2026-12-28: Excel okuma/donusturme de
+      // lib'i (`xl_data.py`, `doc_text.py`) kullaniyor.
+      "office-excel-read",
+      "office-excel-transform",
       "office-excel-report",
-      "office-slides",
       "library-match",
       "fast-scan-question-generator",
       "project-store"
     ]
   },
   {
-    // case.py (vaka kaydı), quality.py (kalite tahtası), summary_check.py.
+    // case.py (vaka kaydı), quality.py (kalite tahtası). summary_check.py 2026-12-28'de
+    // ts-generator'ın kendi scripts/'ine taşındı.
     paths: ["sap-consultant/scripts"],
     dest: "scripts",
     marker: "case.py",
@@ -317,6 +339,7 @@ const DOCS = [
   "fs-generator",
   "ts-generator",
   "spec-reviewer",
+  "fs-readiness",
   "meeting-notes-organizer",
   "project-store"
 ];
@@ -389,6 +412,10 @@ export const PROFILE_SKILLS: Record<SkillProfile, string[]> = {
     "bbp-creator",
     "sap-enduser-doc",
     "celonis-ocpm-builder",
+    // Süreç testi ve HR okuma (2026-12-28): hiçbiri SAP'a yazmıyor (bkz. SKILL_CATALOG).
+    "process-test",
+    "hr-diagnose",
+    "sf-hcm-integration",
     ...AUTH,
     ...DANISMANLIK,
     ...DOCS,
@@ -419,8 +446,12 @@ export const PROFILE_SKILLS: Record<SkillProfile, string[]> = {
     "abap-code-review",
     "screen-mockup",
     "fiori-mockup",
-    // Ajanla yazılan geliştirmeyi geliştiriciye anlatır; yalnızca okur.
-    "dev-walkthrough",
+    // Geliştiricinin kendi işleri (2026-12-28): geliştirme kartı, aktivite metni ve
+    // JSON/ABAP tipi yalnızca okur ya da hiç bağlanmaz; unit test DEV'e onaylı yazar.
+    "dev-memory",
+    "activity-generator",
+    "abap-json-architect",
+    "abap-unit-test",
     "screen-gen",
     // SAP'ta nesne YARATAN ikisi burada, yalnızca burada: Adobe form/arayüzü
     // üreten `adobe-gen` ve kaynak sistemden okuyup hedefe yazan
@@ -433,6 +464,7 @@ export const PROFILE_SKILLS: Record<SkillProfile, string[]> = {
     // RFC üreteçleri: işlem kodu, bakım diyaloğu, BAdI/ENHO. Modül danışmanında YOK.
     "sap-tcode-tmg-gen",
     "sap-badi-impl-gen",
+    "sap-numrange-gen",
     // Teknik tarafın kendi işleri: ATC bulgularını toplu düzeltme, çıktı/form
     // tasarımı (XSLT, Smartform) ve SAP ekosistemi geliştirme paketleri.
     "atc-remediation",
@@ -622,6 +654,22 @@ export function skillSet(name: string): SkillSet {
  *      bu kesişim normalde boş — ama kayıt dosyası "bu klasörü BİZ kurduk"
  *      demenin tek yolu ve silme kararı ona rağmen verilmemeli.
  */
+/**
+ * Yukarı akışta KALDIRILAN ya da birleştirilen paket yetenekleri (2026-12-28 kit senkronu).
+ *
+ * `SKILL_CATALOG`'dan çıkan bir ad, aşağıdaki ilk kapıya (yalnızca katalogda adı geçenler)
+ * takıldığı için eski kurulumlarda hiç silinmiyordu: ajan birleşmiş `office-excel-report`'un
+ * yanında eski `office-excel-write`'ı, `dev-memory`'nin yanında `dev-walkthrough`'u görürdü.
+ * Bu adlar da bizim paketimizden çıktı; planda olmadıkları sürece kaldırılırlar.
+ */
+export const RETIRED_SKILLS: readonly string[] = [
+  "dev-walkthrough",
+  "office-excel-write",
+  "office-excel-compare",
+  "office-excel-images",
+  "office-slides"
+];
+
 export function orphanedProfileSkills(
   installedDirs: readonly string[],
   plannedNames: readonly string[],
@@ -630,6 +678,7 @@ export function orphanedProfileSkills(
   const planned = new Set(plannedNames);
   const fromCatalog = new Set(catalogNames);
   return installedDirs.filter(
-    (name) => Boolean(SKILL_CATALOG[name]) && !planned.has(name) && !fromCatalog.has(name)
+    (name) =>
+      (Boolean(SKILL_CATALOG[name]) || RETIRED_SKILLS.includes(name)) && !planned.has(name) && !fromCatalog.has(name)
   );
 }

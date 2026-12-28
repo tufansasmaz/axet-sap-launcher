@@ -37,6 +37,8 @@ const requiredFiles = [
   'references/fiori-capture.md',
   'references/writing-guide.md',
   'scripts/capture.js',
+  'scripts/file_transfer.js',
+  'scripts/save_guard.js',
   'scripts/annotate.js',
   'scripts/render.js',
   'scripts/browser-path.js',
@@ -75,7 +77,7 @@ check('dependency list read from package.json', deps.length > 0,
 
 for (const pkg of deps) {
   let ok = false;
-  let detail = `not installed — run \`node scripts/deps.js --install\` once (manual; installs into ${require('./deps').depsDir()})`;
+  let detail = `not installed — run \`node scripts/deps.js --install\` once, after the user says yes (installs into ${require('./deps').depsDir()})`;
   try {
     require('./deps').resolveDep(pkg);
     ok = true;

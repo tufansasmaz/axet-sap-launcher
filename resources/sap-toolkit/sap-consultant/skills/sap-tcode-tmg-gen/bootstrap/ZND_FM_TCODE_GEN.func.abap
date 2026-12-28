@@ -43,7 +43,8 @@ FUNCTION znd_fm_tcode_gen
       EXCEPTIONS
         not_excecuted      = 1
         object_not_found   = 2
-        OTHERS             = 3.
+        error_message      = 98
+        OTHERS             = 99.
     IF sy-subrc = 0.
       COMMIT WORK AND WAIT.
       ev_ok = 'X'.
@@ -90,7 +91,8 @@ FUNCTION znd_fm_tcode_gen
         illegal_type            = 6
         object_inconsistent     = 7
         db_access_error         = 8
-        OTHERS                  = 9.
+        error_message           = 98
+        OTHERS                  = 99.
   ELSE.
     IF iv_program IS INITIAL.
       ev_message = 'iv_program is required for a report transaction'.
@@ -115,7 +117,8 @@ FUNCTION znd_fm_tcode_gen
         illegal_type        = 6
         object_inconsistent = 7
         db_access_error     = 8
-        OTHERS              = 9.
+        error_message       = 98
+        OTHERS              = 99.
   ENDIF.
 
   IF sy-subrc = 0.

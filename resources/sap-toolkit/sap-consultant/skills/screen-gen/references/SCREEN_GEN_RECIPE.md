@@ -1,6 +1,6 @@
 # Screen + GUI Status Generation — Deep Recipe
 
-Internal mechanics behind `ZAI_FM_SCREEN_GEN`. Read this only when you need to modify
+Internal mechanics behind `ZND_FM_SCREEN_GEN`. Read this only when you need to modify
 or debug the generator FM. For normal use, `../SKILL.md` is enough. Every value below was
 proven on a live system (2026-06-03); the notes mark which were learned from failures.
 
@@ -20,7 +20,7 @@ POST /sap/bc/soap/rfc?sap-client=<c>&sap-language=<lang>
   Content-Type: text/xml; charset=utf-8
   SOAPAction: ""
   Body: SOAP envelope, ns urn:sap-com:document:sap:rfc:functions
-        <urn:ZAI_FM_SCREEN_GEN><IV_PROGRAM>..</IV_PROGRAM>...</urn:ZAI_FM_SCREEN_GEN>
+        <urn:ZND_FM_SCREEN_GEN><IV_PROGRAM>..</IV_PROGRAM>...</urn:ZND_FM_SCREEN_GEN>
 Response: <EV_RC>, <EV_MESSAGE>
 ```
 
@@ -85,7 +85,11 @@ The FM copies the standard donor status `SAPLKKBL` / `STANDARD`, then carefully 
 8. **Titlebar**: `REFRESH tit` then append only `TIT<dynnr>` (titles are status-independent →
    safe to prune; otherwise the donor's ~16 titlebars leak into the program).
 9. `RS_CUA_INTERNAL_WRITE` (program=target, `tr_key`: `obj_type='PROG'`, `obj_name=prog`,
-   `sub_type='CUAD'`, `sub_name=prog`, `devclass=<package>`). **`biv` is mandatory here**
+   `sub_type='CUAD'`, `sub_name=prog`, `devclass=<package>`). **A function pool is the exception**
+   (`TRDIR-SUBC = 'F'`, the `SAPL<group>` main program): SAP refuses `PROG` for it (message EU 651,
+   `invalid_data`), so the FM sends `obj_type='FUGR'`, `obj_name=<group>` (the leading `SAPL` dropped,
+   a `/ns/` prefix kept) and the `devclass` of the group's own TADIR row; `sub_type` and `sub_name`
+   stay. (The rule is in SAP's source of the FM, read on NS4; written live 15.12.2026.) **`biv` is mandatory here**
    even though it's optional on FETCH — pass the fetched `biv` through (else RABAX
    `mandatory parameter BIV was not filled`).
 10. **`RS_CUA_GENERATE`** (objectname=target, `without_messages='X' without_checks='X'`) —
@@ -115,9 +119,12 @@ there. The `type='E'` + `AT EXIT-COMMAND` route was tried and FAILED on generate
 
 ## Result code
 
-`EV_RC = screen_rc + status_rc + generate_rc`. `0` = clean. `2` alone = screen already
-existed (idempotent OK). Higher values: read `EV_MESSAGE`, which reports each sub-rc
-(`screen(...) rc=..; status(...) rc=..; generate rc=..`).
+`EV_RC = screen_rc + status_rc + generate_rc`. `0` = clean. A `2` is the screen already
+existing (idempotent OK) only when `EV_MESSAGE` says `screen(...) rc=2; status(...) rc=0;
+generate rc=0`: the same `2` in the status part is a refused GUI status (a generator installed
+before the function-pool change does that on a function group's main program; measured
+15.12.2026). The code reads the parts, so the answer is `status_not_written` there, not a success. Any other value: read `EV_MESSAGE`, which reports
+each sub-rc (`screen(...) rc=..; status(...) rc=..; generate rc=..`).
 
 ---
 
@@ -125,5 +132,5 @@ existed (idempotent OK). Higher values: read `EV_MESSAGE`, which reports each su
 
 Source of truth for this recipe: the project template `playbook/adt-fugr-functions.md` §6
 and `playbook/howto-dynpro-gui-status-generation.md`. The bundled FM
-(`../bootstrap/ZAI_FM_SCREEN_GEN.func.abap`) is the verbatim, system-verified
+(`../bootstrap/ZND_FM_SCREEN_GEN.func.abap`) is the verbatim, system-verified
 implementation of everything above.

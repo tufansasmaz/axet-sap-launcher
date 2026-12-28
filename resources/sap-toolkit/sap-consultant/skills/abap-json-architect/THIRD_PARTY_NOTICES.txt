@@ -1,0 +1,20 @@
+scripts/data/specs.db holds the OpenAPI specifications of 1,176 S/4HANA APIs (names
+starting API_, OP_ and CE_) as published on the SAP Business Accelerator Hub,
+https://api.sap.com, on the date in scripts/data/_meta.json. They were downloaded by the
+kit's maintainer with their own account and re-packed (SQLite, one LZMA-compressed row
+per API, otherwise unmodified) by the kit's scripts/sync_abap_json_specs.py. The
+specifications belong to SAP SE; the hub's terms of use apply to them, as its own footer
+links them:
+  Terms of Use: https://help.sap.com/viewer/c8d59beee28140499436402f31a98063/Cloud/en-US
+  Copyright:    https://www.sap.com/corporate/en/legal/copyright.html
+They are not covered by any licence of the kit and are used only to derive example
+payloads and ABAP types for calling these APIs.
+
+------------------------------------------------------------------------------
+
+The approach of scripts/openapi_model.py (full and required-only examples from an OpenAPI
+schema, a field list, the request URL with its parameters) follows Dogukan Durak's
+sap-api-distill (template_build.py), shared with the kit's maintainer in November 2026.
+The code was rewritten for the kit; no file of that package is shipped. Its local page
+(tool.html) is not used: its author credit and its profile link name two different
+people and it carries no licence, so the page here is the kit's own.

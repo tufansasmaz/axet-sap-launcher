@@ -1,0 +1,1013 @@
+{
+  "_what": "Known HR errors: how to recognise one, what to read in the system to tell its causes apart, and what to propose for each cause. hr_errors.py reads this file; the code evaluates the checks and picks the cause, the model only explains. An entry is here because the error was MET (where says when and where); an error nobody has met is printed with SAP's own texts and logged to <project>/work/hr/unknown_errors.jsonl, which is how this file grows. Placeholders: {name} is a value taken from the message or text (escaped as an SQL literal in a check, verbatim in a fix); a check's `when` is `<check> == 0`, `<check> > 0` or `always`. Fix kinds: uyarlama (customizing, written with hr-config after the consultant's yes), veri (master data, hr-test-data), gelistirme (code: an FS for the developer), soru (a question only the project can answer).",
+  "errors": [
+    {
+      "id": "control-record-missing",
+      "msg": [
+        "RP136"
+      ],
+      "text": [
+        "Control record has not been created for payroll area (?P<abkrs>\\w+)"
+      ],
+      "args": [
+        "abkrs"
+      ],
+      "means": "The payroll area has no control record (T569V), so nothing in that area can be hired, changed or paid.",
+      "where": "NS4 27.11.2026, hire, IT0001 (hr-config references/TR_HIRING.md #1)",
+      "checks": [
+        {
+          "id": "cr",
+          "sql": "SELECT abkrs, vwsaz, pabrj, pabrp FROM t569v WHERE abkrs = {abkrs}"
+        },
+        {
+          "id": "area",
+          "sql": "SELECT abkrs, permo FROM t549a WHERE abkrs = {abkrs}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "area == 0",
+          "cause": "Payroll area {abkrs} does not exist (T549A): the value in IT0001 or in the feature ABKRS is wrong.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Use an existing payroll area in IT0001 (see T549A)."
+            },
+            {
+              "kind": "soru",
+              "text": "Which payroll area does the project use for this personnel area? The feature ABKRS proposes the default."
+            }
+          ]
+        },
+        {
+          "when": "cr == 0",
+          "cause": "Payroll area {abkrs} exists but has no control record.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Create the control record at the current payroll period. On a project system this is PA03; on a DEV test system hr-config can write it.",
+              "cmd": "cust_data.py ins --cwd . --table T569V --transport <request> --field ABKRS={abkrs} --field VWSAZ=01 --field PABRJ=<year> --field PABRP=<period>"
+            },
+            {
+              "kind": "soru",
+              "text": "Which period is current for area {abkrs}? The control record must hold the period payroll runs next, not one before the hire."
+            }
+          ]
+        },
+        {
+          "when": "cr > 0",
+          "cause": "The control record exists now (it was missing when the error was raised, or the error came from another client).",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Run the step again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work-schedule-rule-missing",
+      "msg": [
+        "72024"
+      ],
+      "text": [
+        "No work schedule rule for key (?P<key>\\S+)"
+      ],
+      "args": [
+        "key"
+      ],
+      "parse": {
+        "key": "(?P<mandt>\\d{3})(?P<zeity>\\d)(?P<mofid>\\w{2})(?P<mosid>\\d{2})(?P<schkz>\\w+)"
+      },
+      "means": "IT0007 asks for a work schedule rule that is not defined for this holiday calendar and personnel subarea grouping (T508A).",
+      "where": "NS4 27.11.2026, hire, IT0007 (TR_HIRING.md #3: YB00 proposed, NORM and FUL9 defined)",
+      "checks": [
+        {
+          "id": "rule",
+          "sql": "SELECT schkz, endda FROM t508a WHERE zeity = {zeity} AND mofid = {mofid} AND mosid = {mosid} AND schkz = {schkz}"
+        },
+        {
+          "id": "others",
+          "sql": "SELECT DISTINCT schkz FROM t508a WHERE zeity = {zeity} AND mofid = {mofid} AND mosid = {mosid}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "rule == 0",
+          "cause": "Rule {schkz} is not defined for ZEITY {zeity} / MOFID {mofid} / MOSID {mosid}; the rules that are: see the check `others`.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Enter one of the defined rules in IT0007 (or in the plan's 0007.SCHKZ)."
+            },
+            {
+              "kind": "uyarlama",
+              "text": "Make the feature SCHKZ propose a defined rule (PE03, tables T549B/T549D), so every hire gets it."
+            },
+            {
+              "kind": "soru",
+              "text": "Should {schkz} exist for this grouping? Then it is generated in the work schedule customizing (T508A), not typed into a table row."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "infogroup-asks-wrong-subtype",
+      "msg": [
+        "RP302"
+      ],
+      "text": [
+        "No entry in table T5R05 for key (?P<molga>\\d{2}) (?P<subty>\\w+)"
+      ],
+      "args": [
+        "molga",
+        "subty"
+      ],
+      "means": "The hiring infogroup asks IT0185 with a subtype the country does not have (T5R05). Infogroups are per user group (parameter UGR); without UGR the international group 99 runs.",
+      "where": "NS4 27.11.2026, hire, IT0185 subtype 05 (TR_HIRING.md #5)",
+      "checks": [
+        {
+          "id": "types",
+          "sql": "SELECT ictyp FROM t5r05 WHERE molga = {molga}"
+        },
+        {
+          "id": "groups",
+          "sql": "SELECT DISTINCT userg FROM t588d WHERE userg = {molga}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "groups == 0",
+          "cause": "There is no infogroup for user group {molga}, so the international one (99) asks IT0185 subtype {subty}, which country {molga} does not have.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Create the country's hiring infogroup for user group {molga} (T588D: the infotypes the country hires with) and run the hire as user group {molga}.",
+              "cmd": "cust_data.py ins --cwd . --table T588D --transport <request> --field ITYGR=<infogroup> --field USERG={molga} --field IGMOD= --field SEQNR=01 --field INFTY=0002 ..."
+            },
+            {
+              "kind": "veri",
+              "text": "The person's own user needs parameter UGR = {molga} (SU3); a test plan sets user_group: {molga}."
+            },
+            {
+              "kind": "soru",
+              "text": "Adding subtype {subty} to T5R05 is NOT the fix: on NS4 it moved the error on to PG 621 and was undone."
+            }
+          ]
+        },
+        {
+          "when": "groups > 0",
+          "cause": "User group {molga} has infogroups, so the user who hired ran another user group (parameter UGR).",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Set UGR = {molga} for the user (SU3) or user_group in the plan, and hire again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "infotype-type-not-permitted",
+      "msg": [
+        "PG621"
+      ],
+      "text": [
+        "Infotype '(?P<infty>\\d{4}) \\((?P<subty>\\w*)\\)', type '(?P<type>\\w+)' not permitted"
+      ],
+      "args": [
+        "infty",
+        "subty",
+        "type"
+      ],
+      "means": "The decoupled infotype framework refuses the value; the customizing table says the type exists, a check in the framework (or a BAdI) does not accept it.",
+      "where": "NS4 27.11.2026, hire, IT0185 after subtype 05 was added to T5R05 (TR_HIRING.md #5)",
+      "checks": [
+        {
+          "id": "badi",
+          "sql": "SELECT badi_impl FROM badiimpl_enh WHERE badi_name = 'HRPAD00INFTY' AND active = 'X'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "Usually a customizing change that made the type look valid when the country does not use it; on NS4 that was a T5R05 row added by hand.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Undo the row that was added to make the type valid (hr-config restore from its backup), and fix the infogroup instead (see infogroup-asks-wrong-subtype)."
+            },
+            {
+              "kind": "gelistirme",
+              "text": "If the business really needs type {type} in IT{infty}, it is a development: an FS for the developer naming the infotype, the type, why, and the check that refuses it today."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "required-field-empty",
+      "msg": [
+        "00055",
+        "00278"
+      ],
+      "text": [
+        "Fill out all required entry fields",
+        "Make an entry in mandatory field \"?(?P<field>[^\"]*)\"?"
+      ],
+      "args": [],
+      "means": "An infotype screen of the action has a required field the data did not fill.",
+      "where": "NS4 27.11.2026, hire, IT0006 address and IT0008 pay scale group (TR_HIRING.md #2, #4)",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The infotype being written when the hire stopped has a required field without a value.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Give the field in the plan (e.g. 0006.STRAS, 0006.ORT01, 0006.PSTLZ, 0006.LAND1; 0008.TRFAR, 0008.TRFGB, 0008.TRFGR) and run the hire again; hr-test-data names the infotype it stopped at."
+            },
+            {
+              "kind": "uyarlama",
+              "text": "If the field should not be required, its screen control is T588M (feature P<infotype>); changing it changes it for every user."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pay-calendar-missing",
+      "msg": [],
+      "text": [
+        "No entry in table T549S for key (?P<molga>\\d{2}) (?P<datmo>\\d{2}) (?P<permo>\\d{2}) (?P<pabrj>\\d{4}) (?P<pabrp>\\d{2}) (?P<datid>\\d{2})"
+      ],
+      "args": [
+        "molga",
+        "datmo",
+        "permo",
+        "pabrj",
+        "pabrp",
+        "datid"
+      ],
+      "means": "Payroll needs a date (e.g. the pay date) for this period that the payroll calendar does not have.",
+      "where": "NS4 27.11.2026, payroll simulation 2026/01: the calendar ended in 2008 (TR_HIRING.md payroll #2)",
+      "checks": [
+        {
+          "id": "last",
+          "sql": "SELECT MAX( pabrj ) AS y FROM t549s WHERE molga = {molga} AND datmo = {datmo} AND permo = {permo} AND datid = {datid}"
+        },
+        {
+          "id": "period",
+          "sql": "SELECT pabrj, pabrp FROM t549q WHERE permo = {permo} AND pabrj = {pabrj} AND pabrp = {pabrp}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "period == 0",
+          "cause": "Period {pabrj}/{pabrp} of period modifier {permo} is not generated either (T549Q).",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Generate the payroll periods for {pabrj} first (period modifier {permo}), then the dates (T549S)."
+            }
+          ]
+        },
+        {
+          "when": "period > 0",
+          "cause": "The period exists but its date {datid} is not in the payroll calendar for {pabrj}.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Add the year's dates the way the earlier years have them (read the last year with cust_data read), one row per period.",
+              "cmd": "cust_data.py ins --cwd . --table T549S --transport <request> --field MOLGA={molga} --field DATMO={datmo} --field PERMO={permo} --field PABRJ={pabrj} --field PABRP={pabrp} --field DATID={datid} --field PDATE=<date>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sgk-group-missing",
+      "msg": [],
+      "text": [
+        "No entry in table T7TRP01 for key (?P<key>.+)"
+      ],
+      "args": [
+        "key"
+      ],
+      "means": "Turkish payroll reads the employee's SGK group from IT0769 and finds no row for it in T7TRP01.",
+      "where": "NS4 27.11.2026, payroll simulation (TR_HIRING.md payroll #3): IT0769 SSGRP was empty",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "Usually employee data, not customizing: IT0769's SGK group (SSGRP) is empty or not in T7TRP01.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Fill IT0769 SSGRP (e.g. 01) for the employee.",
+              "cmd": "hr_data.py mod --cwd . --pernr <pernr> --infty 0769 --begda <begda> --field SSGRP=01"
+            },
+            {
+              "kind": "soru",
+              "text": "If SSGRP is filled, which SGK group does the project use, and is it in T7TRP01?"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wage-type-not-defined",
+      "msg": [
+        "RP410"
+      ],
+      "text": [
+        "No entry in table T512W for key (?P<molga>\\d{2}) (?P<lgart>\\S+)"
+      ],
+      "args": [
+        "molga",
+        "lgart"
+      ],
+      "means": "A rule or function creates wage type {lgart}, which is not defined for country grouping {molga}.",
+      "where": "NS4 27.11.2026, payroll simulation (TR_HIRING.md payroll #4, #5): /122 and /DMM",
+      "checks": [
+        {
+          "id": "wt",
+          "sql": "SELECT lgart, endda FROM t512w WHERE molga = {molga} AND lgart = {lgart}"
+        },
+        {
+          "id": "other",
+          "sql": "SELECT molga FROM t512w WHERE lgart = {lgart} AND molga <> {molga}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "wt == 0",
+          "cause": "Wage type {lgart} is not defined for MOLGA {molga} (check `other`: the country groupings that have it).",
+          "fixes": [
+            {
+              "kind": "soru",
+              "text": "A technical wage type (/xxx) normally comes with SAP's country delivery: is the country's latest support package or HR legal change package in?"
+            },
+            {
+              "kind": "uyarlama",
+              "text": "Copy it from the model wage type of the country (the standard wage type copy), with the processing classes the rules that stop read; on NS4 a neutral test definition was used.",
+              "cmd": "cust_data.py ins --cwd . --table T512W --transport <request> --field MOLGA={molga} --field LGART={lgart} --field ENDDA=99991231 --field BEGDA=<begda> ..."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "country-rule-not-resolved",
+      "msg": [],
+      "text": [
+        "No rule in key (?P<rule>=\\w+)",
+        "(?P<rule>=\\w+) has a formal error"
+      ],
+      "args": [
+        "rule"
+      ],
+      "means": "A subschema calls a rule with '=' (the country's own variant is meant); the system does not resolve it for this country.",
+      "where": "NS4 27.11.2026, payroll simulation (TR_HIRING.md payroll #6): =R31, =RTG, =R45 in TRNA/TRNN",
+      "checks": [
+        {
+          "id": "eq",
+          "sql": "SELECT cname FROM t52ce WHERE cname = {rule}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "Rule {rule} is called with '=' and the country's variant is not found.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Copy the schema to a customer schema (Z...) and call the country's own rule in place of {rule} (on NS4: TR31 for =R31, TR45 for =R45); never change SAP's schema.",
+              "cmd": "cust_data.py read --cwd . --table T52C1 --field SCHEM=<schema>"
+            },
+            {
+              "kind": "soru",
+              "text": "Which schema does the project run? The '=' resolution is set up with the country version; if it should work, the cause is in the country's installation."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "schema-attributes-missing",
+      "msg": [],
+      "text": [
+        "Schema (?P<schema>\\w+) is not allowed for this country",
+        "Schema attributes not found \\((?P<schema>\\w+)\\)"
+      ],
+      "args": [
+        "schema"
+      ],
+      "means": "A customer schema needs its country and program class (T52BA).",
+      "where": "NS4 27.11.2026, payroll simulation (TR_HIRING.md payroll #7)",
+      "checks": [
+        {
+          "id": "attr",
+          "sql": "SELECT pattr, pwert FROM t52ba WHERE potyp = 'SCHE' AND ponam = {schema}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "attr == 0",
+          "cause": "Schema {schema} has no attributes.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Give the schema its country (CNT = the country grouping) and program class (PCL = C for payroll).",
+              "cmd": "cust_data.py ins --cwd . --table T52BA --transport <request> --field POTYP=SCHE --field PONAM={schema} --field PATTR=CNT --field PWERT=<molga>"
+            }
+          ]
+        },
+        {
+          "when": "attr > 0",
+          "cause": "Schema {schema} has attributes; one of them (CNT or PCL) is wrong for this run.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Compare its CNT and PCL with the country schema's (e.g. TR00) and correct the one that differs."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sf-location-not-mapped",
+      "msg": [
+        "HRSFEC_SERVICES094",
+        "HRSFEC_SERVICES093"
+      ],
+      "text": [
+        "The permanent establishment ID (?P<pest>\\S+) could not be mapped",
+        "Location is missing in the job information of employee (?P<emp>\\S+)"
+      ],
+      "args": [],
+      "means": "SuccessFactors replication: the EC location of the employee has no personnel area / subarea in HCM (T77SFEC_KMAPPEST), or EC sent none.",
+      "where": "S/4HANA HCM code read on NS4 30.11.2026 (CL_HRSFEC_EE_MDR_ORGASSIGN_XX=>MAP_LOCATION); not met in a replication",
+      "checks": [
+        {
+          "id": "map",
+          "sql": "SELECT perm_est_id, werks, btrtl FROM t77sfec_kmappest WHERE perm_est_id = {pest}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "map == 0",
+          "cause": "Location {pest} is not mapped to a personnel area.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Map the location (T77SFEC_KMAPPEST: PERM_EST_ID, WERKS, BTRTL); sf-hcm-integration's mapping document lists every key map the project still fills.",
+              "cmd": "cust_data.py ins --cwd . --table T77SFEC_KMAPPEST --transport <request> --field PERM_EST_ID={pest} --field WERKS=<werks> --field BTRTL=<btrtl>"
+            }
+          ]
+        },
+        {
+          "when": "map > 0",
+          "cause": "Location {pest} is mapped; the employee's job information in EC carries no location (093) or another one.",
+          "fixes": [
+            {
+              "kind": "soru",
+              "text": "Check the employee's job information in EC: the location must be filled and be the one mapped."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "time-eval-period-missing",
+      "msg": [],
+      "text": [
+        "No entry in table \\$ for key \\$ at \\$ T549Q (?P<permo>\\d{2}) (?P<date>\\d\\d\\.\\d\\d\\.\\d{4})",
+        "No entry in table T549Q for key (?P<permo>\\d{2}) (?P<date>\\d\\d\\.\\d\\d\\.\\d{4})"
+      ],
+      "args": [
+        "permo",
+        "date"
+      ],
+      "parse": {
+        "date": "(?P<dd>\\d\\d)\\.(?P<mm>\\d\\d)\\.(?P<yyyy>\\d{4})"
+      },
+      "means": "Time evaluation needs the periods of period modifier {permo} on {date} and the period table (T549Q) has none: the run is cut off on that day (technical error 72).",
+      "where": "NS4 30.11.2026, RPTIME00 test runs (hr-test-data time-eval): LIMIT stopped on the first day; PERMO 03 has periods up to 2011 only, PERMO 00 (payroll area 99, no payroll) has none",
+      "checks": [
+        {
+          "id": "any",
+          "sql": "SELECT DISTINCT permo FROM t549q WHERE permo = {permo}"
+        },
+        {
+          "id": "year",
+          "sql": "SELECT pabrp FROM t549q WHERE permo = {permo} AND pabrj = {yyyy}"
+        },
+        {
+          "id": "last",
+          "sql": "SELECT MAX( pabrj ) AS last_year FROM t549q WHERE permo = {permo}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "any == 0",
+          "cause": "Period modifier {permo} has no periods at all. 00 is what a payroll area without payroll (e.g. 99) carries: time evaluation cannot run on it.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Put the employee in a payroll area whose period modifier has periods (IT0001), if the employee should be paid; otherwise see the question."
+            },
+            {
+              "kind": "soru",
+              "text": "Which period does time evaluation use for employees without payroll? The project sets that period modifier (time evaluation's own period setting) and generates its periods."
+            }
+          ]
+        },
+        {
+          "when": "any > 0 and year == 0",
+          "cause": "Period modifier {permo} has periods, but not for {yyyy} (check `last`: the last year it has).",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Generate the periods of period modifier {permo} up to the current year with SAP's own program, not row by row: hr-config `cust_data.py program --name RPUCTP00 --field MOLGA=<country grouping> --field PERMO={permo} --field BEGDT=<first day of the first missing period> --field ENDYR=<year> --field PRULE=1` (a test run; `--transport <W request> --yes` after the consultant's yes). Then the payroll calendar dates if payroll uses them."
+            },
+            {
+              "kind": "soru",
+              "text": "Is period modifier {permo} still meant to be used (here by LIMIT: the limits on time balances)? If not, the limit that asks for it is changed instead."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "time-eval-nobody-selected",
+      "msg": [],
+      "text": [
+        "Selected personnel numbers\\s+0$"
+      ],
+      "args": [],
+      "means": "Time evaluation selected nobody: RPTIME00 evaluates only employees whose Time Management status (IT0007 ZTERF) is not 0 (TM00 also leaves out 9).",
+      "where": "NS4 30.11.2026, RPTIME00 test run for an employee with IT0007 ZTERF 0",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The employee's IT0007 Time Management status is 0 (or 9 under TM00), or the employee is not active on the evaluation date.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Set IT0007 ZTERF to the status the project uses (1 actual times, 9 planned times only), from the date time evaluation should start.",
+              "cmd": "hr_data.py mod --cwd . --pernr <pernr> --infty 0007 --begda <begda> --field ZTERF=<status>"
+            },
+            {
+              "kind": "soru",
+              "text": "Should this employee be in time evaluation at all? Status 0 is right for someone whose times are not evaluated."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "time-eval-not-at-work",
+      "msg": [],
+      "text": [
+        "\\b01 \\|?\\s*Employee not at work"
+      ],
+      "args": [],
+      "means": "A working day of the employee's work schedule has no attendance, no time events and no full-day absence. Under actual-time recording (IT0007 ZTERF 1) time evaluation then has nothing to count against planned time and writes error 01 for the day (the day's planned time goes negative in the flextime balance).",
+      "where": "NS4 30.11.2026, RPTIME00 TM00 test run for 00000029 (IT0007 ZTERF 1, work schedule GLZ flextime), May 2020: every working day without IT2002 / time events; an IT2002 0800 08:00-16:30 on 20.05 cleared the day",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "No attendance (IT2002), no time events (clock-in/out) and no full-day absence (IT2001) on that working day.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Record the day: an attendance with its clock times, the employee's time events, or the absence that explains the day.",
+              "cmd": "hr_data.py ins --cwd . --pernr <pernr> --infty 2002 --subty <attendance type> --begda <day> --endda <day> --field AWART=<attendance type> --field BEGUZ=<hhmmss> --field ENDUZ=<hhmmss>"
+            },
+            {
+              "kind": "soru",
+              "text": "Does this employee record actual times at all? Someone who only works the planned schedule is IT0007 ZTERF 9 (planned times, schema TM04), where an unrecorded day is not an error."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "time-eval-core-time-violation",
+      "msg": [],
+      "text": [
+        "\\b44 \\|?\\s*Core time violation"
+      ],
+      "args": [],
+      "means": "Part of the daily work schedule's core time is not covered by attendance or absence (flextime schedules). The number in the error table is the uncovered core-time hours; time type 0235 accumulates them.",
+      "where": "NS4 30.11.2026, RPTIME00 TM00 test run for 00000029 (IT0007 ZTERF 1, work schedule GLZ flextime), May 2020: 3.75 h on an unrecorded full day, 1.75 h on a half day, 1.00 h with attendance 10:00-14:00 on 22.05",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The day's recorded times leave core time hours uncovered (late arrival, early leave, or no record at all; then error 01 on the same day is the first thing to fix).",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Correct the day's attendance or time events, or record the absence (e.g. a doctor's appointment of less than a day) that covers the core time."
+            },
+            {
+              "kind": "soru",
+              "text": "Is core time a rule on this project? If not, the daily work schedule needs no core time (a customizing decision for the time consultant), and error 44 is only information (message type I)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-no-it0017",
+      "msg": [
+        "56701"
+      ],
+      "text": [
+        "Infotype '?0017'? for (?P<date>\\d\\d\\.\\d\\d\\.\\d{4}) does not exist for pers\\. ?no"
+      ],
+      "args": [
+        "date"
+      ],
+      "means": "Travel Management needs the employee's travel privileges (IT0017) on {date}; without the record no trip can be entered or checked.",
+      "where": "NS4 01.12.2026, hr-test-data trip check (FITV_TRIP_SAVE_EXT CHK) for 00000029 and 00000037, trip provision variant 01: neither employee had any IT0017 (the system has none at all)",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The employee has no IT0017 record covering {date} (the check uses that date, here today's, not the trip's).",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Create IT0017 from the employee's entry date; the travel groups (ERKLA, ERGRU) only where the project's per diems depend on them.",
+              "cmd": "hr_data.py ins --cwd . --pernr <pernr> --infty 0017 --begda <entry date>"
+            },
+            {
+              "kind": "soru",
+              "text": "Which employees travel? A project usually gives IT0017 at hiring (infogroup) to everyone who may travel."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-no-cost-center",
+      "msg": [
+        "56273"
+      ],
+      "text": [
+        "Master cost center missing for PersNo (?P<pernr>\\d{8})"
+      ],
+      "args": [
+        "pernr"
+      ],
+      "means": "A trip is assigned to the employee's master cost center (IT0001, IT0027 or the cost assignment in IT0017) and employee {pernr} has none.",
+      "where": "NS4 01.12.2026, hr-test-data trip check (FITV_TRIP_SAVE_EXT CHK) for 00000029 and 00000037, trip provision variant 01: DE01 is a country template company code whose controlling area has no cost center; IT0017 BUKRS 1010 KOSTL 0010101321 made the check pass",
+      "checks": [
+        {
+          "id": "it0001",
+          "sql": "SELECT bukrs, kostl FROM pa0001 WHERE pernr = {pernr} AND kostl <> ' '"
+        },
+        {
+          "id": "it0017",
+          "sql": "SELECT bukrs, kostl FROM pa0017 WHERE pernr = {pernr} AND kostl <> ' '"
+        },
+        {
+          "id": "centers",
+          "sql": "SELECT c~kostl FROM pa0001 AS a INNER JOIN tka02 AS t ON t~bukrs = a~bukrs INNER JOIN csks AS c ON c~kokrs = t~kokrs AND c~bukrs = a~bukrs WHERE a~pernr = {pernr}"
+        }
+      ],
+      "causes": [
+        {
+          "when": "it0001 == 0 and it0017 == 0 and centers > 0",
+          "cause": "The employee's company code has cost centers, but neither IT0001 nor IT0017 names one.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Give the employee's cost center in IT0001 (organizational assignment), or a travel cost assignment in IT0017 (BUKRS, KOSTL)."
+            }
+          ]
+        },
+        {
+          "when": "it0001 == 0 and it0017 == 0 and centers == 0",
+          "cause": "The employee's company code has no cost center at all in its controlling area: nothing can be named in IT0001.",
+          "fixes": [
+            {
+              "kind": "soru",
+              "text": "Which cost center carries this employee's travel costs? Cost centers are created by CO, not by HR."
+            },
+            {
+              "kind": "veri",
+              "text": "Until then, IT0017 can assign the trips to a cost center of another company code (BUKRS + KOSTL), if finance accepts cross-company travel postings.",
+              "cmd": "hr_data.py ins --cwd . --pernr {pernr} --infty 0017 --begda <date> --field BUKRS=<company code> --field KOSTL=<cost center>"
+            }
+          ]
+        },
+        {
+          "when": "it0001 == 0 and it0017 > 0",
+          "cause": "IT0017 assigns the travel costs (check `it0017`); the error came before it existed or for dates it does not cover.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Check that the IT0017 record covers the trip's dates and that its cost center is valid in its company code."
+            }
+          ]
+        },
+        {
+          "when": "it0001 > 0",
+          "cause": "IT0001 has a cost center, so the gap is at the trip's dates (an older IT0001 record without one) or in IT0027.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Check IT0001 and IT0027 on the trip's dates."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-period-missing",
+      "msg": [
+        "56002"
+      ],
+      "text": [
+        "No entry in table T549Q for argument (?P<permo>\\d{2}) at time (?P<date>\\d\\d\\.\\d\\d\\.\\d{4})"
+      ],
+      "args": [
+        "permo",
+        "date"
+      ],
+      "parse": {
+        "date": "(?P<dd>\\d\\d)\\.(?P<mm>\\d\\d)\\.(?P<yyyy>\\d{4})"
+      },
+      "means": "Travel Management assigns a trip to a payroll period of the employee's payroll area; period modifier {permo} has no period on {date}.",
+      "where": "NS4 01.12.2026, hr-test-data trip check (FITV_TRIP_SAVE_EXT CHK) for 00000029 and 00000037, trip provision variant 01: employee 37 in payroll area 99 (period modifier 00, no time unit: it can have no periods at all)",
+      "checks": [
+        {
+          "id": "any",
+          "sql": "SELECT DISTINCT permo FROM t549q WHERE permo = {permo}"
+        },
+        {
+          "id": "unit",
+          "sql": "SELECT permo, zeinh FROM t549r WHERE permo = {permo} AND zeinh <> '00'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "unit == 0",
+          "cause": "Period modifier {permo} has no time unit (T549R), so no periods can be generated for it: the payroll area is one 'without payroll'.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Give the employee a payroll area whose period modifier has periods (IT0001 ABKRS), if travel costs go through payroll or need its periods."
+            },
+            {
+              "kind": "soru",
+              "text": "Do employees without payroll travel on this project? Then the project decides which payroll area (with periods) they belong to."
+            }
+          ]
+        },
+        {
+          "when": "unit > 0",
+          "cause": "Period modifier {permo} could have periods but has none for {yyyy}.",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Generate the periods with SAP's program: hr-config `cust_data.py program --name RPUCTP00 --field MOLGA=<country grouping> --field PERMO={permo} --field BEGDT=<first day> --field ENDYR=<year> --field PRULE=1` (test run first)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-tax-code-missing",
+      "msg": [],
+      "text": [
+        "Tax code (?P<mwskz>[A-Z0-9]{2}) does not exist in the system \\(T007A\\)"
+      ],
+      "args": [
+        "mwskz"
+      ],
+      "means": "An expense type's tax code ({mwskz}) is not a tax code of the company's country (T007A under its tax procedure).",
+      "where": "NS4 01.12.2026, hr-test-data trip check (FITV_TRIP_SAVE_EXT CHK) for 00000029 and 00000037, trip provision variant 01: expense type HOTL of variant 01 carries N1, DE's procedure 0TXD has V0, V1, V2, V9 and none N1",
+      "checks": [
+        {
+          "id": "types",
+          "sql": "SELECT morei, spkzl FROM t706b1 WHERE mwskz = {mwskz} AND endda = '99991231'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "Travel customizing names tax code {mwskz}, which financial accounting does not have (check `types`: the expense types that carry it).",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Give the expense types a tax code the country has (T706B1 MWSKZ), as finance specifies."
+            },
+            {
+              "kind": "soru",
+              "text": "Which input tax applies to these expenses? Finance owns the tax code; travel only refers to it."
+            },
+            {
+              "kind": "veri",
+              "text": "For one receipt, the tax code can be given with it: --receipt TYPE;AMOUNT;CURRENCY;DATE;TAX."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-overlap",
+      "msg": [
+        "56146"
+      ],
+      "text": [
+        "Trip data for the period from (?P<from>\\d\\d\\.\\d\\d\\.\\d{4})"
+      ],
+      "args": [
+        "from"
+      ],
+      "means": "Another trip of the employee already covers this time; trips may not overlap.",
+      "where": "NS4 01.12.2026, hr-test-data trip check (FITV_TRIP_SAVE_EXT CHK) for 00000029 and 00000037, trip provision variant 01: a second check on 18-20.05.2026 after trip 1 was saved for the same days",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The employee has a trip in the same period (hr-test-data `trips` lists them).",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Use other dates, or change or delete the existing trip if it was entered by mistake."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-settle-period",
+      "msg": [
+        "56072"
+      ],
+      "text": [
+        "Do not enter periods"
+      ],
+      "args": [],
+      "means": "Trip settlement (PREC, RPRTEC00) runs for the payroll area's own period when the area has a control record (PA03); another period is refused.",
+      "where": "NS4 01.12.2026, hr-test-data trip-settle with --period for employee 29 (payroll area 01, control record 2020/01, trip in 2026/11)",
+      "checks": [],
+      "causes": [
+        {
+          "when": "always",
+          "cause": "The payroll area has a control record, so the settlement runs only up to that record's period; trips assigned to a later period are not selected until payroll reaches it.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Run the settlement without a period (hr-test-data trip-settle without --period): it takes the control record's period."
+            },
+            {
+              "kind": "soru",
+              "text": "Should trips be settled ahead of payroll? On a test system the control record may be far behind the trip dates (NS4: area 01 at 2020/01); moving it is a payroll decision, not a travel one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-no-postable-amounts",
+      "msg": [
+        "56809"
+      ],
+      "text": [
+        "Trip has no postable amounts"
+      ],
+      "args": [],
+      "means": "The posting run took the settled trip but built no posting line for it: the settlement's result table ROT (cluster TE) has no line. A travel REQUEST (status ANTRG 1 or 2) posts no expense, so its settlement writes none.",
+      "where": "NS4 01.12.2026, employee 29, variant 01: every trip saved with ANTRG 2 (request approved) settled at 110 EUR with no ROT line and 56 809; the same trip with ANTRG 4 (trip approved) got three ROT lines (MJ30 22, MJ10 40, MJ20 48 EUR) and reached the vendor check. Ruled out before: wage types (T706B4), symbolic accounts (T706K), the trip's own cost assignment, a destination line.",
+      "checks": [
+        {
+          "id": "requests",
+          "sql": "SELECT pernr, reinr, antrg, abrec FROM ptrv_perio WHERE antrg IN ('1','2') AND abrec = '2'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "requests > 0",
+          "cause": "Settled travel requests exist (check `requests`: ANTRG 1 request entered, 2 request approved). A request is not an expense report and posts nothing.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Enter the expenses as a trip (expense report) and approve it (ANTRG 4); a request is only the plan. hr-test-data `trip` saves an approved trip by default.",
+              "cmd": "hr_data.py trip --cwd . --pernr <pernr> ... --approved 4"
+            },
+            {
+              "kind": "soru",
+              "text": "Should the project post travel requests at all (commitments)? That is a separate setting from expense posting."
+            }
+          ]
+        },
+        {
+          "when": "requests == 0",
+          "cause": "The trips are expense reports, so the settlement result itself has no amount (hr-test-data `trips --trip <n>` shows ROT).",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Check the expense types' wage types (T706B4) and the settlement of the trip provision variant with a travel consultant."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-no-vendor",
+      "msg": [],
+      "text": [
+        "No vendor found for this selection"
+      ],
+      "args": [],
+      "means": "The posting run found no FI vendor for the employee. It looks for a vendor whose company code data carries the personnel number, in the employee's MASTER company code: IT0017's BUKRS when it is filled, otherwise IT0001's (RPRFIN00_40, include RPRMR110_40, ZWEP-BUKST). The trip's own cost assignment does not decide it.",
+      "where": "NS4 01.12.2026, simulated posting run for employee 29: first no vendor at all, then a vendor in DE01 (IT0001) while IT0017 said 1010",
+      "checks": [
+        {
+          "id": "employee_vendors",
+          "sql": "SELECT lifnr, bukrs, pernr FROM lfb1 WHERE pernr <> '00000000'"
+        },
+        {
+          "id": "it0017_company",
+          "sql": "SELECT pernr, bukrs, kostl FROM pa0017 WHERE bukrs <> ' ' AND endda = '99991231'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "employee_vendors == 0",
+          "cause": "No vendor in the system carries a personnel number (check `employee_vendors`).",
+          "fixes": [
+            {
+              "kind": "soru",
+              "text": "Is travel reimbursed through FI (a vendor per employee) or through payroll on this project? Vendors are FI master data."
+            },
+            {
+              "kind": "uyarlama",
+              "text": "On S/4 the employee BP sync (/SHCM/RH_SYNC_BUPA_EMPL_SINGLE) creates the vendor when the company code has a line in /SHCM/RECON (reconciliation account), the BP grouping is mapped to a vendor account group (TBC001) and that group has a number range (T077K, KREDITOR). Its log is SLG1, object SHCM_EE_INTEGRATION, external ID = personnel number."
+            }
+          ]
+        },
+        {
+          "when": "employee_vendors > 0 and it0017_company > 0",
+          "cause": "IT0017 carries a company code (check `it0017_company`), so the run looks for the vendor there; compare it with the vendor's company code in `employee_vendors`.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Leave IT0017's company code empty and give the trip its own cost assignment (hr-test-data `trip --cost`), or keep it and have the vendor in that company code."
+            }
+          ]
+        },
+        {
+          "when": "employee_vendors > 0",
+          "cause": "Vendors exist; the employee's master company code (IT0017, else IT0001) may not be one of them.",
+          "fixes": [
+            {
+              "kind": "veri",
+              "text": "Extend the employee's vendor to the master company code (finance, or the BP sync after /SHCM/RECON has that company code)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trip-posting-number-range",
+      "msg": [],
+      "text": [
+        "Number range object HRTR_PDOC : Interval not found"
+      ],
+      "args": [],
+      "means": "The posting run numbers its posting documents from number range object HRTR_PDOC (interval 01); the system has no interval for it.",
+      "where": "NS4 01.12.2026, simulated posting run for employee 29, right after the vendor was found",
+      "checks": [
+        {
+          "id": "intervals",
+          "sql": "SELECT nrrangenr, fromnumber, tonumber, externind FROM nriv WHERE object = 'HRTR_PDOC'"
+        }
+      ],
+      "causes": [
+        {
+          "when": "intervals == 0",
+          "cause": "HRTR_PDOC has no interval (check `intervals`).",
+          "fixes": [
+            {
+              "kind": "uyarlama",
+              "text": "Create interval 01, internal, 0000000001 - 9999999999 (SNUM, object HRTR_PDOC, Intervals). Number range intervals are not recorded on a request; transport them by hand or create them in each system."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

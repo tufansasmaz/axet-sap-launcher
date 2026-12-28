@@ -91,7 +91,7 @@ Verify with `adt_syntax_check`, `adt_atc_check`, `adt_get_source` for readback, 
 | CDS-CUR-01 | CURR/QUAN fields carry qualified `@Semantics.amount.currencyCode` / `.quantity.unitOfMeasure` plus the marker on the referenced field | BLOCKER | |
 | CDS-QTY-01 | No amount- or quantity-semantic field pushed into arithmetic without stripping the semantics first (`cast( … as abap.dec )`) | BLOCKER | activation-only |
 | CDS-UNION-01 | `union all`: no EXISTS subquery (use LEFT JOIN + IS NULL); element `@Semantics` only in the first branch; header carries `@Metadata.ignorePropagatedAnnotations: true` | BLOCKER | activation-only |
-| CDS-CASE-01 | Arithmetic on the left of `case when` is not wrapped in outer parentheses | BLOCKER | activation-only, the syntax check misses it |
+| CDS-CASE-01 | Arithmetic on the left of `case when` is not wrapped in outer parentheses. In a classic `define view` it is not accepted there at all: compute it as a field one view lower (†) | BLOCKER | activation-only, the syntax check misses it |
 | CDS-JOIN-01 | No cast or function in a JOIN ON condition. If one is needed: a pre-cast bridge view, `lpad`, and equal-length casts | BLOCKER | activation-only |
 | CDS-JOIN-02 | A `$projection` field used in an association ON is a base-table field — if it is association-derived, SDDL 061 follows; use an intermediate view or a LEFT JOIN | HIGH | activation-only |
 | CDS-CONS-01 | A root view entity may only project onto another **root**. `as projection on` itself is fine with no behaviour behind it | BLOCKER | |
@@ -102,6 +102,7 @@ Verify with `adt_syntax_check`, `adt_atc_check`, `adt_get_source` for readback, 
 | CDS-AMDP-01 | AMDP table function: client handling complete, ASCII-7 body, no apostrophe in comments, namespaced table access verified; consumers do not pass `p_client` explicitly | HIGH | |
 | CDS-CLASSIC-01 | No view-entity syntax leaking into a classic `define view` (`IN (…)`, cast inside an aggregate, `key` in a second UNION branch, `$projection`) | BLOCKER | activation-only |
 | CDS-CAP-01 | A claim that the system supports some CDS feature (`string_agg`, a new built-in) was verified against a live example or an activation — not inferred from the release | HIGH | |
+| CDS-PARAM-01 | A parameter of a view published as OData V2 is typed with a data element (`p_x : char1`), not `abap.char( 1 )` — the view activates, the publish answers `TYPE_NOT_FOUND` (†) | HIGH | publish-only |
 | CDS-SPEC-01 | The spec's "removed field / join / filter" decisions are reflected in the source; with no spec, the user approved | BLOCKER | |
 
 ---
@@ -133,7 +134,7 @@ The CDS rows above apply to the RAP view layer as well. Rules and reasoning:
 | RAP-BD-05 | An `on save` trigger with `update` also has `create` (`{ create; update; }`) | BLOCKER |
 | RAP-BD-06 | `authorization master ( global )` has its (possibly empty) `get_global_authorizations` handler | BLOCKER |
 | RAP-BD-07 | Calculated and association fields are not declared `field(readonly)`; a composition child key is `field ( readonly : update )` | WARNING |
-| RAP-BD-08 | Managed BO with writes carries `lock master` **and** `etag master` | BLOCKER |
+| RAP-BD-08 | Managed BO with writes: **every root** carries `lock master` and its own `etag master` — a child's `etag dependent` does not cover it | BLOCKER |
 | RAP-BD-09 | A read-only, static-only façade does **not** carry `strict ( 2 )` | BLOCKER |
 | RAP-BD-10 | The draft decision is explicit (default: no draft) | WARNING |
 
@@ -143,7 +144,7 @@ The CDS rows above apply to the RAP view layer as well. Rules and reasoning:
 |---|---|---|---|
 | RAP-BH-01 | ⛔ No `COMMIT WORK`, `ROLLBACK`, `BAPI_TRANSACTION_*` or `COMMIT ENTITIES` in the handler **or in anything it calls**. A BAPI that needs a commit goes through an RFC FM with `DESTINATION 'NONE'` | BLOCKER | runtime-only dump |
 | RAP-BH-02 | ⛔ No `MESSAGE` statement in a handler — use `reported` / `failed` | BLOCKER | runtime-only |
-| RAP-BH-03 | No non-key field read through `READ ENTITIES BY _assoc … FROM` — that returns keys only. Use `ALL FIELDS WITH` | HIGH | runtime-only |
+| RAP-BH-03 | No non-key field read through `READ ENTITIES BY _assoc … FROM` — that returns keys only. Use `FIELDS ( … ) WITH` and list what you read; `ALL FIELDS WITH` also selects computed fields and can dump when the target view's `key` is narrower than its `GROUP BY` (†) | HIGH | runtime-only |
 | RAP-BH-04 | `CREATE BY _assoc` on an existing document uses `<Key>ForEdit`, not the semantic key; key values ALPHA-padded; read first, then route to update/create/delete | HIGH | |
 | RAP-BH-05 | The released BO's operation (UPDATE/CREATE) is actually open in this system — verified live | HIGH | |
 | RAP-BH-06 | Action result is `%param`-nested with `%cid = keys-%cid`; for `$self`, `%tky` plus `%param` | HIGH | |
@@ -152,6 +153,8 @@ The CDS rows above apply to the RAP view layer as well. Rules and reasoning:
 | RAP-BH-09 | Long texts: `_Text` through EML does not persist — use `SAVE_TEXT` with `savemode_direct = 'X'`, then read back | HIGH | runtime-only |
 | RAP-BH-10 | No credentials or endpoints in source; an SAP-internal API call goes through the configured gateway/SM59 destination | BLOCKER | |
 | RAP-BH-11 | No generic table parameter with `LOOP … WHERE` — the row type must be statically determinable; callers match the typed parameter | HIGH | |
+| RAP-BH-12 | No `SUBMIT` and no job scheduling (`JOB_OPEN` … `JOB_CLOSE`) in a handler or in anything it calls — an illegal statement there, like `COMMIT WORK`. Put it in an RFC FM called with `DESTINATION 'NONE'` in the modify phase, never in the save phase (†) | BLOCKER | runtime-only |
+| RAP-QP-01 | A query provider (`IF_RAP_QUERY_PROVIDER`) that reads `get_as_ranges( )` handles `CX_RAP_QUERY_FILTER_NO_RANGE` — an `or` across two fields cannot become ranges and ends in a 500 — and its own option `CASE` covers all ten options, `NB` included: the framework may turn a `BT` into `NB` (†) | HIGH | runtime-only |
 
 ### Activation order
 
@@ -172,6 +175,7 @@ The CDS rows above apply to the RAP view layer as well. Rules and reasoning:
 | RAP-SB-04 | After publish, live `GET …/$metadata` returns 200 and contains the expected entity sets and function imports | BLOCKER |
 | RAP-SB-05 | End-to-end evidence: a deep-create POST returns 201 with a number assigned, and a validation rejection returns 400 with its message | BLOCKER |
 | RAP-SB-06 | A failed publish stops and is reported to the user — no blind retries | BLOCKER |
+| RAP-SB-07 | Before the transport is released: the Gateway registration of a V2 service (`R3TR IWSG` and `R3TR IWOM` in TADIR and E071) is in a transportable package and in a request. Publishing from ADT registers it in `$TMP`: the service works here and is missing in the target. Moving it is the user's step (SE03, or `/IWFND/MAINT_SERVICE`) (†) | HIGH |
 
 ### ATC
 
@@ -181,6 +185,11 @@ agreement. A raw `KNA1`/`LFA1` SELECT is a common priority-1 source — use `I_C
 `I_Supplier`.
 
 ---
+
+**(†)** Taken 2026-12-22 from the lessons in Ozgur Yilmaz's axet-template (MIT, v0.5.25),
+in our own words: observed by that team, reported to it, or (RAP-BH-12's `SUBMIT`) read in
+SAP's documentation. None is measured on our systems: report a hit with that note, and
+confirm it on the project's system before calling it proven.
 
 **Provenance.** Adapted 2026-08-19 from the ARC-1 kit's `playbook/checklists/`
 (`cds-review.md`, `ddic-review.md`, `rap-review.md`). Fifteen rows repeated across the

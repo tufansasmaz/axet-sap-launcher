@@ -31,7 +31,9 @@ reported that the page was changed in Orbit.
 State lives beside the record, `<stem>.orbit.json`: page, link and comment ids,
 and the hash of the page's TEXT as Orbit stored it after our write -- not its
 HTML, which Orbit's editor rewrites when a page is merely opened. The approval
-record itself is never touched.
+record itself is never touched. A new version (`X-v2`) continues on the page the
+newest published version left (2026-12-23); a newer version's page is never
+overwritten by an older one.
 
 Exit codes: 0 ok, 2 usage, 3 no Orbit session, 5 refused (not confirmed, or the
 page was edited in Orbit), 6 cannot be placed (no Orbit project, item or folder),
@@ -102,6 +104,64 @@ def text_sha(page_html: str) -> str:
 
 def state_path(record: Path) -> Path:
     return record.with_name(record.name[: -len(ps.RECORD_SUFFIX)] + STATE_SUFFIX)
+
+
+def version_no(value) -> int:
+    try:
+        return int(str(value).split(".")[0])
+    except ValueError:
+        return 0
+
+
+def read_state(path: Path) -> dict | None:
+    p = ps.long_path(path)
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+
+def versions_published(record: Path, version) -> list[dict]:
+    """The state of every version of this document that is on Orbit, oldest first.
+
+    `project_store.py save` names v1 `X` and later ones `X-v2`, `X-v3`, each with a state
+    file of its own, so publishing v2 used to find none and made a second page
+    (2026-12-23). The number comes from the record's `version` field, never from the name
+    alone: a document really called `Plan-v2` is v1 of itself."""
+    stem = record.name[: -len(ps.RECORD_SUFFIX)]
+    own = version_no(version)
+    tail = f"-v{own}"
+    base = stem[: -len(tail)] if own > 1 and stem.lower().endswith(tail) else stem
+    found = []
+    for f in ps.long_path(record.parent).iterdir():
+        if not f.name.lower().endswith(STATE_SUFFIX):
+            continue
+        name = f.name[: -len(STATE_SUFFIX)].lower()
+        m = re.fullmatch(re.escape(base.lower()) + r"(?:-v(\d+))?", name)
+        if not m:
+            continue
+        try:
+            st = read_state(f)
+            n = version_no(st["version"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            die(f"{f.name} says where a version of this document is on Orbit, and it cannot be "
+                f"read ({exc.__class__.__name__}). NOTHING was sent, because a second page could "
+                f"come out of it. Let OneDrive finish, then run this again.", EXIT_REFUSED)
+        if n == int(m.group(1) or 1):
+            found.append(st)
+    return sorted(found, key=lambda s: version_no(s["version"]))
+
+
+def page_state(d: dict) -> tuple[dict | None, dict | None]:
+    """(the state to publish onto, the newer version that forbids it).
+
+    A version that already has a page keeps it, also where an earlier kit made a second one.
+    One that has none takes the newest version's page, unless that version is newer."""
+    mine = version_no(d["rec"].get("version"))
+    others = [s for s in versions_published(d["record"], mine) if version_no(s["version"]) != mine]
+    own = _state(d["record"])
+    newer = [s for s in others if version_no(s["version"]) > mine
+             and (own is None or s.get("page_id") == own.get("page_id"))]
+    if newer:
+        return own, newer[-1]
+    return own or (others[-1] if others else None), None
 
 
 # --- what is being published --------------------------------------------------
@@ -187,26 +247,39 @@ def cmd_plan(args) -> int:
     d = load(args.record)
     o = _orbit()
     pl = placement(o, d, args.title_prefix or "")
-    st = _state(d["record"])
+    st, newer = page_state(d)
+    if newer:
+        return _refuse_older(d, newer)
     print(f"orbit:   {o.base} ({o.ws}) as {o.email}")
     print(f"page:    {pl['title']}")
     print(f"under:   {' -> '.join(pl['where'])}")
     if pl["item"]:
         print(f"link on: {pl['item_key']} ({pl['item'].get('name', '')})")
-    print(f"action:  {'update page ' + st['page_id'] if st else 'create a new page'}")
+    print(f"action:  {'update page ' + st['page_id'] + ' (now v' + str(st['version']) + ')' if st else 'create a new page'}")
     return 0
 
 
 def _state(record: Path) -> dict | None:
-    p = state_path(record)
-    return json.loads(ps.long_path(p).read_text(encoding="utf-8")) if ps.long_path(p).is_file() else None
+    return read_state(state_path(record))
+
+
+def _refuse_older(d: dict, newer: dict) -> int:
+    print(f"v{newer['version']} of this document is already on Orbit ({newer['page_url']}); publishing "
+          f"v{d['rec'].get('version')} would put an older text in its place. NOTHING was sent.", file=sys.stderr)
+    print("  To go back to the older text, approve it again (`project_store.py save` makes it the "
+          "newest version) and publish that one.", file=sys.stderr)
+    return EXIT_REFUSED
 
 
 def cmd_status(args) -> int:
     d = load(args.record)
     st = _state(d["record"])
+    onto, newer = page_state(d)
+    if newer:
+        print(f"v{newer['version']} of this document is on Orbit, not v{d['rec'].get('version')}: {newer['page_url']}")
+        return 0
     if not st:
-        print("not published to Orbit.")
+        print("not published to Orbit." + (f" v{onto['version']} is: {onto['page_url']}" if onto else ""))
         return 0
     o = _orbit()
     try:
@@ -229,7 +302,9 @@ def cmd_publish(args) -> int:
     pl = placement(o, d, args.title_prefix or "")
     pid, rec = pl["pid"], d["rec"]
     body = markdown_to_orbit(d["md"])
-    st = _state(d["record"])
+    st, newer = page_state(d)
+    if newer:
+        return _refuse_older(d, newer)
     pages = o.project_path(pid, "/pages/")
 
     page = None
@@ -312,6 +387,11 @@ def cmd_unpublish(args) -> int:
     if not st:
         print("not published to Orbit -- nothing to remove.")
         return 0
+    _, newer = page_state(d)
+    if newer:
+        # The page is that version's now; removing it here would take the newer text away.
+        die(f"the page now shows v{newer['version']} of this document. To remove it, run "
+            f"unpublish with that version's record.", EXIT_REFUSED)
     o = _orbit()
     pid = st["project_id"]
     if st.get("item"):

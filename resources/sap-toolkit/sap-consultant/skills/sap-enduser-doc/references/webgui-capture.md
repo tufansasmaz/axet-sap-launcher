@@ -39,7 +39,7 @@ shell cannot print PDFs with the header/footer templates `render.js` uses.
 ## Golden rules
 
 1. **Keyboard first.** WebGUI element IDs are generated and unstable across releases/patches. Tab order, however, follows the dynpro field order — which you already know from the ABAP analysis. Navigate with `press: Tab` / `type` / F-keys; use `click`/`markSelector` only when keyboard cannot reach something.
-2. **Fixed environment = identical documents.** Keep viewport 1440×900, deviceScaleFactor 2 (both are the script defaults), same theme, `sap-language` matching the document. Do not change these per customer without reason.
+2. **Fixed environment = identical documents.** Keep viewport 1440×900, deviceScaleFactor 2 (both are the script defaults), same theme, `sap-language` matching the document. Do not change these per customer without reason. The 2x originals (2880 px wide) are for the document only: **look at `shots/review/` alone** (SKILL Phase 4.4), never at an original or a `*.full.png`.
 3. **Mark, then shoot.** `markFocused` records where the focus ring is *now*. Record all markers for a screen state, then take the `screenshot` — never navigate between marking and shooting.
 4. **Test system only.** Confirm in the interview that the system and its data are safe to show the customer. If anything sensitive appears in a shot, re-capture with different data; do not blur (blur signals "we showed something we shouldn't have").
 
@@ -63,8 +63,39 @@ In Playwright these are `page.keyboard.press('F8')` etc. — capture.js `press` 
 - **Focus after screen change:** after `Enter`/F8, WebGUI places focus on the first input or the grid — do a defensive `Tab` and check with `markFocused` on a scratch shot if the tab order surprises you.
 - **ALV in WebGUI ≠ desktop ALV.** The web rendering differs visually from SAP Logon. The template's standing note covers this; keep it in the document whenever the customer's users work on desktop GUI.
 - **Value help (F4) popups** render as overlay divs. If a scenario needs to show one, screenshot with the popup open, then `press: Escape` to close before continuing.
-- **Session hygiene:** one transaction per capture run. If a step fails, the run stops and saves `FAILED-step-N.png` — inspect it, fix the walkthrough, rerun from scratch once, manually. Do not script an automatic retry loop around `capture.js`; a repeated failed logon counts toward SAP's lockout threshold. Never resume mid-session; dynpro state will not match.
+- **Leaving SAP is the script's job** (2026-12-01): every exit -- the end, a failed step, Ctrl+C or
+  a tool's SIGTERM -- sends `/nex` (the transaction ends **without saving**, its locks go) and logs
+  the session off; the run prints `Logged off SAP (locks released).` Do not add exit steps to a
+  walkthrough. Only a run killed outright (the process tree terminated, the terminal closed) cannot
+  log off: its session and locks stay until SAP's timeout, and the next run of the same document
+  stops on `... is currently being processed by <your own user>` (measured on NS4: VA02, two VBAK
+  locks). Then tell the consultant which lock it is and that their own entry for it can be
+  deleted in SM12 (or waited out); never delete a lock yourself, and never one of another user.
+- **Saving:** a step that saves (Ctrl+S, F11, `/11`, `=SAVE`, a Kaydet / Sakla / Save button, also one
+  hit by position) is refused without `"allowSave": true`, set only after the yes for that document
+  (`scripts/save_guard.js`). "Yes" in a popup that asks to save cannot be told from another yes: mark
+  that step `"save": true`.
+- **Session hygiene:** one transaction per capture run. If a step fails, the run stops and saves `FAILED-step-N.png` (the viewport; the whole page beside it as `.full.png`, never viewed) — inspect `review/FAILED-step-N.png`, fix the walkthrough, rerun from scratch once, manually. Do not script an automatic retry loop around `capture.js`; a repeated failed logon counts toward SAP's lockout threshold. Never resume mid-session; dynpro state will not match.
 - **Credential hygiene:** `SAP_WEBGUI_USER`/`SAP_WEBGUI_PASS` come from environment variables only. Never hardcode them in a debug/probe script, never write them into `markers.json`, DOM dumps, walkthrough files, or screenshots, and never let them appear in console output you paste back into chat. A script with a literal username/password in it is a leaked-credential incident — delete it and rotate the password.
+
+## A visible window, by default
+
+The browser opens **in front, as a real window** on the desktop (since 2026-11-25; before, a
+user manual was shot invisibly and the consultant watched a terminal). It slows each step (`slowMoMs`, default 250) and keeps the last screen up (`keepOpenMs`,
+default 4000); closing the window stops the run. Screenshots are identical. **Only when the
+consultant asks for it** ("arka planda", "in the background") write `"headed": false` in the
+walkthrough (or set `CAPTURE_HEADED=0`): then nothing appears on screen. In a
+visible window focus can land differently -- click inputs by id (from `dumpInputs`) instead of
+counting on the cursor.
+
+## Reading what a screen printed: `readScreen`
+
+`dumpDom` is for finding things to click: it cuts each element's text at 60 characters, and on
+NS4 (2026-11-16) a report's output line lost its value that way. `readScreen` writes the whole
+visible text of the screen to `<name>.txt` and into `verifications.json` (non-breaking spaces
+made plain). `process-test` and `abap-unit-test` read their "actual result" from it; for a user
+manual it is rarely needed. The text includes WebGUI's own accessibility strings after the
+screen content; look for the line you expect, not the whole file.
 
 ## Grid cells are `<input>`, not text — use `clickXY` (the variant-catalog problem)
 
@@ -80,9 +111,9 @@ their cells as `<input>` widgets with generated ids, **not** as text nodes. So `
 { "action": "clickXY", "x": 432, "y": 385, "double": true, "settleMs": 5000 }
 ```
 
-Coordinates are CSS pixels in the configured viewport. Read them off a scratch screenshot:
-take one shot of the open popup, open it in an image viewer, divide the pixel position of the
-target row by `deviceScaleFactor` (2) to get the CSS coordinate. The variant name column sits
+Coordinates are CSS pixels in the configured viewport. Read them off the review copy of a
+scratch shot of the open popup (`shots/review/<name>.png`): CSS x = review x × viewport width ÷
+review width (1440 ÷ 1500 = 0.96 at the defaults), y the same with the heights. The variant name column sits
 near the left of the grid; the first data row is a few px below the column header.
 
 `clickXY` is the general escape hatch for **any** widget with no matchable text and a dynamic
@@ -127,7 +158,7 @@ actually worked. After any critical action — F8, a save, a post, a status chan
 common selectors; WebGUI skins vary) and appends `{ step, name, text }` to
 `<outDir>/verifications.json`. `text: null` means "could not read a message bar" — treat that
 as *unverified*, not as *no error occurred*; fall back to visually reading the message area in
-the screenshot and note explicitly that it was a visual read, not a technical one. Use
+the screenshot's review copy and note explicitly that it was a visual read, not a technical one. Use
 `verifications.json` (small, structured) rather than re-opening screenshots when deciding
 pass/fail on a given step, and quote a message's real captured text in the document's error
 table instead of a paraphrase when one is available. For field-value verification (did the
@@ -156,6 +187,47 @@ Then crop the value columns out of the wide shot with `sharp` (or PyMuPDF/PIL). 
 viewport at `deviceScaleFactor: 2` yields a 5200px-wide image; crop the right portion showing
 the `Σ Değer` / `Miktar` columns for the "Sonuçların Yorumlanması" section. Keep the wide shot
 as an intermediate; ship the crop.
+
+## Files: upload and download
+
+A program that reads a file (`GUI_UPLOAD`, `cl_gui_frontend_services=>gui_upload`) or writes one
+(`GUI_DOWNLOAD`) cannot be given a path in WebGUI: the browser cannot read `C:\...`, and a path
+typed into the field (or saved in a variant) fails. Measured on NS4, 2026-12-12: `po.csv` typed into
+the field made `GUI_UPLOAD` look for `Z:\po.csv` -- "Gerekli dosya veya gerekli dizin bulunamıyor".
+WebGUI keeps uploaded files on a virtual `Z:` drive; the way in is the field's F4.
+
+What NS4's WebGUI showed: F4 on the file field opens an HTML popup **"Dosya yukarı yükleme"**,
+text "Uygulama SAP sistemine dosya yüklemek istiyor.", buttons **Tamam** / **İptal**. Tamam opens
+the browser's file chooser; once the file is given the field reads `Z:\temp\<name>` and F8 reads
+it. `GUI_DOWNLOAD` needs no popup: the browser receives the file at once.
+
+```json
+{ "action": "upload", "file": "work/<task>/upload/po.csv",
+  "trigger": [ { "key": "F4", "settleMs": 3000 }, { "text": "Tamam" } ] },
+{ "action": "download", "trigger": { "key": "F8" }, "timeoutMs": 60000 }
+```
+
+- **No OS dialog ever opens**: capture.js listens for file choosers on every page of the run
+  (popups too) and gives the chooser the file, however late it comes within `timeoutMs`. When
+  the page shows a visible `<input type=file>` and no chooser came in 1.5 s, the file is set
+  into that input instead.
+- `trigger`: a key, `selector`, `text` or `x`/`y`, or a list of them in order. Leave it out when
+  an earlier step already opened the chooser. `confirm`: the button to press after the file is
+  given (another skin's "Yükle"); nothing is pressed unless it is named.
+- **Only files under the project's `work/` or `test-data/` folder** are uploaded, checked before
+  the browser opens (`[REFUSED]`, exit 1, no logon). Test data only: no real customer or personal
+  data (`TEST_DATA.md`). Build the file yourself from the scenario when the consultant gave none.
+- A download is saved in `<shots>/downloads/<name>`, nowhere else. `saveAs` renames it.
+- Both are recorded with name, size and sha256 in `verifications.json` and `run.json`
+  (`transfers`), so the document can say what was uploaded and what came back.
+- **exit 5, `[FILE-BY-HAND] step N`**: the screen offered no chooser or file input in time (an
+  old ITS, a custom control), or asked for a file in a step that is not an upload step.
+  `FILE-step-N.png` shows where. Tell the consultant in one line which file to pick at which step;
+  never retry blindly and never stop without saying so.
+- The popup fades in: `settleMs` ~3000 before a screenshot of it.
+- A file upload goes out through the browser itself, not the route that answers SAP's client-
+  certificate request (its body arrived empty there). On a system that hangs on the certificate
+  request the upload is the step that shows it.
 
 ## Walkthrough authoring pattern
 
