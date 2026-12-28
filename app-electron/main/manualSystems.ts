@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AddManualSystemInput, ManualSystem } from "../shared/types";
@@ -10,21 +10,58 @@ function manualSystemsPath(): string {
   return path.join(app.getPath("userData"), "manual-systems.json");
 }
 
+// Bozuk dosyaları bir kez yedekle (aynı içerik için tekrar yedek alma).
+const backedUpContent = new Set<string>();
+function backupCorruptFile(file: string): void {
+  try {
+    const raw = readFileSync(file, "utf-8");
+    if (backedUpContent.has(raw)) return;
+    backedUpContent.add(raw);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    copyFileSync(file, `${file}.bozuk-${stamp}`);
+  } catch {
+    // yedek alınamazsa devam et
+  }
+}
+
+/** Bozuk JSON döndüğünde hangi hatayı aldığımızı belirtir. */
+let _corruptDetected = false;
+
 export function loadManualSystems(): ManualSystem[] {
+  _corruptDetected = false;
   const file = manualSystemsPath();
   if (!existsSync(file)) return [];
   try {
     const parsed = JSON.parse(readFileSync(file, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
+    _corruptDetected = true;
     return [];
   }
 }
 
+/** Atomik yazma: önce geçici dosya, sonra rename. store.ts'teki writeFileAtomic ile aynı desen. */
 function saveManualSystems(systems: ManualSystem[]): void {
   const file = manualSystemsPath();
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(systems, null, 2), "utf-8");
+  // Bozuk dosyayı yazmadan önce yedekle
+  if (existsSync(file) && _corruptDetected) {
+    backupCorruptFile(file);
+  }
+  const content = JSON.stringify(systems, null, 2);
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, content, "utf-8");
+    renameSync(tmp, file);
+  } catch (err) {
+    try { rmSync(tmp, { force: true }); } catch { /* geçici */ }
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
+      writeFileSync(file, content, "utf-8");
+      return;
+    }
+    throw err;
+  }
 }
 
 export function addManualSystem(input: AddManualSystemInput): ManualSystem {
