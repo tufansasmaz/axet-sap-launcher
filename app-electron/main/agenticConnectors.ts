@@ -9,6 +9,7 @@ import {
   type AxetDbMessage
 } from "./axetSessionDb";
 import { learnConnectorHealth } from "./connectorHealth";
+import { killTreeDefault } from "./axetHeadless";
 import { mt } from "./i18n";
 
 // Uygulama Bağlantıları — Outlook/SharePoint connector'ları (2026-08-29,
@@ -239,7 +240,7 @@ export function testConnector(requestId: string, provider: ConnectorProvider, cw
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        proc.kill();
+        killTreeDefault(proc);
       } catch {
         // zaten kapanmış olabilir
       }
@@ -317,7 +318,7 @@ export function cancelConnectorTest(requestId: string): void {
   if (!proc) return;
   (proc as ChildProcess & { __markCancelled?: () => void }).__markCancelled?.();
   try {
-    proc.kill();
+    killTreeDefault(proc);
   } catch {
     // process zaten kapanmış olabilir
   }
