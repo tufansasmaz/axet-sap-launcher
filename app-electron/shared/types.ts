@@ -781,6 +781,8 @@ export interface FsReadTextResult {
    *  var ama okunamadı"yı ayırmanın tek güvenilir yolu: ikincisini birincisi
    *  sanan bir çağıran, var olan dosyanın üstüne boş içerik yazar. */
   code?: string;
+  /** true: dosya UTF-8 değil — salt okunur gösterilmeli, düzenleme kapatılmalı. */
+  notUtf8?: boolean;
 }
 
 export interface FsWriteTextResult {
@@ -1526,18 +1528,6 @@ export interface GuiScriptScreenshotResult {
   originTop?: number;
   width?: number;
   height?: number;
-  error?: string;
-}
-
-export interface GuiScriptListResult<T> {
-  ok: boolean;
-  items?: T[];
-  error?: string;
-}
-
-export interface GuiScriptNodeResult {
-  ok: boolean;
-  node?: GuiScriptComponentDetail;
   error?: string;
 }
 
