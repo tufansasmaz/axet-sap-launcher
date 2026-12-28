@@ -45,7 +45,7 @@ import re
 # sha256[:12] of NAMING_STANDARD.md with newlines normalised to \n. Normalised
 # rather than raw because this repo converts line endings on checkout, so a raw
 # hash would differ between a Windows and a Linux CI leg for identical content.
-STANDARD_SHA = "76b1cd8b236f"
+STANDARD_SHA = "ccf5ad40140e"
 
 # ---------------------------------------------------------------- tokens ----
 # `<Module>` is [A-Z]{2,4} and NOT an enum of SAP module codes. The kit already
@@ -61,8 +61,17 @@ _NAMESPACE = re.compile(r"^/[A-Z0-9_]+/", re.IGNORECASE)
 # Objects the kit installs into $TMP to do its own work. They deliberately do
 # not follow Z<Module><PkgNo>_... (NAMING_STANDARD.md §3 note), so without this
 # the engine would warn about the helpers it generates itself. `ZND_` also
-# covers the shared-component family of §6.
-_EXEMPT_PREFIX = ("ZND_",)
+# covers the shared-component family of §6. Guideline 2.3 (4.10) widened it to
+# every ZND* name (ZND005_P_CFG) and listed the names SAP or an SAP tool gives,
+# which the formula does not judge either.
+_EXEMPT_PREFIX = ("ZND",)
+_SAP_GIVEN = [re.compile(p) for p in (
+    r"^ZX",                    # CMOD customer-exit include
+    r"^ZCL_.*INFOTYPE",        # HR infotype class
+    r"^ZCL.*SWF",              # workflow class
+    r"^Z.*CL.*HRP9",           # HR PD infotype class
+    r"^Z.*SWFC",               # workflow CDS view
+)]
 
 # The ZZ family is a different shape entirely and none of it is freely chosen:
 # append structures (ZZMARA) take the standard table's name, custom fields and
@@ -94,16 +103,19 @@ RULES = {
     "include":        _formula(rf"[ZY]{_M}{_N}_I_{_D}",
                                "Z<Module><PkgNo>_I_<Description>[_<Suffix>]",
                                "§3 #3"),
-    "functiongroup":  _formula(rf"[ZY]{_M}{_N}_FG_{_D}",
-                               "Z<Module><PkgNo>_FG_<Description>", "§3 #5", 26),
+    # Guideline 2.3: the description may be left out (ZSD001_FG).
+    "functiongroup":  _formula(rf"[ZY]{_M}{_N}_FG(_{_D})?",
+                               "Z<Module><PkgNo>_FG[_<Description>]", "§3 #5", 26),
     "function":       _formula(rf"[ZY]{_M}{_N}_FM_{_D}",
                                "Z<Module><PkgNo>_FM_<Description>", "§3 #6"),
     # CL and CX share the key: the engine creates an exception class through the
     # same path as an ordinary one. Behaviour pools (ZCL_..._BP_/_BPC_) and test
     # classes (ZCL_..._TC_) fall out of <Description> and need no separate rule.
-    "class":          _formula(rf"[ZY](CL|CX)_{_M}{_N}_{_D}",
+    # Guideline 2.3 (§3 #43): a classic BAdI implementation class is
+    # ZCL_IM_<Module><PkgNo>_<Description>.
+    "class":          _formula(rf"[ZY](CL|CX|CL_IM)_{_M}{_N}_{_D}",
                                "ZCL_<Module><PkgNo>_<Description> "
-                               "(exception: ZCX_...)", "§3 #7, #9"),
+                               "(exception: ZCX_..., classic BAdI: ZCL_IM_...)", "§3 #7, #9, #43"),
     "interface":      _formula(rf"[ZY]IF_{_M}{_N}_{_D}",
                                "ZIF_<Module><PkgNo>_<Description>", "§3 #8"),
     "table":          _formula(rf"[ZY]{_M}{_N}_T_{_D}",
@@ -291,8 +303,12 @@ def check(name: str, object_type: str, *, root_entity: str = "",
 
     if bare.startswith(_EXEMPT_PREFIX):
         return dict(out, conforms=None,
-                    reason="ZND_ is the kit's own tooling / shared-component "
-                           "family (§3 note, §6) and does not take the module formula")
+                    reason="ZND* is the kit's own tooling / NTT's internal tools "
+                           "(§3 note, guideline 4.10) and does not take the module formula")
+    if any(rx.match(bare) for rx in _SAP_GIVEN):
+        return dict(out, conforms=None,
+                    reason="a name SAP or an SAP tool gives (guideline 4.10 exceptions, "
+                           "§3 note); not judged by the formula")
 
     # 1. Equality rules. These come first because they are the ones abaplint
     #    cannot express and the ones the corporate v2.0 change made people get

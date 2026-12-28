@@ -523,6 +523,7 @@ export const en: Record<TranslationKey, string> = {
   "sapWrite.flag.replace": "replace: message numbers not in the list will be DELETED.",
   "sapWrite.flag.recursive": "recursive: the transport's tasks will be DELETED too.",
   "sapWrite.flag.removeLockedObjects": "remove_locked_objects: recorded object entries are removed from the transport.",
+  "sapWrite.flag.addTask": "add_task: a task will be opened for you in a request owned by someone else.",
   "sapWrite.flag.other": "{flag}: destructive option is on.",
   "sapWrite.op.teslim": "Deliver the locally prepared work to DEV",
   "sapWrite.op.abapgit": "Upload to DEV with abapGit",

@@ -234,6 +234,7 @@ const FLAG: Record<string, TranslationKey> = {
   replace: "sapWrite.flag.replace",
   recursive: "sapWrite.flag.recursive",
   remove_locked_objects: "sapWrite.flag.removeLockedObjects",
+  add_task: "sapWrite.flag.addTask",
 };
 
 function operationKey(arac: string, islem?: string): TranslationKey {

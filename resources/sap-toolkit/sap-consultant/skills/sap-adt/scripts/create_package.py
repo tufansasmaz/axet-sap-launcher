@@ -51,6 +51,7 @@ script_dir = Path(__file__).parent
 sys.path.insert(0, str(script_dir))
 
 from sap_adt_lib import set_explicit_working_dir, SAPADTClient
+from object_types import adt_name
 
 
 def get_package_info(adt: SAPADTClient, package_name: str) -> dict:
@@ -63,7 +64,7 @@ def get_package_info(adt: SAPADTClient, package_name: str) -> dict:
     Returns:
         dict with package info or None if not found
     """
-    url = f"{adt.url}/sap/bc/adt/packages/{package_name.lower()}"
+    url = f"{adt.url}/sap/bc/adt/packages/{adt_name(package_name)}"
     headers = adt._get_headers('application/*')
 
     response = adt.session.get(url, headers=headers, timeout=30)
@@ -98,7 +99,7 @@ def check_package_exists(adt: SAPADTClient, package_name: str) -> bool:
     Returns:
         True if package exists, False otherwise
     """
-    url = f"{adt.url}/sap/bc/adt/packages/{package_name.lower()}"
+    url = f"{adt.url}/sap/bc/adt/packages/{adt_name(package_name)}"
     headers = adt._get_headers('application/*')
 
     response = adt.session.get(url, headers=headers, timeout=30)

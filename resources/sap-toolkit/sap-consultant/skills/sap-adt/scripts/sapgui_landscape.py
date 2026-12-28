@@ -18,7 +18,9 @@ the exact host; anything else is offered as a candidate for a human to confirm.
 
 What it does instead is ask the network. ICM publishes HTTP on 80<NN> and HTTPS
 on 443<NN> for instance NN, so the candidate list is derivable, and one TCP
-connect per candidate settles in a second what no heuristic can:
+connect per candidate settles in seconds what no heuristic can. The ports are
+asked all at once, and --connect asks only the chosen system's (one after another
+over every entry, a long list took minutes):
 
   a port answers    -> direct ADT over that origin
   nothing answers   -> HTTP really is shut; emit the RFC bridge config too and
@@ -26,6 +28,11 @@ connect per candidate settles in a second what no heuristic can:
 
 Probing is a bare TCP connect -- no request, no credentials, no ADT call. Pass
 --no-probe to skip it and decide from the file alone.
+
+--connect to a DEV system reached over HTTP then logs on once to read the Fiori
+Launchpad link (external_url.py: ADT_FLP_URL, ADT_EXTERNAL_URL); --no-flp skips
+it. Over the router bridge the bridge itself does that, and can leave the bridge
+for the verified external address.
 
 TIER IS NOT INHERITED. .conn_adt reads as DEV when ADT_SAP_TIER is absent
 (guardrails.get_active_tier, fail-safe for older files), so repointing a
@@ -51,6 +58,7 @@ import os
 import socket
 import sys
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -75,6 +83,7 @@ _FOLD = {"\u0131": "i", "\u0130": "I", "\u015f": "s", "\u015e": "S",
          "\u00f6": "o", "\u00d6": "O", "\u00fc": "u", "\u00dc": "U"}
 
 PROBE_TIMEOUT = 1.5
+PROBE_WORKERS = 32      # ports asked at once: fast on a long list, not a burst of hundreds
 
 
 def ascii_(text):
@@ -313,13 +322,27 @@ def tcp_open(origin):
         return False
 
 
-def decide(system, probe):
-    """Fill reach/origin. 'direct' needs evidence; 'bridge' is the fallback."""
+def probe_ports(origins):
+    """Which origins answer a TCP connect, asked all at once: every closed or filtered
+    port costs the whole timeout, so one after another the waits add up."""
+    todo = sorted(set(origins))
+    if not todo:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(PROBE_WORKERS, len(todo))) as pool:
+        return dict(zip(todo, pool.map(tcp_open, todo)))
+
+
+def decide(system, probe, answers=None):
+    """Fill reach/origin. 'direct' needs evidence; 'bridge' is the fallback.
+    answers: probe_ports() over many systems at once; without it this system's ports are asked."""
     system["candidates"] = candidates(system)
     if probe:
         system["probed"] = True
+        system["origin"] = ""   # only a port that answered counts
+        if answers is None:
+            answers = probe_ports(c["origin"] for c in system["candidates"])
         for cand in system["candidates"]:
-            cand["open"] = tcp_open(cand["origin"])
+            cand["open"] = answers.get(cand["origin"], False)
             if cand["open"] and not cand["confirm"] and not system["origin"]:
                 system["origin"] = cand["origin"]
         system["reach"] = "direct" if system["origin"] else "bridge"
@@ -408,8 +431,13 @@ def read_kv(path):
     return values
 
 
-def merge_kv(path, updates, banner):
-    """Rewrite only the keys we own; every other line survives untouched.
+def merge_kv(path, updates, banner, drop=()):
+    """Rewrite only the keys we own; every other line survives untouched. `drop` removes keys
+    that would now be wrong (unless `updates` sets them).
+
+    EVERY active line of a key is rewritten. A .conn_adt written from the template has
+    ADT_SAP_URL once per connection example, and the readers take the last one: changing only
+    the first left the old address in force while the file looked switched.
 
     create_conn_file() in sap_adt_lib rewrites the whole file, which drops
     ADT_SAP_TIER, the BTP keys and whatever else the project put there. A
@@ -419,15 +447,17 @@ def merge_kv(path, updates, banner):
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     else:
         lines = []
-    remaining = dict(updates)
+    written = set()
     out = []
     for line in lines:
         stripped = line.strip()
         key = stripped.partition("=")[0].strip() if "=" in stripped else ""
-        if key and not stripped.startswith("#") and key in remaining:
-            out.append("%s=%s" % (key, remaining.pop(key)))
-        else:
+        if key and not stripped.startswith("#") and key in updates:
+            out.append("%s=%s" % (key, updates[key]))
+            written.add(key)
+        elif key not in drop:
             out.append(line)
+    remaining = {k: v for k, v in updates.items() if k not in written}
     if remaining:
         if out and out[-1].strip():
             out.append("")
@@ -580,7 +610,9 @@ def do_connect(args, views):
         backup = conn_path.with_name(conn_path.name + ".bak")
         backup.write_bytes(conn_path.read_bytes())
         say("backed up   : %s" % backup.name)
-    conn_path.write_text(merge_kv(conn_path, updates, "set by sapgui_landscape.py"),
+    # the external address and Fiori link belong to the system that was connected before
+    conn_path.write_text(merge_kv(conn_path, updates, "set by sapgui_landscape.py",
+                                  drop=("ADT_EXTERNAL_URL", "ADT_FLP_URL", "ADT_BRIDGE_URL")),
                          encoding="utf-8")
     say("wrote       : %s" % conn_path)
     if env_updates:
@@ -589,14 +621,29 @@ def do_connect(args, views):
         say("wrote       : %s" % env_path)
     say("")
     if view["reach"] == "direct":
+        if tier == "DEV" and not args.no_flp:
+            read_flp_link(proj)
         say("Next: py plugins/sap-consultant/skills/sap-adt/scripts/sap_doctor.py")
     else:
         say("Next: start the bridge, prove it, then run the engine on top:")
         say("  py plugins/sap-consultant/skills/sap-adt-router-bridge/scripts/"
             "adt_rfc_bridge.py selftest")
+        say("    (it also looks for the system's external address and switches to it when verified)")
         say("  py plugins/sap-consultant/skills/sap-adt-router-bridge/scripts/"
             "adt_rfc_bridge.py")
     return 0
+
+
+def read_flp_link(proj):
+    """The Fiori Launchpad link, written next to the new connection (one logon, one SELECT). A
+    failure is said and changes nothing: the connection stands."""
+    try:
+        import external_url
+        external_url.use_project(proj)
+        external_url.run(proj, write=True)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        say("Fiori link not read: %s" % str(exc)[:200])
+    say("")
 
 
 # --------------------------------------------------------------------------
@@ -625,6 +672,8 @@ def main():
     ap.add_argument("--keep-password", action="store_true",
                     help="reuse the password already in .conn_adt")
     ap.add_argument("--dry-run", action="store_true", help="show the change, write nothing")
+    ap.add_argument("--no-flp", action="store_true",
+                    help="with --connect: do not log on to read the Fiori Launchpad link")
     args = ap.parse_args()
 
     paths = landscape_paths(args.file)
@@ -639,18 +688,24 @@ def main():
         die("SAPUILandscape.xml has no systems in it.")
 
     probe = (args.probe or bool(args.connect)) and not args.no_probe
-    for s in systems.values():
-        decide(s, probe)
     views = sorted(systems.values(), key=lambda v: (v["sid"] == "", v["sid"], v["label"]))
 
+    if args.connect and not args.json:
+        # one system is asked about: only its ports, and none when --url states the endpoint
+        for s in views:
+            decide(s, False)
+        if probe and not args.url:
+            decide(pick(views, args.connect), True)
+        return do_connect(args, views)
+    answers = probe_ports(c["origin"] for s in views for c in candidates(s)) if probe else None
+    for s in views:
+        decide(s, probe, answers)
     if args.json:
         sys.stdout.write(json.dumps(
             {"files": [str(p) for p in paths], "probed": probe,
              "unfollowed_includes": includes, "systems": views},
             indent=2, ensure_ascii=False) + "\n")
         return 0
-    if args.connect:
-        return do_connect(args, views)
     render_table(views, includes, probe)
     say("")
     say("Sources: " + ", ".join(str(p) for p in paths))

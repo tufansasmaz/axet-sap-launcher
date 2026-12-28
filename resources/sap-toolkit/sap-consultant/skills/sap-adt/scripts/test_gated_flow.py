@@ -207,6 +207,20 @@ def t_classify():
     assert gs.classify("adt_generate_screen", {"mode": ""}) == "mod_belirtilmeli"
     assert gs.classify("adt_delete_object", {}) == "HER_SEFER"
     assert gs.classify("adt_sql", {}) == "SERBEST"
+    # 2026-12-28 kit senkronu: üreteç araçlarının yeni modları.
+    for arac in ("adt_generate_screen", "adt_generate_adobe"):
+        assert gs.classify(arac, {"mode": "CHECK"}) == "SERBEST", arac
+        assert gs.classify(arac, {"mode": "INSTALL"}) == "HER_SEFER", arac
+    assert gs.classify("adt_generate_screen", {"mode": "STATUS_READ"}) == "SERBEST"
+    assert gs.classify("adt_generate_screen", {"mode": "STATUS_GENERATE"}) == "TRANSPORT_ONAYLI"
+    assert gs.classify("adt_generate_adobe", {"mode": "GET_CONTEXT"}) == "SERBEST"
+    assert gs.classify("adt_generate_adobe", {"mode": "RENDER"}) == "SERBEST"
+    assert gs.classify("adt_generate_adobe", {"mode": "SET_LAYOUT_TYPE"}) == "TRANSPORT_ONAYLI"
+    for arac in ("adt_find_enhancement", "adt_odata", "adt_runtime_errors"):
+        assert gs.classify(arac, {}) == "SERBEST", arac
+    for arac in ("adt_write_function_group_include", "adt_set_description"):
+        assert gs.classify(arac, {}) == "TRANSPORT_ONAYLI", arac
+    assert gs.classify("adt_add_transport_task", {}) == "HER_SEFER"
 
 
 def t_classes_and_drift():
@@ -551,6 +565,20 @@ def t_generator_read_missing_opens_window():
     fact = LAUNCHER.bodies("/approvals")[0]
     assert fact["islem"] == "JENERATOR_KUR" and fact["nesneler"][0]["ad"] == "ZND_FM_ADOBE_GEN", fact
     assert len(fake_a.calls) == 1, "onaydan sonra motor çağrılmadı"
+    # CHECK üreteci kurmaz, yalnız var mı diye bakar: FM yoksa da pencere yok (2026-12-28).
+    e = Env()
+    fn, fake = gated("adt_generate_screen")
+    fn(mode="CHECK")
+    assert fake.calls and not LAUNCHER.requests, LAUNCHER.paths()
+    # INSTALL açık bir kurulum: program yok, her seferinde JENERATOR_KUR penceresi.
+    e = Env(tfdir={"ZND_FM_SCREEN_GEN": "SAPLZND_FG_AUTO_GEN"})
+    LAUNCHER.karar = "bekliyor"
+    fn, fake = gated("adt_generate_screen")
+    out = fn(mode="INSTALL", recreate=True)
+    assert out["error"] == "approval_pending" and not fake.calls, out
+    fact = LAUNCHER.bodies("/approvals")[0]
+    assert fact["sinif"] == "HER_SEFER" and fact["islem"] == "JENERATOR_KUR", fact
+    assert fact["nesneler"][0]["ad"] == "ZND_FM_SCREEN_GEN", fact
     # Süzülmeyen FM adı SQL'e gitmez, reddedilir.
     e = Env()
     out = fa(form="ZF_X", mode="READ", fm_name="X' OR '1'='1")
@@ -629,7 +657,8 @@ def t_build():
     # 54 (2026-10-16): motorun 50'si + adt_dump_detail (ntt_dump_detail.py, SERBEST) + 3 axet_*.
     # 68 (2026-11-12 kit senkronu): motorun 65'i + adt_dump_detail + 4 axet_* (axet_rfc_uret dahil), eksi KAPALI
     # (adt_edit_source, adt_edit_method — kayıttan çıkarılıyor, HTTP'de de yok).
-    assert len(tools) == 68, len(tools)
+    # 74 (2026-12-28 kit senkronu): motorun 71'i + adt_dump_detail + 4 axet_*, eksi KAPALI (2).
+    assert len(tools) == 74, len(tools)
     assert not (set(gs.KAPALI) & tools), set(gs.KAPALI) & tools
     assert "adt_dump_detail" in tools and engine.adt_dump_detail.__module__ == "ntt_dump_detail"
     for name in gs.TRANSPORT_ONAYLI | gs.HER_SEFER | set(gs.KARMA):

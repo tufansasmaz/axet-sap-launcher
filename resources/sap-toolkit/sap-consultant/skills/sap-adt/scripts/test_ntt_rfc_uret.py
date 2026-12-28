@@ -195,6 +195,58 @@ def t_hook_review_gate():
     assert out["error"] == "kritik_bulgu" and len(rfc.calls) == 1, out
 
 
+def t_plan_area_menu_view_cluster():
+    # 2026-12-28 kit: SE43 alan menüsü (SHI3) ve SE54 görünüm kümesi (VCLS).
+    am = {"IV_MODE": "CREATE", "IV_MENU": "ZPM_MENU", "IV_TEXT": "Menü", "IV_ITEMS": "A:ZPM_X",
+          "IV_DEVCLASS": "ZPM", "IV_TRANSPORT": TR}
+    p = ru.plan("ZND_FM_AREA_MENU", am)
+    assert (p["islem"], p["paket"], p["transport"]) == ("ALAN_MENU_CREATE", "ZPM", TR), p
+    assert p["nesneler"] == [{"ad": "ZPM_MENU", "tip": "SHI3"}] and not p.get("oku"), p
+    assert ru.plan("ZND_FM_AREA_MENU", {**am, "IV_MODE": "ADD"})["islem"] == "ALAN_MENU_ADD"
+    p = ru.plan("ZND_FM_AREA_MENU", {"IV_MODE": "READ", "IV_MENU": "S000"})
+    assert p["oku"] is True and p["nesneler"] == [], p
+    refused("musteri_ad_alani", lambda: ru.plan("ZND_FM_AREA_MENU", {**am, "IV_MENU": "S000"}))
+    refused("paket_gerekli", lambda: ru.plan("ZND_FM_AREA_MENU", {**am, "IV_DEVCLASS": ""}))
+    refused("transport_belirsiz", lambda: ru.plan("ZND_FM_AREA_MENU", {**am, "IV_TRANSPORT": ""}))
+    refused("bilgi_eksik", lambda: ru.plan("ZND_FM_AREA_MENU", {**am, "IV_MODE": "DELETE"}))
+    vc = {"IV_MODE": "CREATE", "IV_VCL": "ZPM_VC", "IV_TEXT": "Küme", "IV_OBJECTS": "ZV_A",
+          "IV_DEVCLASS": "$TMP", "IV_TRANSPORT": ""}
+    p = ru.plan("ZND_FM_VIEW_CLUSTER", vc)
+    assert (p["islem"], p["paket"], p["nesneler"]) == ("GORUNUM_KUMESI_CREATE", "$TMP",
+                                                      [{"ad": "ZPM_VC", "tip": "VCLS"}]), p
+    assert ru.plan("ZND_FM_VIEW_CLUSTER", {"IV_MODE": "READ", "IV_VCL": "VC_T001"})["oku"] is True
+    # Müşteri verisi yazan uyarlama FM'i bu kapıdan geçmez.
+    refused("bilinmeyen_uretec", lambda: ru.plan("ZND_FM_CUST_DATA", {"IV_ACTION": "READ"}))
+
+
+def t_read_mode_no_window():
+    Env(tfdir={**GEN_OK, "ZND_FM_AREA_MENU": "SAPLZND_FG_AUTO_GEN"})
+    rfc = Rfc()
+    out = gs.axet_rfc_uret("ZND_FM_AREA_MENU", {"IV_MODE": "READ", "IV_MENU": "S000"})
+    assert out["ok"] is True and len(rfc.calls) == 1 and LAUNCHER.requests == [], (out, LAUNCHER.paths())
+    LAUNCHER.reset(karar="bekliyor")
+    out = gs.axet_rfc_uret("ZND_FM_AREA_MENU", {"IV_MODE": "CREATE", "IV_MENU": "ZPM_MENU", "IV_TEXT": "M",
+                                                "IV_ITEMS": "", "IV_DEVCLASS": "$TMP", "IV_TRANSPORT": ""})
+    assert out["error"] == "approval_pending" and len(rfc.calls) == 1, out
+
+
+def t_plan_numrange():
+    # 2026-12-28 kit: sap-numrange-gen (SNRO, TADIR R3TR NROB).
+    cr = {"IV_ACTION": "CREATE", "IV_OBJECT": "ZPM_NR", "IV_DEVCLASS": "ZPM", "IV_TRANSPORT": TR,
+          "IV_NRRANGENR": "01", "IV_FROM": "0000000001", "IV_TO": "0999999999"}
+    p = ru.plan("ZND_FM_NUMRANGE_GEN", cr)
+    assert (p["islem"], p["paket"], p["transport"], p["nesneler"]) == (
+        "SAYI_ARALIGI_CREATE", "ZPM", TR, [{"ad": "ZPM_NR", "tip": "NROB"}]), p
+    refused("transport_belirsiz", lambda: ru.plan("ZND_FM_NUMRANGE_GEN", {**cr, "IV_TRANSPORT": ""}))
+    refused("musteri_ad_alani", lambda: ru.plan("ZND_FM_NUMRANGE_GEN", {**cr, "IV_OBJECT": "RV_BELEG"}))
+    p = ru.plan("ZND_FM_NUMRANGE_GEN", {"IV_ACTION": "ADD_INTERVAL", "IV_OBJECT": "ZPM_NR",
+                                        "IV_NRRANGENR": "02", "IV_FROM": "1", "IV_TO": "9"})
+    assert (p["islem"], p["paket"], p["transport"]) == ("SAYI_ARALIGI_ADD_INTERVAL", None, ""), p
+    p = ru.plan("ZND_FM_NUMRANGE_GEN", {"IV_ACTION": "READ", "IV_OBJECT": "RV_BELEG"})
+    assert p["oku"] is True and p["nesneler"] == [], p
+    refused("bilgi_eksik", lambda: ru.plan("ZND_FM_NUMRANGE_GEN", {**cr, "IV_ACTION": "DELETE"}))
+
+
 def t_registered():
     assert "axet_rfc_uret" in gs.AXET_TOOLS
 
@@ -211,6 +263,10 @@ TESTS = [
     ("generator_install", "üreteç kurulumu onaysız yapılıyor", t_generator_install_needs_own_approval),
     ("hook_review", "HOOK kaynağı incelemesiz / farklı kaynakla yazılıyor", t_hook_review_gate),
     ("registered", "araç onaylı sunucuda kayıtlı değil", t_registered),
+    ("plan_area_menu_vcl", "alan menüsü / görünüm kümesi yanlış nesne ya da paketsiz geçiyor",
+     t_plan_area_menu_view_cluster),
+    ("plan_numrange", "sayı aralığı nesnesi yanlış nesne / paketsiz geçiyor", t_plan_numrange),
+    ("read_mode_no_window", "okuma modu pencere açıyor ya da yazma modu penceresiz geçiyor", t_read_mode_no_window),
 ]
 
 

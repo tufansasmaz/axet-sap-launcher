@@ -185,6 +185,7 @@ class SAMLAuthProvider(IAuthProvider):
             return
 
         try:
+            self._mtime = Path(self._cookies_file).stat().st_mtime_ns
             with open(self._cookies_file, 'r') as f:
                 data = json.load(f)
                 self._cookies = data.get('cookies', {})
@@ -192,6 +193,30 @@ class SAMLAuthProvider(IAuthProvider):
         except Exception as e:
             # Don't fail if cookies can't be loaded
             pass
+
+    @property
+    def cookies_file(self) -> Optional[str]:
+        """The file the cookies are read from (written by login_saml_sso.py)."""
+        return self._cookies_file
+
+    def reload_if_changed(self) -> bool:
+        """Re-read the cookies file when it changed since it was last read.
+
+        The person signs in again with login_saml_sso.py while the server runs; until
+        2026-11-24 the server kept the expired cookies it read at start, so a restart was
+        needed and did not help either when the file itself was the expired one. True when
+        new cookies were loaded.
+        """
+        if not self._cookies_file:
+            return False
+        try:
+            mtime = Path(self._cookies_file).stat().st_mtime_ns
+        except OSError:
+            return False
+        if mtime == getattr(self, '_mtime', None):
+            return False
+        self._load_cookies()
+        return True
 
     def _save_cookies(self) -> None:
         """Save cookies to file."""
@@ -212,6 +237,8 @@ class SAMLAuthProvider(IAuthProvider):
 
             with open(self._cookies_file, 'w') as f:
                 json.dump(data, f, indent=2)
+            # Our own write is not a new sign-in: do not reload it on the next request.
+            self._mtime = Path(self._cookies_file).stat().st_mtime_ns
         except Exception as e:
             # Don't fail if cookies can't be saved
             pass

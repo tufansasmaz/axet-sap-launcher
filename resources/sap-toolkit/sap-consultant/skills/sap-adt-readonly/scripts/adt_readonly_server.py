@@ -7,7 +7,7 @@ but a surface that CANNOT write, because the write tools are never registered.
 
 WHY A SECOND ENTRYPOINT INSTEAD OF AN ENV VAR
   ADT_READONLY on its own is a *belt*: guardrails.require_writable() reads it at
-  call time, so all 33 tools stay listed and callable and a write fails only once
+  call time, so all 70 tools stay listed and callable and a write fails only once
   the agent has already decided to write. That is the right behaviour for a
   DEV connection someone temporarily froze. It is the wrong behaviour when the
   system must be unwriteable by construction — a QA/PRD read, an audit, a review
@@ -25,10 +25,12 @@ WHY A SECOND ENTRYPOINT INSTEAD OF AN ENV VAR
   in this process.
 
 WHAT IS EXPOSED
-  19 metadata/source/CTS reads always, plus four tools that each need their own
-  variable set to exactly "true". None of the three writes anything — they are
+  28 metadata/source/CTS reads always, plus six tools that each need their own
+  variable set to exactly "true". None of the six writes anything — they are
   gated because "read-only" reads as "harmless" to the people this skill is for,
-  and these three are not:
+  and PINNED SHUT where the workspace says so (QA, customer production): a pinned
+  gate is not an invitation to restart the server, and the caller is told which it is,
+  and these six are not:
     adt_unit_test  ADT_RO_ALLOW_UNIT_TEST  executes ABAP on the target (test classes;
                                            a badly isolated test can commit)
     adt_sql        ADT_RO_ALLOW_SQL        business and personal data, any table the
@@ -36,11 +38,13 @@ WHAT IS EXPOSED
     adt_dumps      ADT_RO_ALLOW_DUMPS      short-dump text, which carries field values
     adt_dump_detail ADT_RO_ALLOW_DUMP_DETAIL one dump's sections (NTT Studio, ntt_dump_detail.py)
     adt_spool_read ADT_RO_ALLOW_SPOOL      spool content: report output, business data
+    adt_runtime_errors ADT_RO_ALLOW_RUNTIME_LOG  IDoc, RFC queue, update, application log
+                                           and OData error messages, which quote field values
   A surface that cannot change the system but hands an agent the payroll table is
   not the thing an auditor means by read-only. Open each one per session, knowing
   which system you are on.
 
-  Surface: 19 tools on install, 23 with all four gates open, out of the engine's 50 + 1
+  Surface: 28 tools on install, 34 with all six gates open, out of the engine's 73 + 1
   (adt_dump_detail is registered by NTT Studio's ntt_dump_detail.py, not upstream).
 
 DRIFT PIN
@@ -215,6 +219,8 @@ ALLOW = {
     "adt_find_definition",
     "adt_inactive_objects",
     "adt_badi_discovery",
+    # Extension points of a transaction/program/package, ranked: repository tables only.
+    "adt_find_enhancement",
     "adt_where_used",
     # Which program an include belongs to: one GET.
     "adt_include_main_programs",
@@ -270,6 +276,11 @@ GATED = {
         "var": "ADT_RO_ALLOW_SPOOL",
         "why": "returns spool content -- report output, i.e. business data",
     },
+    "adt_runtime_errors": {
+        "var": "ADT_RO_ALLOW_RUNTIME_LOG",
+        "why": "returns IDoc, RFC queue, update, application log and OData error messages, "
+               "which quote field values",
+    },
 }
 
 # Never registered by this entrypoint, whatever the environment says.
@@ -282,9 +293,14 @@ DENY = {
     "adt_create_table_type",
     "adt_create_function_group",
     "adt_write_function_module",
+    "adt_write_function_group_include",  # creates and writes an include of a group
     "adt_create_service_binding",   # creates SRVB
     "adt_publish_service_binding",  # exposes an OData service on the system
     "adt_unpublish_service_binding",  # withdraws it — same boundary, other direction
+    # GET on a Gateway service (2026-12-18). Writes nothing, but an entity set is business
+    # data from any service the user may call -- adt_sql's question without its gate. The
+    # Fiori contract check is a developer's step, on the write surface; not offered here.
+    "adt_odata",
     "adt_create_cds_view",          # RAP/CDS creators: each POSTs a new repository
     "adt_create_metadata_extension",  # object, so each is a write however small
     "adt_create_behavior_definition",
@@ -294,6 +310,7 @@ DENY = {
     "adt_edit_source",               # find-and-replace inside an object's source, then push
     "adt_leftover_sessions",         # ends SAP sessions a killed engine left open (releases their locks)
     "adt_write_text_elements",       # changes and activates a text pool
+    "adt_set_description",           # changes and activates an object's short text
     "adt_edit_method",               # replaces one METHOD/FORM/MODULE block, then pushes
     "adt_create_type_group",
     "adt_create_lock_object",       # creates an ENQUEUE object in DDIC
@@ -302,6 +319,7 @@ DENY = {
     "adt_create_package",
     "adt_create_transport",
     "adt_delete_transport",
+    "adt_add_transport_task",  # opens a task under a request (SE09 Add User)
     "adt_remove_from_transport",
     "adt_set_transport",   # write-prep: pins the transport a later push would use
     "adt_clear_lock",      # changes ENQUEUE state on the system
@@ -318,8 +336,14 @@ DENY = {
     # surface instead. The durable fix is upstream: split each into a read tool
     # and a write tool so every registered name has ONE side-effect class. See
     # references/upstream-split-proposal.md.
-    "adt_generate_screen",   # WRITE | READ | DELETE
-    "adt_generate_adobe",    # WRITE | DELETE | SET_LAYOUT | SET_PARAMS | SYNC_CONTEXT | READ | STATUS | GET_*
+    # adt_generate_screen grew on 2026-11-19 (fields, layout, subscreen, the CUA read,
+    # the generator check/install) and the decision did not move: READ, STATUS_READ and
+    # CHECK only read, but they share the name with four modes that write, and a missing
+    # generator is INSTALLED by the first call that needs it. Still denied whole.
+    "adt_generate_screen",   # WRITE | DELETE | STATUS_GENERATE | INSTALL | READ | STATUS_READ | CHECK
+    # adt_generate_adobe grew on 2026-11-20 (RENDER, CHECK, INSTALL, layout files) and the
+    # decision did not move either: RENDER and CHECK read, INSTALL writes, same name.
+    "adt_generate_adobe",    # WRITE | DELETE | SET_LAYOUT | SET_PARAMS | SYNC_CONTEXT | INSTALL | READ | STATUS | GET_* | RENDER | CHECK
     "adt_message_class",     # create | write | read
 }
 
@@ -394,6 +418,95 @@ def _gate_open(var: str) -> bool:
     return os.getenv(var, "").strip().lower() == "true"
 
 
+def _qa_exception_refusal(gate_vars: set) -> str:
+    """Why a project's QA read exception must NOT hold in this process, or ''.
+
+    The installer opens a gate in a customer-qa workspace only for the one system the
+    project's brief names, until a date (ntt_setup.qa_read_exception). It writes
+    ADT_RO_QA_EXCEPTION = "SID|https://host:port|client|YYYY-MM-DD|reads" next to the
+    opened gates. Checked again here, at every start, so the gates close when the
+    connection points elsewhere (a .conn_adt copied from another system) or the date
+    passed before the weekly update ran -- without anyone having to notice.
+    No marker: nothing to check (DEV, a hand-started server).
+    """
+    raw = os.getenv("ADT_RO_QA_EXCEPTION", "").strip()
+    if not raw:
+        return ""
+    parts = raw.split("|")
+    if len(parts) != 5:
+        return "the QA read exception marker is malformed"
+    sid, url, client, until, _reads = parts
+    import datetime as _dt
+    try:
+        if _dt.date.fromisoformat(until) < _dt.date.today():
+            return f"the QA read exception for {sid} expired on {until}"
+    except ValueError:
+        return "the QA read exception has no valid end date"
+    try:
+        from sap_adt_lib import find_conn_file
+        conn = find_conn_file()
+        text = Path(conn).read_text(encoding="utf-8", errors="replace") if conn else ""
+    except Exception:  # noqa: BLE001 -- unknown connection = the exception does not hold
+        text = ""
+    have = {}
+    for line in text.splitlines():
+        k, _, v = line.partition("=")
+        if k.strip() in ("ADT_SAP_URL", "ADT_SAP_CLIENT"):   # never the password line
+            have[k.strip()] = v.strip()
+
+    def _host(u: str) -> str:
+        return u.split("://", 1)[-1].split("/", 1)[0].lower()
+
+    if _host(have.get("ADT_SAP_URL", "")) != _host(url) or have.get("ADT_SAP_CLIENT", "") != client:
+        return (f"the QA read exception is for {sid} ({_host(url)}, client {client}) and "
+                f"this connection is another system")
+    return ""
+
+
+def _pinned_shut() -> dict:
+    """Gate variables this PROJECT pins to false, from the installed skill's own
+    managed block (`> PROJECT ENV PINS` ... `>   ADT_RO_ALLOW_SQL=false`).
+
+    2026-11-14: a closed gate said "set the variable and start the server again".
+    In a QA or customer-production workspace that is advice nobody present may take
+    -- the installer pins those gates shut because the workspace says so, and the
+    agent offering a restart only sends the consultant down a dead end (they were
+    asked "shall I restart the server with SQL open?" in a workspace where it would
+    have come back shut). Read here rather than re-deciding by risk level, so the
+    rule stays in profiles/catalog-meta.yaml, where it is made.
+
+    Absent (a repo checkout, a hand-started server) means nothing is pinned, which
+    is what every run did before this existed.
+    """
+    pins = {}
+    # The variables themselves first: the installer writes a pin as an explicit
+    # `false`, and the launcher passes the managed block's values on. An unset
+    # variable is a closed gate nobody pinned; a set non-"true" one is a pin.
+    for var in {g["var"] for g in GATED.values()}:
+        if var in os.environ and os.environ[var].strip().lower() != "true":
+            pins[var] = os.environ[var].strip()
+    # Then the managed block. The launcher starts this server from the CATALOG CACHE
+    # (SCRIPTS_DIR), whose SKILL.md has no project block -- only the project's own
+    # copy under .axet-code/skills does. Reading the file next to this script alone
+    # made every QA gate say "set it to true" (NS4, 2026-11-16).
+    texts = []
+    for cand in (Path(__file__).resolve().parent.parent / "SKILL.md",
+                 Path.cwd() / ".axet-code" / "skills" / "sap-adt-readonly" / "SKILL.md"):
+        try:
+            texts.append(cand.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    for line in "\n".join(texts).splitlines():
+        if not line.startswith(">"):
+            continue
+        body = line.lstrip("> ").strip()
+        if body.startswith("ADT_RO_ALLOW_") and "=" in body:
+            var, _, value = body.partition("=")
+            if value.strip().lower() != "true":
+                pins[var.strip()] = value.strip()
+    return pins
+
+
 def _prune(mcp, keep: set) -> None:
     tm = mcp._tool_manager
     for name in sorted(set(tm._tools) - keep):
@@ -454,8 +567,13 @@ def build():
 
     keep = set(ALLOW)
     opened, closed = [], []
+    qa_refusal = _qa_exception_refusal({g["var"] for g in GATED.values()})
     for name, gate in GATED.items():
-        (opened if _gate_open(gate["var"]) else closed).append((name, gate))
+        is_open = _gate_open(gate["var"]) and not qa_refusal
+        (opened if is_open else closed).append((name, gate))
+    if qa_refusal:
+        sys.stderr.write(f"[adt-ro] QA read exception NOT in effect: {qa_refusal}. "
+                         f"Every gate stays closed.\n")
 
     keep |= {name for name, _ in opened}
 
@@ -468,9 +586,15 @@ def build():
     for name, gate in opened:
         sys.stderr.write(
             f"[adt-ro] !! gate OPEN: {name} ({gate['var']}=true) — {gate['why']}.\n")
+    pins = _pinned_shut()
     for name, gate in closed:
-        sys.stderr.write(
-            f"[adt-ro] gate closed: {name} (set {gate['var']}=true to enable)\n")
+        if gate["var"] in pins or qa_refusal:
+            sys.stderr.write(
+                f"[adt-ro] gate PINNED SHUT by this project: {name} ({gate['var']}) — "
+                f"it cannot be opened here.\n")
+        else:
+            sys.stderr.write(
+                f"[adt-ro] gate closed: {name} (set {gate['var']}=true to enable)\n")
     sys.stderr.flush()
 
     # Tell the HTTP layer which absences are gates rather than deletions, so a
@@ -478,7 +602,13 @@ def build():
     # with adt_push. The stderr lines above only reach whoever started the
     # server; the agent making the call sees the response and nothing else.
     # Names only — the engine must not be able to open a gate, only describe one.
-    engine._HTTP_GATED_TOOLS = {name: dict(gate) for name, gate in closed}
+    # A refused QA exception is a pin too, with its own reason: "set it to true" would
+    # send the consultant to reopen a gate the connection or the date just closed.
+    engine._HTTP_GATED_TOOLS = {
+        name: ({**gate, "pinned": True,
+                "why": f"{qa_refusal} (the project's QA read exception does not hold)"}
+               if qa_refusal else {**gate, "pinned": gate["var"] in pins})
+        for name, gate in closed}
 
     # NTT Studio: bağlantı denetimi, kalan her aracın modül global'ine. Yalnızca
     # HTTP yolunu kapsıyor (araç getattr(engine, ad) ile bulunuyor); stdio yolu

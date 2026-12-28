@@ -8,6 +8,7 @@ import os
 import sys
 import io
 import re
+import time
 import xml.etree.ElementTree as ET
 
 # The console on a Turkish Windows machine is cp1254. Anything printed that is
@@ -54,6 +55,7 @@ from datetime import datetime
 from html import escape, unescape
 from pathlib import Path
 from typing import Optional, List, Dict, Any
+import write_gate
 from sap_adt_lib import (
     SAPADTClient,
     SAPObjectNotFoundError,
@@ -64,7 +66,9 @@ from sap_adt_lib import (
     get_explicit_working_dir,
     validate_sap_config
 )
+from ddic_source import structure_source, table_source, field_differences
 from object_types import (
+    adt_name,
     get_object_url,
     get_source_url,
     get_adt_type,
@@ -72,6 +76,54 @@ from object_types import (
     get_type_description,
     supports_creation
 )
+
+
+_LOCK_PARAM = re.compile(r"<enqu:lockParameter>.*?</enqu:lockParameter>", re.S)
+_LOCK_WANTED = re.compile(r"<enqu:parameterWanted>\s*(\w+)\s*</enqu:parameterWanted>")
+_LOCK_FIELD = re.compile(r"<enqu:fieldName>\s*([^<]*?)\s*</enqu:fieldName>")
+
+
+def lock_parameters_from_xml(xml: str) -> list:
+    """[(field, wanted)] of a lock object's ADT XML, in SAP's order."""
+    out = []
+    for block in _LOCK_PARAM.findall(xml or ""):
+        field, flag = _LOCK_FIELD.search(block), _LOCK_WANTED.search(block)
+        if field:
+            out.append((field.group(1).upper(), bool(flag) and flag.group(1).lower() == "true"))
+    return out
+
+
+def lock_xml_wanting(xml: str, wanted: list) -> str:
+    """The same XML with parameterWanted true for the fields in `wanted` and false for the rest."""
+    keep = {str(f).upper() for f in wanted}
+
+    def flip(m):
+        block = m.group(0)
+        field = _LOCK_FIELD.search(block)
+        flag = "true" if field and field.group(1).upper() in keep else "false"
+        return _LOCK_WANTED.sub(f"<enqu:parameterWanted>{flag}</enqu:parameterWanted>", block)
+
+    return _LOCK_PARAM.sub(flip, xml)
+
+
+def lock_parameter_report(params: list, wanted: list, why: str = "") -> dict:
+    """What ENQUEUE_ takes against what was asked; `warning` is empty only when they match."""
+    known = [f for f, _ in params]
+    got = [f for f, w in params if w]
+    missing = [f for f in wanted if f not in known]
+    extra = [f for f in got if f not in wanted]
+    notes = []
+    if missing:
+        notes.append(f"{', '.join(missing)} is not a key field of the primary table; SAP locks "
+                     f"on key fields only (a structure without keys: all its fields), so it is "
+                     f"not a lock parameter")
+    if extra:
+        notes.append(f"ENQUEUE_ also takes {', '.join(extra)}, which was not asked for; "
+                     f"untick them in SE11 (Lock parameter, column W) or leave them empty")
+    if why and (notes or not params):
+        notes.append(why)
+    return {"parameters": got, "requested": list(wanted), "extra": extra,
+            "missing": missing, "warning": "; ".join(notes)}
 
 
 class SAPClient:
@@ -100,6 +152,11 @@ class SAPClient:
                 self.debug_log_path = None
 
         self.adt_client = SAPADTClient()
+        try:                                # a login left open counts for 30 minutes (sap_signoff)
+            import sap_signoff
+            sap_signoff.at_exit(self.adt_client)
+        except ImportError:
+            pass
 
         # Source-drift baselines (v1.4.8): source_url -> normalized content hash captured
         # when THIS session reads an object (adt_get_source) or successfully pushes it.
@@ -146,6 +203,35 @@ class SAPClient:
 
         if self.debug_enabled and self.debug_log_path:
             self._debug(f"[DEBUG] debug log path: {self.debug_log_path}")
+
+    def source_drifted(self, source_url: str) -> bool:
+        """True: the active source is not the one this session read. False also when the
+        session never read it or it cannot be read now (push_object judges the same way)."""
+        base = self._source_baseline(source_url)
+        if not base:
+            return False
+        try:
+            live = self.adt_client.get_object_source(source_url, version='active')
+        except Exception:  # noqa: BLE001  # audit: empty-ok a new object has no active source yet
+            return False
+        import hashlib
+        return hashlib.sha256(self._norm_src(live).encode("utf-8")).hexdigest() != base
+
+    def rebase_source(self, source_url: str) -> None:
+        """After this session's own write: compare the next one with what SAP holds now.
+
+        When SAP still shows the text from before (activation failed, or not visible yet) the
+        baseline is dropped: kept, it would call this session's own change somebody else's."""
+        base = self._source_baselines.pop(source_url, None)
+        if not base:
+            return
+        try:
+            self.note_source_baseline(
+                source_url, self.adt_client.get_object_source(source_url, version='active'))
+        except Exception:  # noqa: BLE001  # audit: empty-ok no baseline = no comparison, as before
+            return
+        if self._source_baseline(source_url) == base:
+            del self._source_baselines[source_url]
 
     def _debug(self, message: str) -> None:
         if not self.debug_enabled:
@@ -315,6 +401,11 @@ class SAPClient:
 
         Falls back silently to requested_transport if the data preview API returns an
         error (e.g. HTTP 500 on systems where E071 is not accessible — see Bug 11).
+        The ghost refusals (rule: SAPValidationError 'GHOST-REDIRECT ...') are not
+        part of that fallback: they reach the caller.
+
+        Only this object's entries count: another type's object may carry the same name
+        (R3TR rows of another type are skipped; a function module is LIMU FUNC).
 
         History:
           - 2026-03-13 (Bug 9): Original — filtered E071~OBJECT='{name}' which is the
@@ -337,6 +428,11 @@ class SAPClient:
             obj_upper = object_name.upper()
             current_user = (getattr(self.adt_client, 'user', '') or '').upper()
             req_upper = (requested_transport or '').upper()
+            # E071/TADIR code of the type asked about ('' when unknown: any type).
+            try:
+                code = get_adt_type(object_type_str).split('/')[0] if object_type_str else ''
+            except ValueError:
+                code = ''
 
             # Pull TRKORR + STRKORR + AS4USER + PGMID + OBJECT so we can resolve
             # S→K and rank R3TR CLAS above LIMU shards.
@@ -380,6 +476,9 @@ class SAPClient:
                 owner = (users[i] if i < len(users) else '').upper()
                 pgmid = (pgmids[i] if i < len(pgmids) else '').upper()
                 otype = (objects[i] if i < len(objects) else '').upper()
+                if (code == 'FUNC' and otype != 'FUNC') or \
+                        (code and code != 'FUNC' and pgmid == 'R3TR' and otype != code):
+                    continue   # another type's object of the same name
                 # Resolve S→K: if this row's E070 has a parent, use the parent
                 k_parent = strkorr if strkorr else trkorr
                 candidates.append((k_parent, pgmid, otype, owner))
@@ -433,7 +532,7 @@ class SAPClient:
                 # IEDK937095, 2026-06-09 — the lock returns the ghost's CORRNR, so the
                 # no-CORRNR guard can't catch this case). Check the redirect target's
                 # description and REFUSE rather than follow a ghost.
-                ghost_desc = 'Generated Request for Change Recording'
+                from ghost_title import is_ghost_title
                 best_desc = ''
                 probe_error = ''
                 try:
@@ -444,9 +543,12 @@ class SAPClient:
                         best_desc = (_rows[0][0] or '').strip()
                 except Exception as _probe_exc:
                     probe_error = str(_probe_exc)[:200]
+                if not best_desc:
+                    # A system that keeps E07T from SQL still names the request here.
+                    best_desc = self._holding_requests(object_name, object_type_str).get(best.upper(), '')
                 # FAIL CLOSED. This used to be `except: pass -> fall through`, and
                 # on 2026-09-03 that is exactly what happened: the probe answered
-                # 500, best_desc stayed empty, '' != ghost_desc, and the push
+                # 500, best_desc stayed empty, '' was not the ghost title, and the push
                 # followed the redirect into NS4K900236 -- an auto-generated ghost
                 # -- while reporting success and ghost_prevented=false. The whole
                 # job of this guard is to stop a change landing somewhere the user
@@ -468,11 +570,11 @@ class SAPClient:
                         f"explicitly. If it is a 'Generated Request for Change "
                         f"Recording', clear the object out of it first.\n\n"
                         f"Nothing was pushed.")
-                if best_desc == ghost_desc:
+                if is_ghost_title(best_desc):
                     from sap_adt_lib import SAPValidationError
                     raise SAPValidationError(
                         f"GHOST-REDIRECT PREVENTED: {object_name} is currently recorded in "
-                        f"{best} — an auto-generated ghost ('{ghost_desc}'), not your "
+                        f"{best} — an auto-generated ghost ('{best_desc}'), not your "
                         f"transport {requested_transport}. Pushing now would land the change "
                         f"in the ghost while appearing to succeed.\n\n"
                         f"Fix first (then retry the push):\n"
@@ -487,15 +589,49 @@ class SAPClient:
             return best
 
         except Exception as e:
-            # The GHOST-REDIRECT refusal must NOT be swallowed by this resilience
-            # fallback — it is a deliberate abort, not a lookup failure.
+            # The GHOST-REDIRECT refusals must NOT be swallowed by this resilience
+            # fallback — they are deliberate aborts, not lookup failures. Matched on
+            # the common prefix: until 2026-12-04 only 'PREVENTED' was re-raised, so
+            # the fail-closed 'CHECK FAILED' refusal was dropped and the write went on.
             from sap_adt_lib import SAPValidationError as _SVE
-            if isinstance(e, _SVE) and 'GHOST-REDIRECT PREVENTED' in str(e):
+            if isinstance(e, _SVE) and 'GHOST-REDIRECT' in str(e):
                 raise
             if self.debug_enabled:
                 self._debug(f"[DEBUG] _find_existing_transport failed (will use requested transport): {str(e)[:120]}")
+            # The tables could not be read (a public cloud system may keep them from SQL).
+            # Without this a class held by a ghost was written into the ghost with ok:true
+            # (NS4 with SQL switched off, 2026-12-23).
+            self._refuse_ghost_holder(object_name, object_type_str, requested_transport)
 
         return requested_transport
+
+    def _holding_requests(self, object_name: str, object_type: str) -> Dict[str, str]:
+        """{request: title} of the requests holding the object, from SAP's transport check:
+        no table read. {} when nothing holds it or the check cannot be asked."""
+        try:
+            from object_types import get_object_url
+            check = self.adt_client.transport_check(get_object_url(object_name, object_type), link_up=True)
+        except Exception as exc:
+            check = {'ok': False, 'error': str(exc)}
+        if not check.get('ok'):
+            print(f"      [WARN] Transport check for {object_name} not answered: "
+                  f"{str(check.get('error'))[:160]}")
+            return {}
+        return {lock['trkorr'].upper(): lock.get('as4text') or '' for lock in check.get('locks') or []}
+
+    def _refuse_ghost_holder(self, object_name: str, object_type: str, requested: str) -> None:
+        """Raise when a generated request other than the one asked for holds the object."""
+        from ghost_title import is_ghost_title
+        from sap_adt_lib import SAPValidationError
+        for trkorr, title in self._holding_requests(object_name, object_type).items():
+            if trkorr != (requested or '').upper() and is_ghost_title(title):
+                raise SAPValidationError(
+                    f"GHOST-REDIRECT PREVENTED: {object_name} is recorded in {trkorr}, a request "
+                    f"SAP generated itself ('{title}'), not in {requested or 'a request you chose'}. "
+                    f"SAP would record this change there.\n\n"
+                    f"Fix first: adt_check_scatter {object_name} shows its entries; take them out of "
+                    f"{trkorr} (its task) with adt_remove_from_transport or in SE09, delete the empty "
+                    f"request with adt_delete_transport, then retry. Nothing was pushed.")
 
     def push_object(self, object_name: str, object_type: str = 'class', transport: Optional[str] = None, source_file: Optional[str] = None, ack_drop: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -644,13 +780,19 @@ class SAPClient:
                 return result
         # (2) DDIC table field DROP / RENAME / TYPE change → data loss. Diff the LIVE
         #     source; refuse a drop/retype unless the field is explicitly named in ack_drop.
+        #     Only a table that was ever activated can hold data. A new shell carries SAP's
+        #     template (key client : abap.clnt) and ADT serves it for version=active too, so
+        #     the first real definition was refused as a "retype" (NS4, 2026-12-16). DD02L
+        #     decides; when it cannot be read the guard stays on.
         if otype_l in ('table', 'tabl', 'structure', 'stru'):
             try:
                 live = self.adt_client.session.get(
-                    f"{self.adt_client.url}/sap/bc/adt/ddic/tables/{object_name.lower()}/source/main",
+                    f"{self.adt_client.url}/sap/bc/adt/ddic/tables/{adt_name(object_name)}/source/main",
                     headers={'Accept': 'text/plain'}, timeout=self.adt_client.timeout_short)
                 live_text = live.text if live.status_code == 200 else None
             except Exception:
+                live_text = None
+            if live_text and self._never_activated_ddic(object_name):
                 live_text = None
             if live_text:  # table exists → it's an ALTER, guard data loss
                 dropped, type_changed, _added = diff_ddic_fields(live_text, source_code)
@@ -722,9 +864,9 @@ class SAPClient:
         # one caller in the file. Checked against TADIR, not inferred from a
         # missing argument, so forgetting the transport on a real object is still
         # refused.
-        _local_obj = self._is_local_object(object_name)
+        _local_obj = self._is_local_object(object_name, object_type)
         if _local_obj:
-            print("\n[INFO] Local object ($TMP) - no transport applies.")
+            print("\n[INFO] Local object (its package records no changes) - no transport applies.")
             transport = None
         if not transport and not _local_obj:
             from sap_adt_lib import SAPValidationError as _SVE0
@@ -1157,8 +1299,8 @@ class SAPClient:
                     # pre-locks the class includes (LIMU CPUB/METH) in the request as an
                     # E071K object-lock, which then blocks the source PUT ("bloke edildi").
                     # Recovery: release, re-lock WITHOUT corrNr (so no include lock is
-                    # claimed at lock time), then PUT with corrNr as a QUERY PARAMETER —
-                    # the PUT's corrNr does the transport recording. This writes+activates
+                    # claimed at lock time), then the same PUT —
+                    # its corrNr does the transport recording. This writes+activates
                     # where the normal sequence 500s; create/lock/delete already work.
                     print(f"      [WARN] CTS include-lock on source-save (E071K).")
                     print(f"      [FALLBACK] Re-lock WITHOUT corrNr -> PUT with corrNr param (old-system path)...")
@@ -1171,8 +1313,7 @@ class SAPClient:
                     fb_lock = self.adt_client.lock_object(
                         object_url, transport=None, allow_no_transport=True)
                     self.adt_client.set_object_source(
-                        source_url, source_code, fb_lock, effective_transport,
-                        prefer_param_transport=True)
+                        source_url, source_code, fb_lock, effective_transport)
                     lock_handle = fb_lock
                     result['source_uploaded'] = True
                     print(f"      [OK] Source uploaded via old-system fallback")
@@ -1365,10 +1506,10 @@ class SAPClient:
                 try:
                     ghosts = self.adt_client.find_ghost_transports()
                     if ghosts:
-                        print(f"\n[WARNING] The following ghost transports were likely created by this failed push:")
-                        for t in ghosts:
-                            print(f"  {t} — delete in SE10")
-                        print(f"[HINT] Open SE10, select each transport above and delete it")
+                        print("\n[WARNING] SAP created these requests of yours by itself since yesterday "
+                              "(nobody chose them); this failed push may have "
+                              f"made one: {', '.join(ghosts)}")
+                        print("[HINT] Open SE10 and delete the ones that hold no objects")
                 except Exception:
                     pass
 
@@ -1455,7 +1596,7 @@ class SAPClient:
         print(f"{'=' * 70}\n")
 
         # Get package path
-        package_path = f"/sap/bc/adt/packages/{package.lower()}"
+        package_path = f"/sap/bc/adt/packages/{adt_name(package)}"
 
         try:
             result = self.adt_client.create_object(
@@ -1501,7 +1642,7 @@ class SAPClient:
         from guardrails import require_writable, reject_standard_delete, GuardrailViolation
         try:
             require_writable(what=f"delete {object_type}")
-            reject_standard_delete(object_name)
+            reject_standard_delete(object_name, object_type)
         except GuardrailViolation as gv:
             print(f"\n[BLOCKED] {gv}")
             return False
@@ -1540,9 +1681,9 @@ class SAPClient:
             # 2026-09-03: the same $TMP class refused with a pin and deleted
             # without one. TADIR decides; a pinned transport cannot make a local
             # object transportable, so it is dropped rather than consulted.
-            _local = self._is_local_object(object_name)
+            _local = self._is_local_object(object_name, object_type)
             if _local:
-                print("      Local object ($TMP) — no transport applies.")
+                print("      Local object (its package records no changes) — no transport applies.")
                 transport = None
             print(f"      corrNr (transport passed to lock): "
                   f"{transport or ('[none — local object]' if _local else '[NONE — ghost transport risk!]')}")
@@ -1845,7 +1986,7 @@ class SAPClient:
         try:
             adt = self.adt_client
             r = adt.session.get(
-                f"{adt.url}/sap/bc/adt/packages/{package_name.lower()}",
+                f"{adt.url}/sap/bc/adt/packages/{adt_name(package_name)}",
                 # v2 is what /sap/bc/adt/discovery declares for this collection.
                 # v1 answers 406 for EVERY package, present or not -- the same
                 # wrong-media-type trap _ddic_exists warns about, where a 406 reads
@@ -1869,8 +2010,10 @@ class SAPClient:
             package_name: Package name
 
         Returns:
-            List of objects
+            List of objects. The packages under this one are not in it: their names are
+            left in `self.last_subpackages`.
         """
+        self.last_subpackages = []
         print(f"Fetching contents of package: {package_name}\n")
         if self.debug_enabled:
             self._debug(f"[DEBUG] list_package_contents local_base: {self.local_base}")
@@ -1954,11 +2097,14 @@ class SAPClient:
                                      'DEVC/DL', 'DEVC/DS', 'DEVC/DT', 'DEVC/OC', 'DEVC/OI', 'DEVC/WO']
                         should_skip = any(obj_type.startswith(skip) for skip in skip_types)
 
+                        if obj_type == 'DEVC/K' and obj_name and obj_name != package_name.upper():
+                            self.last_subpackages.append(obj_name)
+
                         if name and obj_type and not should_skip:
                             objects.append({
                                 'name': name,
                                 'type': obj_type,
-                                'uri': f'/sap/bc/adt/{obj_type.lower().replace("/", "/")}s/{name.lower()}',
+                                'uri': f'/sap/bc/adt/{obj_type.lower().replace("/", "/")}s/{adt_name(name)}',
                                 'description': description
                             })
 
@@ -2058,6 +2204,21 @@ class SAPClient:
             return None
         return pending.strip() != active.strip()
 
+    def _check_context(self, object_name: str, object_type: str) -> Optional[str]:
+        """The main program an include is checked in (its first, as SAP lists them), or None.
+
+        Only an include needs one; without it SAP answers "Select a master program" and checks
+        nothing. An include nothing uses, or a lookup that fails, gets None: SAP then says
+        notProcessed and the check reports not measured, as before -- never clean.
+        """
+        if normalize_object_type(object_type) != 'include':
+            return None
+        try:
+            mains = self.adt_client.include_main_programs(object_name)
+        except Exception:  # noqa: BLE001 -- no context is the old, honest answer
+            return None
+        return (mains[0].get('uri') or None) if mains else None
+
     def syntax_check_source(self, object_name: str, object_type: str, source: str) -> Dict[str, Any]:
         """Compile `source` as if it were the object's main source, WITHOUT writing it.
 
@@ -2068,7 +2229,8 @@ class SAPClient:
         from abap_lines import wrap_long_lines
         object_url = get_object_url(object_name, object_type)
         source, _, _ = wrap_long_lines(source)
-        run = self.adt_client.check_run(object_url, 'inactive', content=source)
+        context = self._check_context(object_name, object_type)
+        run = self.adt_client.check_run(object_url, 'inactive', content=source, context=context)
         return {
             'valid': {'clean': True, 'errors': False}.get(run['verdict']),
             'errors': [{'message': e['message'], 'line': e['line'], 'column': e['column']}
@@ -2114,10 +2276,12 @@ class SAPClient:
 
         try:
             pending = self._has_pending_version(object_url)
-            run = self.adt_client.check_run(object_url, 'inactive' if pending is not False else 'active')
+            context = self._check_context(object_name, object_type)
+            run = self.adt_client.check_run(object_url, 'inactive' if pending is not False else 'active',
+                                            context=context)
             if pending is None and run['verdict'] == 'not_measured' and run.get('status') == 'notProcessed':
                 # could not tell whether a version is pending, and SAP says none: check the active one
-                run = self.adt_client.check_run(object_url, 'active')
+                run = self.adt_client.check_run(object_url, 'active', context=context)
             result = {
                 'valid': {'clean': True, 'errors': False}.get(run['verdict']),
                 'errors': [{'message': e['message'], 'line': e['line'], 'column': e['column'],
@@ -2174,7 +2338,7 @@ class SAPClient:
     def activate_objects(self, objects: list) -> Dict[str, Any]:
         """Activate several objects in ONE activation, so SAP orders them itself.
 
-        `objects`: [{'name': ..., 'object_type': ...}, ...]
+        `objects`: [{'name': ..., 'object_type': ..., 'function_group'?: ...}, ...]
 
         Activating a dependency chain one call at a time fails on whichever object
         comes first while its dependencies are still inactive, and SAP words that
@@ -2190,8 +2354,17 @@ class SAPClient:
             otype = (obj.get('object_type') or 'class').strip()
             if not name:
                 continue
-            seeds.append((name.upper(), get_object_url(name, otype)))
-            resolved.append({'name': name.upper(), 'object_type': otype})
+            # A function module and a function-group include live under their group:
+            # {'object_type': 'function' | 'include', 'function_group': 'ZFG'}.
+            group = (obj.get('function_group') or '').strip()
+            if group and otype.lower() in ('include', 'incl', 'prog/i'):
+                url = (f'/sap/bc/adt/functions/groups/{adt_name(group)}'
+                       f'/includes/{adt_name(name)}')
+            else:
+                url = get_object_url(name, otype, function_group=group or None)
+            seeds.append((name.upper(), url))
+            resolved.append({'name': name.upper(), 'object_type': otype,
+                             **({'function_group': group.upper()} if group else {})})
         if not seeds:
             return {'success': False, 'objects': [],
                     'errors': [{'message': 'no objects given', 'type': 'E'}]}
@@ -2351,16 +2524,15 @@ class SAPClient:
             try:
                 xml = self.adt_client.user_transports(user, modifiable_only=modifiable_only)
                 root = ET.fromstring(xml)
-            except Exception as e:
+            except Exception:
                 if modifiable_only:
-                    # ADT endpoint failed for the modifiable branch — fall back to E070.
-                    try:
-                        xml = self.adt_client.user_transports_from_table(user, status_filter='D')
-                        root = ET.fromstring(xml)
-                    except Exception:
-                        continue
-                else:
-                    continue
+                    # The endpoint failed for the branch a push needs: read E070 instead. If
+                    # that fails too, raise -- "you have no open request" is a wrong answer.
+                    for row in self.adt_client.open_requests_from_table(user):
+                        if row['number'] not in seen:
+                            seen.add(row['number'])
+                            transports.append(row)
+                continue
             for tr in root.findall('.//{%s}request' % ns_uri):
                 transport_id = tr.get('{%s}number' % ns_uri)
                 if not transport_id or transport_id in seen:
@@ -2412,7 +2584,8 @@ class SAPClient:
         visible to the user, each carrying owner/status/desc — so for a destructive
         delete we read ownership + status straight from there (the E070 freestyle-SQL
         path is restricted on some systems). Returns {number, owner, status,
-        description} or None if the transport is not found/visible.
+        description} or None if the transport is not found/visible. Raises when neither
+        branch of the list could be read.
         """
         trkorr = (transport or '').upper()
         if not trkorr:
@@ -2422,11 +2595,13 @@ class SAPClient:
         # branch, no filter returns the RELEASED branch. Search modifiable first (the
         # delete target), then released (so a released transport is correctly reported
         # as not-modifiable rather than not-found).
+        failures = []
         for modifiable_only in (True, False):
             try:
                 xml = self.adt_client.user_transports(modifiable_only=modifiable_only)
                 root = ET.fromstring(xml)
-            except Exception:
+            except Exception as exc:
+                failures.append(exc)
                 continue
             for el in root.iter():  # requests AND tasks both carry tm:number/owner/status/desc
                 num = el.get('{%s}number' % ns_uri)
@@ -2441,6 +2616,8 @@ class SAPClient:
                         # impossible to check against the request's actual target.
                         'target': (el.get('{%s}target' % ns_uri) or ''),
                     }
+        if len(failures) == 2:
+            raise failures[0]   # nothing was read: "it does not exist" would be a guess
         return None
 
     def find_object_transports(self, object_name: str) -> Dict[str, Dict[str, Any]]:
@@ -2532,8 +2709,7 @@ class SAPClient:
     def _request_owner(self, trkorr: str) -> str:
         """AS4USER of THIS request — not of its tasks. Empty string when unknown.
 
-        `_transport_request_owners` in sap_adt_lib looks like the helper for this and
-        is not: its `WHERE TRKORR = x OR STRKORR = x` returns the request's owner AND
+        Asking `WHERE TRKORR = x OR STRKORR = x` would return the request's owner AND
         every task owner beneath it. On a shared request that set contains both the
         lead and me, so "am I in it" answers yes for a request I do not own — the
         exact conflation this exists to avoid.
@@ -2549,10 +2725,12 @@ class SAPClient:
         data = (rows or {}).get('data') or []
         return (str(data[0][0]).upper() if data and data[0] else '')
 
-    def _is_local_object(self, object_name: str) -> bool:
-        """True when TADIR puts this object in a local package ($TMP and friends).
+    def _is_local_object(self, object_name: str, object_type: str = '') -> bool:
+        """True when SAP records no changes for this object: TADIR puts it in a package that
+        takes no request ($..., delivery unit LOCAL, or TDEVC-KORRFLAG blank -- the create
+        gate's rule, write_gate.package_delivery_unit).
 
-        Asked before deleting without a transport. A local object HAS no transport
+        Asked before push, delete and class-include writes. A local object HAS no transport
         and SAP returns no CORRNR for its lock, so the two guards that protect real
         objects turn into a dead end: with a transport the ghost guard refuses, and
         without one `lock_object` answers `[TRANSPORT REQUIRED]`. The engine could
@@ -2560,17 +2738,81 @@ class SAPClient:
         had no way to remove them (run 3 / COMPARISON3, gap 5).
 
         Looked up rather than inferred from "no transport was passed", so a caller
-        who simply forgot the transport on a real object is still refused.
+        who simply forgot the transport on a real object is still refused. TADIR is read
+        for the object's own type: a name is unique per type only (a $TMP data definition
+        and a recording package can share one). Every row found must be local.
 
         Conservative on failure: unknown means NOT local, so the guards stay on.
         """
         try:
-            rows = self.run_sql_query(
-                f"SELECT devclass FROM tadir WHERE obj_name = '{_sq(object_name.upper())}'", 2)
+            where = f"obj_name = '{_sq(object_name.upper())}'"
+            if object_type:
+                where += (" AND pgmid = 'R3TR' AND object = "
+                          f"'{get_adt_type(object_type).split('/')[0]}'")
+            rows = self.run_sql_query(f"SELECT devclass FROM tadir WHERE {where}", 10)
+            packages = [str(row[0] or '').strip() for row in (rows or {}).get('data') or []]
+            return bool(packages) and all(self.package_takes_no_request(p) for p in packages)
         except Exception:  # audit: empty-ok False keeps every guard on (unknown = not local)
             return False
-        data = (rows or {}).get('data') or []
-        return bool(data and data[0] and str(data[0][0]).startswith('$'))
+
+    def package_takes_no_request(self, package: str) -> bool:
+        """$..., or a package SAP records no changes in (the create gate's rule,
+        write_gate.package_delivery_unit). Unknown -- including a failed lookup -- is False."""
+        name = (package or '').strip().upper()
+        if name.startswith('$'):
+            return True
+        if not name:
+            return False
+        try:
+            unit = write_gate.package_delivery_unit(self.run_sql_query, _sq(name))
+        except Exception:  # audit: empty-ok False keeps every guard on (unknown = not local)
+            return False
+        return str(unit or '').upper() == 'LOCAL'
+
+    def resolve_write_transport(self, targets, transport: Optional[str] = None,
+                                owners=None) -> Dict[str, Any]:
+        """The request a write into EXISTING object(s) goes to, chosen as push chooses it and
+        before anything is sent. Without one SAP picks: it opens a request of its own
+        ('Generated Request for Change Recording') and records the object in it.
+
+        targets: [(name, type)] that decide whether a request applies at all -- all of them in
+        packages that take none: none. owners: [(name, type)] whose E071 entry says where the
+        change already lives (defaults to targets). Order: explicit transport > the request
+        that already holds it (ghost-checked) > the session pin > refuse.
+
+        Returns {'transport': str|None, 'local': bool}, or {'refusal': <tool answer>}."""
+        targets = [(str(n).strip().upper(), t) for n, t in targets if str(n or '').strip()]
+        if targets and all(self._is_local_object(n, t) for n, t in targets):
+            return {'transport': None, 'local': True}
+        if (transport or '').strip():
+            return {'transport': transport.strip().upper(), 'local': False}
+        pinned = getattr(self, 'session_transport', None) or ''
+
+        from sap_adt_lib import SAPValidationError
+        for name, otype in (owners or targets):
+            try:
+                found = self._find_existing_transport(str(name).strip().upper(), otype, '')
+            except SAPValidationError as exc:
+                return {'refusal': {'ok': False, 'error': 'ghost_redirect_prevented',
+                                    'error_type': 'GhostRedirectPrevented', 'message': str(exc),
+                                    'sent': False}}
+            if found:
+                if pinned and found.upper() != pinned.upper():
+                    print(f"      [INFO] {name} is recorded in {found}; using it, not the "
+                          f"pinned {pinned}.")
+                return {'transport': found, 'local': False}
+        if pinned:
+            return {'transport': pinned, 'local': False}
+        what = ', '.join(sorted({n for n, _ in targets})) or 'the object'
+        return {'refusal': {
+            'ok': False, 'error': 'no_transport_resolved', 'error_type': 'NoTransportResolved',
+            'message': (f"No transport for {what}: none was passed, no modifiable request of yours "
+                        f"holds it and no session transport is pinned. Left to SAP, this write "
+                        f"would be recorded in a request it opens itself. Nothing was sent."),
+            'fix': ("pass transport=<an open request you own> (adt_list_transports), or pin it "
+                    "once with adt_set_transport after the user has confirmed the number. If the "
+                    "object does not exist yet, check its name and its function group."),
+            'sent': False}}
 
     def _package_of(self, object_name: str) -> str:
         """TADIR package, or '' when it cannot be read.
@@ -2971,7 +3213,7 @@ class SAPClient:
         typeName looks perfectly normal until activation.
         """
         import re as _re
-        url = f'/sap/bc/adt/ddic/dataelements/{name.lower()}'
+        url = f'/sap/bc/adt/ddic/dataelements/{adt_name(name)}'
         adt = self.adt_client
 
         def _patch(xml: str, tag: str, value: str) -> str:
@@ -3023,7 +3265,7 @@ class SAPClient:
                          ('longFieldLabel', long_label),
                          ('headingFieldLabel', heading_label)):
             if val:
-                xml = _patch(xml, tag, val)
+                xml = _patch(xml, tag, escape(val))
 
         # Refresh, do not merely ensure. The GET above runs on the same stateful
         # session and can leave the cached token stale; the lock then answers 403
@@ -3040,7 +3282,7 @@ class SAPClient:
             headers={**stateful, 'Accept': (
                 'application/vnd.sap.as+xml;charset=UTF-8;q=0.8;'
                 'dataname=com.sap.adt.lock.result, application/*;q=0.8')},
-            timeout=60)
+            params={'corrNr': transport} if transport else None, timeout=60)
         m = _re.search(r'<LOCK_HANDLE>([^<]+)</LOCK_HANDLE>', lock.text or '')
         if lock.status_code != 200 or not m:
             return {'ok': False, 'error': 'lock_failed',
@@ -3048,6 +3290,9 @@ class SAPClient:
         handle = m.group(1)
 
         try:
+            refusal = adt.write_lock_refusal(lock.text, transport, name.upper()) if transport else ''
+            if refusal:
+                return {'ok': False, 'error': 'transport_refused', 'message': refusal}
             params = {'lockHandle': handle}
             if transport:
                 params['corrNr'] = transport
@@ -3188,6 +3433,14 @@ class SAPClient:
             print(f"  Transport: {transport}")
         print(f"{'=' * 70}\n")
 
+        self.last_ddic_result = {}
+        try:
+            structure_source(name, description, fields)   # refuse a bad field list before SAP
+        except ValueError as e:
+            print(f"\n[ERROR] {e}")
+            self.last_ddic_result = {'ok': False, 'error': str(e)}
+            return False
+
         try:
             result = self.adt_client.create_structure(
                 name=name.upper(),
@@ -3198,11 +3451,10 @@ class SAPClient:
             )
 
             if result.get('success'):
-                print(f"\n[OK] Structure created successfully")
+                print(f"\n[OK] Structure shell created")
                 print(f"     URL: {result.get('object_url')}")
-                print(f"\n     NOTE: Structure must be activated before use!")
-                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/structures/{name.lower()}')")
-                return True
+                return self._write_ddic_fields(name, 'structure', fields, transport,
+                                               structure_source(name, description, fields))
             else:
                 print(f"\n[ERROR] {result.get('message')}")
                 return False
@@ -3285,6 +3537,16 @@ class SAPClient:
             print(f"  Transport: {transport}")
         print(f"{'=' * 70}\n")
 
+        self.last_ddic_result = {}
+        if fields and not ref_structure:
+            try:
+                table_source(name, description, fields, table_category=table_category,
+                             delivery_class=delivery_class, data_maintenance=data_maintenance)
+            except ValueError as e:
+                print(f"\n[ERROR] {e}")
+                self.last_ddic_result = {'ok': False, 'error': str(e)}
+                return False
+
         try:
             result = self.adt_client.create_table(
                 name=name.upper(),
@@ -3299,11 +3561,17 @@ class SAPClient:
             )
 
             if result.get('success'):
-                print(f"\n[OK] Table created successfully")
+                print(f"\n[OK] Table shell created")
                 print(f"     URL: {result.get('object_url')}")
-                print(f"\n     NOTE: Table must be activated before use!")
-                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/tables/{name.lower()}')")
-                return True
+                if ref_structure or not fields:
+                    print(f"\n     NOTE: Table must be activated before use!")
+                    print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/tables/{adt_name(name)}')")
+                    return True
+                return self._write_ddic_fields(
+                    name, 'table', fields, transport,
+                    table_source(name, description, fields, table_category=table_category,
+                                 delivery_class=delivery_class,
+                                 data_maintenance=data_maintenance))
             else:
                 print(f"\n[ERROR] {result.get('message')}")
                 return False
@@ -3311,6 +3579,59 @@ class SAPClient:
         except Exception as e:
             print(f"\n[ERROR] {str(e)}")
             return False
+
+    def _never_activated_ddic(self, name: str) -> bool:
+        """True only when DD02L answers and has no active row for the name (a fresh shell)."""
+        try:
+            rows = self.run_sql_query(
+                f"SELECT as4local FROM dd02l WHERE tabname = '{_sq(name.upper())}' "
+                f"AND as4local = 'A'", 5)
+        except Exception:
+            return False
+        if not isinstance(rows, dict) or 'data' not in rows:
+            return False
+        return not (rows.get('data') or [])
+
+    def _write_ddic_fields(self, name: str, kind: str, fields: list,
+                           transport: Optional[str], source: str) -> bool:
+        """Push the definition of a just-created structure/table and read its fields back.
+
+        SAP keeps only its skeleton from the create request (NS4, 2026-12-16), so the
+        fields go in as source through the normal push (lock, PUT, activate, unlock).
+        The result, with a `warning` when the active fields are not the requested ones,
+        is in self.last_ddic_result."""
+        import tempfile
+        res = {'ok': False, 'name': name.upper(), 'type': kind, 'fields': [], 'warning': ''}
+        self.last_ddic_result = res
+        fd, path = tempfile.mkstemp(suffix='.ddl')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(source)
+            push = self.push_object(name.upper(), kind, transport=transport, source_file=path)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        if not push.get('success'):
+            res['error'] = (f"the {kind} shell exists but its fields were not written: "
+                            f"{push.get('error') or 'push failed'}")
+            print(f"\n[ERROR] {res['error']}")
+            return False
+        rows = self.run_sql_query(
+            f"SELECT fieldname, position FROM dd03l WHERE tabname = '{name.upper()}' "
+            f"AND as4local = 'A' ORDER BY position", 200) or {}
+        got = [str(r[0] or '').strip() for r in (rows.get('data') or [])
+               if r and not str(r[0] or '').startswith('.')]
+        res['fields'] = got
+        res['warning'] = field_differences(fields, got)
+        res['ok'] = True
+        if res['warning']:
+            print(f"\n[WARNING] {kind} {name.upper()} is active but its fields are not "
+                  f"the ones asked for: {res['warning']}")
+        else:
+            print(f"\n[OK] {kind} {name.upper()} active with {len(got)} field(s): {', '.join(got)}")
+        return True
 
     def create_ddic_shell(self, name: str, object_type: str, description: str,
                           package: str, transport: Optional[str] = None) -> bool:
@@ -3431,7 +3752,7 @@ class SAPClient:
         Also returns the binding triple, which is what a transfer copies rather
         than classifies (names do not reliably indicate V2 vs V4).
         """
-        url = f"{self.adt_client.url}/sap/bc/adt/businessservices/bindings/{name.lower()}"
+        url = f"{self.adt_client.url}/sap/bc/adt/businessservices/bindings/{adt_name(name)}"
         r = self.adt_client.session.get(
             url, headers=self.adt_client._get_headers(self.adt_client.SRVB_CT,
                                                       self.adt_client.SRVB_CT),
@@ -3463,6 +3784,43 @@ class SAPClient:
                                       body) or [None, ''])[1],
                 'master_system': attr('adtcore:masterSystem')}
 
+    ODATA_PREFIXES = ('/sap/opu/odata/', '/sap/opu/odata4/')
+    ODATA_BODY_MAX = 200_000
+
+    def odata_get(self, path: str, accept: str = 'application/json') -> dict:
+        """GET one Gateway OData URL on this system. READ ONLY -- GET is the only verb.
+
+        Added 2026-12-18 for the Fiori RFC contract check: a DPC_EXT that passes the
+        ABAP checks can still answer a bad filter with a 500, page without a count or
+        drop the RFC's messages, and only a real request shows it. The path must be a
+        Gateway path on the connected host (/sap/opu/odata/ or /sap/opu/odata4/), never
+        a full URL, so the tool reaches nothing but an OData service of this system.
+        """
+        p = (path or '').strip()
+        if (not p.startswith(self.ODATA_PREFIXES) or '://' in p or '..' in p
+                or any(c in p for c in '\r\n\t ')):
+            return {'ok': False, 'error': 'bad_path',
+                    'message': 'path must start with /sap/opu/odata/ or /sap/opu/odata4/, '
+                               'be relative to this system and carry no spaces '
+                               '(encode them as %20)'}
+        url = f"{self.adt_client.url}{p}"
+        headers = {k: v for k, v in self.adt_client._get_headers(accept).items()
+                   if k.lower() != 'x-sap-adt-sessiontype'}
+        r = self.adt_client._stateless_request('GET', url, headers=headers,
+                                               timeout=self.adt_client.timeout_short)
+        text = r.text or ''
+        keep = {}
+        for h in ('content-type', 'sap-message', 'dataserviceversion', 'odata-version',
+                  'etag', 'sap-metadata-last-modified'):
+            v = r.headers.get(h)
+            if v:
+                keep[h] = v
+        # ok = the request was made and answered; a 4xx/5xx is data (http_ok false),
+        # because an error answer is often the thing under test and must reach a file.
+        return {'ok': True, 'http_ok': r.status_code < 400, 'status': r.status_code,
+                'path': p, 'headers': keep, 'truncated': len(text) > self.ODATA_BODY_MAX,
+                'body': text[:self.ODATA_BODY_MAX]}
+
     def unpublish_service_binding(self, name: str, odata_version: str = 'V4') -> dict:
         """Withdraw a binding's local service endpoint, then VERIFY it went.
 
@@ -3482,19 +3840,7 @@ class SAPClient:
         print(f"\n  Unpublishing service binding {name.upper()} ({odata_version})...")
         out = self.adt_client.unpublish_service_binding(name, odata_version=odata_version)
 
-        verified = None
-        try:
-            r = self.adt_client.session.get(
-                f"{self.adt_client.url}/sap/bc/adt/businessservices/bindings/{name.lower()}",
-                headers=self.adt_client._get_headers(self.adt_client.SRVB_CT,
-                                                     self.adt_client.SRVB_CT),
-                timeout=self.adt_client.timeout_short)
-            if r.status_code == 200:
-                import re as _re
-                m = _re.search(r'srvb:published="([^"]*)"', r.text or '')
-                verified = (m.group(1).lower() == 'true') if m else None
-        except Exception:
-            verified = None
+        verified = self._binding_published(name, want=False if out.get('unpublished') else None)
         out['verified_published'] = verified
         print(f"  [{out.get('severity')}] {out.get('short_text')}"
               f"  (srvb:published on the object = {verified})")
@@ -3517,23 +3863,33 @@ class SAPClient:
         print(f"\n  Publishing service binding {name.upper()} ({odata_version})...")
         out = self.adt_client.publish_service_binding(name, odata_version=odata_version)
 
-        verified = None
-        try:
-            r = self.adt_client.session.get(
-                f"{self.adt_client.url}/sap/bc/adt/businessservices/bindings/{name.lower()}",
-                headers=self.adt_client._get_headers(self.adt_client.SRVB_CT,
-                                                     self.adt_client.SRVB_CT),
-                timeout=self.adt_client.timeout_short)
-            if r.status_code == 200:
-                import re as _re
-                m = _re.search(r'srvb:published="([^"]*)"', r.text or '')
-                verified = (m.group(1).lower() == 'true') if m else None
-        except Exception:
-            verified = None
+        verified = self._binding_published(name, want=True if out.get('published') else None)
         out['verified_published'] = verified
         print(f"  [{out.get('severity')}] {out.get('short_text')}"
               f"  (srvb:published on the object = {verified})")
         return out
+
+    def _binding_published(self, name: str, want: Optional[bool] = None) -> Optional[bool]:
+        """`srvb:published` read off the binding; None when it could not be read.
+
+        Read a second time when it contradicts `want`: the flag can lag behind the job."""
+        found = None
+        for again in (False, True):
+            if again:
+                time.sleep(3)
+            try:
+                r = self.adt_client.session.get(
+                    f"{self.adt_client.url}/sap/bc/adt/businessservices/bindings/{adt_name(name)}",
+                    headers=self.adt_client._get_headers(self.adt_client.SRVB_CT,
+                                                         self.adt_client.SRVB_CT),
+                    timeout=self.adt_client.timeout_short)
+                m = re.search(r'srvb:published="([^"]*)"', r.text or '') if r.status_code == 200 else None
+                found = (m.group(1).lower() == 'true') if m else None
+            except Exception:  # audit: empty-ok None = could not be read, and the tool says so
+                found = None
+            if want is None or found is None or found == want:
+                break
+        return found
 
     def create_cds_view(self, name: str, cds_source: str, description: str,
                         package: str, transport: Optional[str] = None) -> bool:
@@ -3606,7 +3962,7 @@ class SAPClient:
                 print(f"\n[OK] CDS view created successfully")
                 print(f"     URL: {result.get('object_url')}")
                 print(f"\n     NOTE: CDS view must be activated before use!")
-                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/ddl/sources/{name.lower()}')")
+                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/ddl/sources/{adt_name(name)}')")
                 return True
             else:
                 print(f"\n[ERROR] {result.get('message')}")
@@ -3620,7 +3976,9 @@ class SAPClient:
 
     def create_table_type(self, name: str, row_type: str, description: str,
                          package: str, transport: Optional[str] = None,
-                         access_type: str = 'standard', key_kind: str = 'nonUnique') -> bool:
+                         access_type: str = 'standard', key_kind: str = 'nonUnique',
+                         key_definition: str = 'standard',
+                         key_components: Optional[list] = None) -> bool:
         """
         Create a Table Type (TTYP) in SAP
 
@@ -3667,7 +4025,7 @@ class SAPClient:
 <ttyp:tableType xmlns:ttyp="http://www.sap.com/dictionary/tabletype"
                 xmlns:adtcore="http://www.sap.com/adt/core"
                 adtcore:name="{name.upper()}"
-                adtcore:description="{description}">
+                adtcore:description="{escape(description)}">
     <adtcore:packageRef adtcore:name="{package.upper()}"/>
     <ttyp:rowType>
         <ttyp:typeKind>dictionaryType</ttyp:typeKind>
@@ -3727,13 +4085,14 @@ class SAPClient:
             # same file. Fixed by wiring it in here so every caller gets it for free.
             filled = self.set_table_type_content(
                 name, row_type=row_type, description=description,
-                access_type=access_type, key_kind=key_kind, transport=transport)
+                access_type=access_type, key_kind=key_kind, transport=transport,
+                key_definition=key_definition, key_components=key_components)
             if not filled.get('ok'):
                 print(f"\n[ERROR] shell created but content not written: "
                       f"{filled.get('message')}")
                 return False
             print(f"[OK] content written - row type {filled.get('row_type')}")
-            print(f"     Activate with: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/tabletypes/{name.lower()}')")
+            print(f"     Activate with: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/tabletypes/{adt_name(name)}')")
             return True
 
         except Exception as e:
@@ -3746,8 +4105,17 @@ class SAPClient:
                                description: str = '',
                                access_type: str = 'standard',
                                key_kind: str = 'nonUnique',
-                               transport: Optional[str] = None) -> dict:
-        """Write a table type's ROW TYPE. The create does not keep it.
+                               transport: Optional[str] = None,
+                               key_definition: str = 'standard',
+                               key_components: Optional[list] = None) -> dict:
+        """Write a table type's ROW TYPE and primary key. The create does not keep them.
+
+        key_definition: standard (the default key) | rowType (the whole row) |
+        keyComponents (the fields in key_components, in that order). Until
+        2026-12-15 the key was always written as `standard` with no fields, so a
+        sorted or hashed type lost its key: a class passing one to
+        /ui2/cl_json=>name_mappings (HASHED UNIQUE KEY abap) no longer activated
+        (DAD -> NR4), and the same happened on NS4.
 
         Third member of the same family as data elements and message classes: the
         create POST is accepted, returns 201, and stores none of the content. A
@@ -3763,7 +4131,7 @@ class SAPClient:
         so only the values differ.
         """
         import re as _re
-        url = f'/sap/bc/adt/ddic/tabletypes/{name.lower()}'
+        url = f'/sap/bc/adt/ddic/tabletypes/{adt_name(name)}'
         adt = self.adt_client
 
         cur = adt.session.get(f'{adt.url}{url}',
@@ -3808,7 +4176,24 @@ class SAPClient:
                       '<ttyp:decimals>000000</ttyp:decimals></ttyp:builtInType>',
                       xml, count=1, flags=_re.S)
         xml = setel(xml, 'accessType', access_type)
-        xml = setel(xml, 'kind', key_kind)
+        key_components = [str(c).strip().upper() for c in (key_components or []) if str(c).strip()]
+        if key_components and key_definition == 'standard':
+            key_definition = 'keyComponents'
+        if key_definition == 'keyComponents' and not key_components:
+            return {'ok': False, 'error': 'key_components_missing',
+                    'message': 'key_definition keyComponents needs the key fields'}
+        pk = _re.search(r'<ttyp:primaryKey\b.*?</ttyp:primaryKey>', xml, flags=_re.S)
+        if pk:
+            block = setel(pk.group(0), 'definition', key_definition)
+            block = setel(block, 'kind', key_kind)
+            comps = ''.join(f'<ttyp:component ttyp:name="{c}"/>' for c in key_components)
+            new_comps = (f'<ttyp:components ttyp:isVisible="true">{comps}</ttyp:components>'
+                         if comps else '<ttyp:components/>')
+            block = _re.sub(r'<ttyp:components\b[^>]*/>|<ttyp:components\b[^>]*>.*?</ttyp:components>',
+                            new_comps, block, count=1, flags=_re.S)
+            xml = xml[:pk.start()] + block + xml[pk.end():]
+        else:
+            xml = setel(xml, 'kind', key_kind)
 
         # Refresh AFTER the GET: the read leaves the cached token stale and the
         # lock then answers 403, which reads like a permissions problem.
@@ -3821,13 +4206,16 @@ class SAPClient:
             headers={**stateful, 'Accept': (
                 'application/vnd.sap.as+xml;charset=UTF-8;q=0.8;'
                 'dataname=com.sap.adt.lock.result, application/*;q=0.8')},
-            timeout=60)
+            params={'corrNr': transport} if transport else None, timeout=60)
         m = _re.search(r'<LOCK_HANDLE>([^<]+)</LOCK_HANDLE>', lock.text or '')
         if lock.status_code != 200 or not m:
             return {'ok': False, 'error': 'lock_failed',
                     'message': f'{lock.status_code}: {(lock.text or "")[:300]}'}
         handle = m.group(1)
         try:
+            refusal = adt.write_lock_refusal(lock.text, transport, name.upper()) if transport else ''
+            if refusal:
+                return {'ok': False, 'error': 'transport_refused', 'message': refusal}
             params = {'lockHandle': handle}
             if transport:
                 params['corrNr'] = transport
@@ -3857,7 +4245,18 @@ class SAPClient:
             return {'ok': False, 'error': 'content_not_stored',
                     'message': f'row type reads back as {landed!r}, expected '
                                f'{row_type.upper()!r}'}
-        return {'ok': True, 'row_type': landed}
+        back = _re.search(r'<ttyp:primaryKey\b.*?</ttyp:primaryKey>', after.text or '', flags=_re.S)
+        back = back.group(0) if back else ''
+        got_def = _re.search(r'<ttyp:definition>([^<]*)</ttyp:definition>', back)
+        got_comps = [c.upper() for c in _re.findall(r'<ttyp:component\s+ttyp:name="([^"]*)"', back)]
+        if (got_def.group(1) if got_def else '') != key_definition or (
+                key_definition == 'keyComponents' and got_comps != key_components):
+            return {'ok': False, 'error': 'key_not_stored',
+                    'message': f'primary key reads back as '
+                               f'{(got_def.group(1) if got_def else "")!r} {got_comps}, '
+                               f'expected {key_definition!r} {key_components}'}
+        return {'ok': True, 'row_type': landed, 'key_definition': key_definition,
+                'key_components': got_comps}
 
     # ------------------------------------------------------------------
     # Message classes (MSAG)
@@ -3865,7 +4264,7 @@ class SAPClient:
     MSAG_CONTENT_TYPE = 'application/vnd.sap.adt.mc.messageclass+xml'
 
     def _msag_url(self, name: str) -> str:
-        return f'{self.adt_client.url}/sap/bc/adt/messageclass/{name.upper()}'
+        return f'{self.adt_client.url}/sap/bc/adt/messageclass/{adt_name(name, upper=True)}'
 
     def _build_msag_xml(self, name: str, description: str, package: str,
                         messages=None, language: Optional[str] = None) -> str:
@@ -3878,12 +4277,8 @@ class SAPClient:
         this — it has to be in the body.
         """
         lang = (language or self.adt_client.language or 'EN').upper()[:2]
-        rows = ''
-        for m in (messages or []):
-            num = str(m.get('number', '')).zfill(3)
-            rows += (f'\n  <mc:messages mc:msgno="{escape(num, quote=True)}"'
-                     f' mc:msgtext="{escape(str(m.get("text", "")), quote=True)}"'
-                     f' mc:selfexplainatory="true" mc:documented="false"/>')
+        import message_class
+        rows = message_class.rows_xml(messages)
         return (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass"\n'
@@ -3912,8 +4307,8 @@ class SAPClient:
         if resp.status_code != 200:
             return {'ok': False, 'error': f'{resp.status_code}: {resp.text[:300]}'}
         body = resp.text or ''
-        msgs = [{'number': n, 'text': unescape(t)} for n, t in
-                re.findall(r'mc:msgno="(\d+)"\s+mc:msgtext="([^"]*)"', body)]
+        import message_class
+        msgs = message_class.parse(body)
         def attr(a):
             m = re.search(rf'{a}="([^"]*)"', body)
             return unescape(m.group(1)) if m else ''
@@ -3924,9 +4319,51 @@ class SAPClient:
                 'language': attr('adtcore:masterLanguage') or attr('adtcore:language'),
                 'messages': sorted(msgs, key=lambda m: m['number'])}
 
+    def _msag_master_language(self, name: str) -> str:
+        """T100A-MASTERLANG as an ISO code ('TR'), '' when it cannot be read.
+
+        The class's own master language (what SE91 uses). ADT's GET reports TADIR's,
+        and the two disagree on a class created in a transportable package with the
+        logon language different from the class's (NS4, 2026-11-19: T100A 'T',
+        TADIR 'E', GET masterLanguage="EN").
+        """
+        try:
+            res = self.run_sql_query(
+                "SELECT T002~LAISO FROM T100A INNER JOIN T002 ON T002~SPRAS = T100A~MASTERLANG "
+                f"WHERE T100A~ARBGB = '{name.upper()}'", max_rows=1)
+        except Exception:  # a system without free SQL: the GET's answer stands
+            return ''
+        rows = (res or {}).get('data') or []
+        cell = rows[0][0] if rows and rows[0] else ''
+        return str(cell or '').strip().upper()[:2]
+
+    def _msag_in_language(self, current: dict, language: str) -> Optional[dict]:
+        """`current` with the texts stored in `language`; None when they cannot be read.
+
+        ADT's GET answers in the logon language and a running session ignores any other
+        one, while the PUT carries every text. Adding one English message from a Turkish
+        logon therefore replaced the class's English texts with the Turkish ones
+        (NS4, 2026-12-23). A text the language does not have stays as ADT shows it.
+        """
+        def rows(columns: str, table: str) -> list:
+            return self.run_sql_query(
+                f"SELECT {columns} FROM {table} INNER JOIN T002 ON T002~SPRAS = {table}~SPRSL "
+                f"WHERE {table}~ARBGB = '{current['name']}' AND T002~LAISO = '{language}'",
+                max_rows=1000)['data']
+        try:
+            texts = {str(r[0]).strip(): str(r[1]) for r in rows('T100~MSGNR, T100~TEXT', 'T100')}
+            title = rows('T100T~ARBGB, T100T~STEXT', 'T100T')
+        except Exception:  # no free SQL here; the caller refuses
+            return None
+        return {**current,
+                'description': str(title[0][1]) if title else current['description'],
+                'messages': [{**m, 'text': texts.get(m['number'], m['text'])}
+                             for m in current['messages']]}
+
     def set_message_class_messages(self, name: str, messages: list,
                                    transport: Optional[str] = None,
-                                   replace: bool = False) -> dict:
+                                   replace: bool = False,
+                                   language: Optional[str] = None) -> dict:
         """Write message texts into an existing message class.
 
         Three things make this work, and each one cost a wrong conclusion first:
@@ -3950,12 +4387,32 @@ class SAPClient:
         if not current.get('ok'):
             return {'ok': False, 'error': 'read_failed', 'message': current.get('error')}
 
-        merged = {} if replace else {m['number']: m['text'] for m in current['messages']}
-        for m in messages:
-            merged[str(m.get('number', '')).zfill(3)] = str(m.get('text', ''))
-        rows = [{'number': n, 'text': t} for n, t in sorted(merged.items())]
+        # The language the texts are stored under (T100-SPRSL follows the body):
+        # the caller's, else the class's own master language, else what the GET says.
+        lang = ((language or '').strip().upper()[:2]
+                or self._msag_master_language(name)
+                or current.get('language'))
+        logon = (self.adt_client.language or '').strip().upper()[:2]
+        if lang and lang != logon and current['messages']:
+            current = self._msag_in_language(current, lang)
+            if current is None:
+                return {'ok': False, 'error': 'language_texts_unreadable',
+                        'message': (f'{name.upper()} keeps its texts in {lang} and this connection logs '
+                                    f'on in {logon or "another language"}; the {lang} texts could not be '
+                                    'read, and saving would replace them. Nothing was written. Set '
+                                    f'ADT_SAP_LANGUAGE={lang} for this work, or use SE91.')}
 
-        url = f'/sap/bc/adt/messageclass/{name.lower()}'
+        # Each re-sent message carries SAP's own flags: the defaults delete its long text.
+        import message_class
+        rows = message_class.merge(current['messages'], messages, replace)
+        clash = message_class.conflicts(rows)
+        if clash:
+            return {'ok': False, 'error': 'message_flags_conflict',
+                    'message': (f"{name.upper()}: message(s) {', '.join(clash)} are marked both "
+                                'self-explanatory and documented; saving could delete their long '
+                                'text. Check them in SE91. Nothing was written.')}
+
+        url = f'/sap/bc/adt/messageclass/{adt_name(name)}'
         token = self.adt_client.fetch_csrf_token(force_refresh=True)
         stateful = {**self.adt_client._get_headers(), 'X-CSRF-Token': token,
                     'X-sap-adt-sessiontype': 'stateful'}
@@ -3965,7 +4422,8 @@ class SAPClient:
 
         resp = self.adt_client.session.post(
             f'{self.adt_client.url}{url}?_action=LOCK&accessMode=MODIFY',
-            headers=lock_headers, timeout=60)
+            headers=lock_headers, params={'corrNr': transport} if transport else None,
+            timeout=60)
         m = re.search(r'<LOCK_HANDLE>(.*?)</LOCK_HANDLE>', resp.text or '', re.DOTALL)
         if not m:
             hint = ''
@@ -3977,8 +4435,12 @@ class SAPClient:
         lock_handle = m.group(1)
 
         try:
+            refusal = (self.adt_client.write_lock_refusal(resp.text, transport, name.upper())
+                       if transport else '')
+            if refusal:
+                return {'ok': False, 'error': 'transport_refused', 'message': refusal}
             xml = self._build_msag_xml(name, current['description'], current['package'],
-                                       rows, current.get('language'))
+                                       rows, lang)
             params = {'lockHandle': lock_handle}
             if transport:
                 params['corrNr'] = transport
@@ -4002,11 +4464,18 @@ class SAPClient:
         # Read it back. On this object type there is no other way to know: a text
         # stored under a blank language key looks correct until the program runs.
         after = self.get_message_class(name)
+        if after.get('messages') and lang and lang != logon:
+            after = self._msag_in_language(after, lang) or after
+        lost = message_class.lost_long_texts(rows, after['messages']) if after.get('ok') else []
+        if lost:
+            return {'ok': False, 'error': 'long_text_lost', 'written': len(rows),
+                    'message': (f"The texts of {name.upper()} were written, but message(s) "
+                                f"{', '.join(lost)} no longer show a long text. Check them in SE91.")}
         return {'ok': True, 'written': len(rows),
-                'language': after.get('language'),
+                'language': lang,
                 'messages': after.get('messages', []),
                 'message': (f"{len(rows)} message(s) in {name.upper()}, "
-                            f"language {after.get('language') or '(BLANK — wrong)'}")}
+                            f"language {lang or '(BLANK — wrong)'}")}
 
     # Dead ends from the investigation, so they are not repeated:
     #   * The collection POST accepts <mc:messages> and silently drops them — the
@@ -4107,10 +4576,15 @@ class SAPClient:
             self.adt_client.fetch_csrf_token()
 
             url = f'{self.adt_client.url}/sap/bc/adt/messageclass'
+            # sap-language = the class's language, not the logon one. Measured on NS4
+            # 2026-11-19: with a transport, SAP writes TADIR-MASTERLANG from this
+            # header while T100A-MASTERLANG comes from the body -- TR in the body, EN
+            # logon gave T100A 'T' and TADIR 'E', the GET then reported EN and the
+            # follow-up write stored every message under E. In $TMP both said T.
             headers = {
                 'Authorization': self.adt_client._get_auth_header(),
                 'sap-client': self.adt_client.client,
-                'sap-language': self.adt_client.language,
+                'sap-language': (language or self.adt_client.language or 'EN').upper()[:2],
                 'X-CSRF-Token': self.adt_client.csrf_token,
                 'Content-Type': 'application/vnd.sap.adt.messageclass.v2+xml',
                 'Accept': '*/*'
@@ -4167,6 +4641,16 @@ class SAPClient:
                                      lock_fields=['CUSTOMER_ID'],
                                      transport='IEDK934921')
         """
+        # The same namespace reading as push and delete (EZ.../EY... is the customer's):
+        # create was the one path with no check, so it accepted a standard E... name.
+        from guardrails import require_writable, require_customer_namespace, GuardrailViolation
+        try:
+            require_writable(what="create lock object")
+            require_customer_namespace(name, what="lockobject")
+        except GuardrailViolation as gv:
+            print(f"\n[BLOCKED] {gv}")
+            return False
+
         print(f"\n{'=' * 70}")
         print(f"  Creating Lock Object: {name}")
         print(f"{'=' * 70}")
@@ -4178,6 +4662,7 @@ class SAPClient:
             print(f"  Transport: {transport}")
         print(f"{'=' * 70}\n")
 
+        self.last_lock_parameters = {}
         try:
             self.adt_client.fetch_csrf_token()
 
@@ -4208,7 +4693,7 @@ class SAPClient:
 <enqu:lockobject xmlns:enqu="http://www.sap.com/adt/ddic/enqu"
                  xmlns:adtcore="http://www.sap.com/adt/core"
                  adtcore:name="{name.upper()}"
-                 adtcore:description="{description}">
+                 adtcore:description="{escape(description)}">
     <adtcore:packageRef adtcore:name="{package.upper()}"/>
     <enqu:content>
         <enqu:allowRFC>{allow_rfc_str}</enqu:allowRFC>
@@ -4233,6 +4718,10 @@ class SAPClient:
             if response.status_code in [200, 201]:
                 print(f"\n[OK] Lock object created successfully")
                 print(f"     Generated functions: ENQUEUE_{name.upper()}, DEQUEUE_{name.upper()}")
+                self.last_lock_parameters = self._narrow_lock_parameters(
+                    name, package, lock_fields, transport)
+                if self.last_lock_parameters.get("warning"):
+                    print(f"\n[WARNING] {self.last_lock_parameters['warning']}")
                 return True
             else:
                 print(f"\n[ERROR] {response.status_code}: {response.text[:500]}")
@@ -4241,6 +4730,55 @@ class SAPClient:
         except Exception as e:
             print(f"\n[ERROR] {str(e)}")
             return False
+
+    # SAP ignores the lockParameters of the create POST: it makes EVERY key field of the
+    # primary table a parameter -- and every field of a key-less structure. Measured on NS4
+    # (2026-12-16) and on NR4, where lock_fields=['CHARG'] on a structure gave a six-
+    # parameter ENQUEUE_. A PUT with parameterWanted=false on the others is honoured
+    # (DD27S then holds the one field, as SE11 makes it), so the request is narrowed after
+    # the create and read back; whatever still differs is returned as a warning.
+    def _narrow_lock_parameters(self, name: str, package: str, lock_fields: list,
+                                transport: Optional[str]) -> Dict[str, Any]:
+        adt = self.adt_client
+        path = f"/sap/bc/adt/ddic/lockobjects/sources/{name.lower()}"
+        mime = 'application/vnd.sap.adt.lockobjects.v1+xml'
+        wanted = [str(f).upper() for f in lock_fields]
+
+        def read():
+            r = adt._request_with_csrf_retry(
+                'get', f"{adt.url}{path}", headers={**adt._get_headers(), 'Accept': mime},
+                timeout=60)
+            return r.text if r.status_code == 200 else None
+
+        try:
+            xml = read()
+            if xml is None:
+                return lock_parameter_report([], wanted, "the lock object could not be read back")
+            report = lock_parameter_report(lock_parameters_from_xml(xml), wanted)
+            if not report["extra"] or report["missing"]:
+                return report
+            local = str(package or "").startswith("$")
+            if not transport and not local:
+                return lock_parameter_report(
+                    lock_parameters_from_xml(xml), wanted,
+                    "no transport to lock the object with, so the extra parameters stay")
+            handle = adt.lock_object(path, transport=transport, allow_no_transport=local)
+            try:
+                params = {'lockHandle': handle}
+                if transport:
+                    params['corrNr'] = transport
+                put = adt._request_with_csrf_retry(
+                    'put', f"{adt.url}{path}",
+                    headers={**adt._get_headers(), 'Content-Type': mime, 'Accept': mime},
+                    params=params, data=lock_xml_wanting(xml, wanted).encode('utf-8'),
+                    timeout=60)
+            finally:
+                adt.unlock_object(path, handle)
+            after = read()
+            why = "" if put.status_code in (200, 204) else f"SAP refused the change (HTTP {put.status_code})"
+            return lock_parameter_report(lock_parameters_from_xml(after or xml), wanted, why)
+        except Exception as exc:
+            return lock_parameter_report([], wanted, f"the lock parameters could not be checked: {exc}")
 
     def run_sql_query(self, query: str, max_rows: int = 100) -> Optional[Dict[str, Any]]:
         """
@@ -4359,14 +4897,18 @@ constants:
                 types_and_constants=types_and_constants,
                 description=description,
                 package_name=package,
-                transport=transport
+                transport=transport,
+                local=not transport and self.package_takes_no_request(package)
             )
 
             if result.get('success'):
+                if result.get('existed'):
+                    print(f"\n[INFO] {result.get('message')}")
+                    return True
                 print(f"\n[OK] Type group created successfully")
                 print(f"     URL: {result.get('object_url')}")
                 print(f"\n     NOTE: Type group must be activated before use!")
-                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/typegroups/{name.lower()}')")
+                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/ddic/typegroups/{adt_name(name)}')")
                 return True
             else:
                 print(f"\n[ERROR] {result.get('message')}")
@@ -4435,14 +4977,18 @@ constants:
                 name=name.upper(),
                 description=description,
                 package_name=package,
-                transport=transport
+                transport=transport,
+                local=not transport and self.package_takes_no_request(package)
             )
 
             if result.get('success'):
+                if 'already exists' in str(result.get('message')):
+                    print(f"\n[INFO] {result.get('message')}")
+                    return True
                 print(f"\n[OK] Function group created successfully")
                 print(f"     URL: {result.get('object_url')}")
                 print(f"\n     NOTE: Function group must be activated before use!")
-                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/functions/groups/{name.lower()}')")
+                print(f"     Run: adt_client.activate_object('{name.upper()}', '/sap/bc/adt/functions/groups/{adt_name(name)}')")
                 return True
             else:
                 print(f"\n[ERROR] {result.get('message')}")
@@ -4620,7 +5166,7 @@ constants:
             return None
 
     def run_atc_check(self, object_name: str, object_type: str = 'class',
-                      variant: str = 'DEFAULT') -> Optional[Dict[str, Any]]:
+                      variant: str = 'DEFAULT', include_exempted: bool = False) -> Optional[Dict[str, Any]]:
         """
         Run ATC (ABAP Test Cockpit) code quality checks
 
@@ -4639,7 +5185,8 @@ constants:
 
         try:
             object_url = get_object_url(object_name, object_type)
-            result = self.adt_client.run_atc_check(object_url, variant=variant)
+            result = self.adt_client.run_atc_check(object_url, variant=variant,
+                                                   include_exempted=include_exempted)
             return result
         except Exception as e:
             # Re-raise so run_atc_check.py's structured handler surfaces the real
@@ -4663,7 +5210,8 @@ constants:
                       (best-effort; omitted from the result if unavailable)
 
         Returns:
-            Dict: {ok, object, passed, failed, errors, alerts, duration, coverage?}
+            Dict: {ok, object, passed, failed, errors, alerts, duration, coverage?,
+            warning?, skipped_classes?}. ok is False when SAP's answer could not be read.
         """
         object_url = get_object_url(object_name, object_type)
         type_desc = get_type_description(object_type)
@@ -4681,16 +5229,23 @@ constants:
         total = passed + failed
         alerts = result.get('alerts', [])
 
-        if total == 0:
-            print("[WARN] No ABAP Unit test methods found for this object.")
-        elif failed:
+        if result.get('unreadable'):
+            message = (f"SAP answered the ABAP Unit run, but {result['unreadable']}. Whether any "
+                       "test ran is not known; do not record this as a result.")
+            print(f"[ERROR] {message}")
+            return {'ok': False, 'error': 'unreadable_result', 'object': object_name,
+                    'message': message}
+
+        if result.get('warning'):
+            print(f"[WARN] {result['warning']}")
+        if failed:
             print(f"[FAIL] {failed} of {total} test method(s) failed")
             for a in alerts[:10]:
                 print(f"  - {a.get('location', '')}: {a.get('title', '')}")
             if len(alerts) > 10:
                 print(f"  ... and {len(alerts) - 10} more")
-        else:
-            print(f"[OK] All {passed} test method(s) passed")
+        elif total:
+            print(f"[OK] All {passed} executed test method(s) passed")
 
         out = {
             'ok': True,
@@ -4701,13 +5256,16 @@ constants:
             'alerts': alerts,
             'duration': result.get('duration'),
         }
+        for key in ('warning', 'skipped_classes'):
+            if result.get(key):
+                out[key] = result[key]
         if result.get('coverage') is not None:
             out['coverage'] = result['coverage']
         return out
 
     def list_inactive_objects(self) -> Optional[List[Dict]]:
         """
-        List all inactive (not yet activated) objects
+        List the logged-on user's inactive (not yet activated) objects
 
         Returns:
             List of dicts with 'name', 'type', 'uri', 'user', or None on error
@@ -4889,9 +5447,12 @@ constants:
         try:
             from abap_lines import wrap_long_lines
             source, n_wrapped, n_stuck = wrap_long_lines(source)
+            # TADIR alone decides, as in push and delete: `(not transport) and ...`
+            # was the 2026-09-03 bug there -- a pinned transport switched it off.
+            local = self._is_local_object(class_name, 'class')
             result = self.adt_client.write_class_include(
                 class_name=class_name.upper(), include=include, source=source,
-                transport=transport)
+                transport=transport, local=local)
             if n_wrapped:
                 result['lines_wrapped'] = n_wrapped
             if n_stuck:

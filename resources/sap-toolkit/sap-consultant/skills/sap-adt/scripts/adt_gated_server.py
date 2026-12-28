@@ -155,6 +155,10 @@ SERBEST = {
     "adt_jobs", "adt_include_main_programs", "adt_deletion_check", "adt_revision_diff",
     "adt_text_elements", "adt_find_definition", "adt_transport_diff", "adt_spool_list",
     "adt_spool_read",
+    # 2026-12-28 kit senkronu: BAdI/exit arama (yalnız depo tabloları), OData GET (iş verisi;
+    # QA/PRD'de motor GR_PII onayı ister, burası DEV + teknik danışman) ve dump bırakmayan
+    # çalışma hataları (IDoc, tRFC/qRFC, güncelleme, SLG1, Gateway; salt okurda GATED).
+    "adt_find_enhancement", "adt_odata", "adt_runtime_errors",
 }
 # 2026-11-12: bu yüzeyde HİÇ kaydedilmeyen araçlar. İkisi de kaynağı motorun içinde
 # geçici bir dosyada düzenleyip adt_push'a veriyor: kalite kapısı o dosyanın incelemesini
@@ -171,6 +175,8 @@ TRANSPORT_ONAYLI = {
     "adt_create_table_type", "adt_create_function_group", "adt_write_function_module",
     "adt_create_service_binding", "adt_create_ddic_shell", "adt_create", "adt_activate",
     "adt_create_service_definition", "adt_write_class_include", "adt_write_text_elements",
+    # 2026-12-28: fonksiyon grubu include'u (kaynak, kalite kapısı) ve nesne açıklaması.
+    "adt_write_function_group_include", "adt_set_description",
 }
 HER_SEFER = {
     "adt_clear_lock", "adt_unpublish_service_binding", "adt_publish_service_binding",
@@ -178,21 +184,32 @@ HER_SEFER = {
     "adt_create_transport", "adt_delete_transport",
     # Ölmüş motor süreçlerinin SAP oturumlarını kapatır (kilitleri bırakır).
     "adt_leftover_sessions",
+    # 2026-12-28: var olan bir isteğin altında görev açar (başkasının isteği olabilir).
+    "adt_add_transport_task",
 }
 S, T_O, H_S = "SERBEST", "TRANSPORT_ONAYLI", "HER_SEFER"
 # Mod argümanına göre sınıf. Tanınmayan mod HER_SEFER; eksik/boş mod ayrıca reddedilir.
+# 2026-12-28 kit senkronu: screen_tool / adobe_tool modları. CHECK üreteç FM'inin var olup
+# olmadığına bakar, hiçbir şey kurmaz; INSTALL açık kurulumdur ($TMP, her seferinde pencere);
+# STATUS_GENERATE programa GUI durumu yazar; RENDER ADS'e PDF çizdirir, saklamaz.
 KARMA = {
-    "adt_generate_screen": ("mode", str.upper, {"READ": S, "WRITE": T_O, "DELETE": H_S}),
+    "adt_generate_screen": ("mode", str.upper, {
+        "READ": S, "STATUS_READ": S, "CHECK": S,
+        "WRITE": T_O, "STATUS_GENERATE": T_O,
+        "DELETE": H_S, "INSTALL": H_S}),
     "adt_generate_adobe": ("mode", str.upper, {
-        "READ": S, "STATUS": S, "GET_PARAMS": S, "GET_LAYOUT": S, "RTTI_DEBUG": S,
-        "WRITE": T_O, "SET_LAYOUT": T_O, "SET_PARAMS": T_O, "SYNC_CONTEXT": T_O,
-        "DELETE": H_S}),
+        "READ": S, "STATUS": S, "GET_PARAMS": S, "GET_LAYOUT": S, "GET_CONTEXT": S,
+        "RTTI_DEBUG": S, "CHECK": S, "RENDER": S,
+        "WRITE": T_O, "SET_LAYOUT": T_O, "SET_LAYOUT_TYPE": T_O, "SET_PARAMS": T_O,
+        "SYNC_CONTEXT": T_O,
+        "DELETE": H_S, "INSTALL": H_S}),
     "adt_message_class": ("action", str.lower, {"read": S, "create": T_O, "write": T_O}),
 }
 # Okuma modu da üreteç FM'ini çağırır; FM yoksa motor onu $TMP'ye kurar (bkz. _generator_install).
 GENERATOR_TOOLS = ("adt_generate_screen", "adt_generate_adobe")
 # Doğru geçildiğinde pencerede ayrıca uyarı olarak gösterilen yıkıcı bayraklar.
-DESTRUCTIVE_FLAGS = ("recreate", "replace", "recursive", "remove_locked_objects")
+# `add_task` (2026-12-28): motor yazarken nesnenin başkasına ait isteğinde danışmana görev açar.
+DESTRUCTIVE_FLAGS = ("recreate", "replace", "recursive", "remove_locked_objects", "add_task")
 _ISLEM_RE = re.compile(r"^[A-Za-z_]{1,40}$")
 # gated_collect._zip_nesneler'in ZIP'teki tipe uyguladığı biçim.
 _R3TR_RE = re.compile(r"^[A-Z0-9]{4}$")
@@ -669,7 +686,15 @@ def make_wrapper(arac: str, orig):
         bound.apply_defaults()
         args = dict(bound.arguments)
         info = None
-        if sinif == S and arac in GENERATOR_TOOLS:
+        mode = str(args.get("mode") or "").strip().upper() if arac in GENERATOR_TOOLS else ""
+        if mode == "INSTALL":
+            # Açık kurulum: program/form yok, pencere üreteç FM'ini gösterir.
+            try:
+                info = gc.collect_generator(gc.generator_fm(arac, args))
+            except gc.CollectError as exc:
+                return _fail(exc.reason, exc.message)
+        elif sinif == S and arac in GENERATOR_TOOLS and mode != "CHECK":
+            # CHECK yalnız bakar, eksik üreteci kurmaz; diğer okumalar kurabilir.
             info, refused = _generator_install(arac, args)
             if refused:
                 return refused
@@ -841,7 +866,7 @@ def axet_rfc_uret(fm: str, params: dict, kaynak_dosyasi: str = "") -> dict:
             paket = p["paket"] if p["paket"] is not None else mevcut
             if paket is None:
                 return _fail("paket_gerekli", f"{o['ad']} SAP'ta yok ve paket verilmedi; tahmin edilmez.")
-            if mevcut is not None and o["tip"] in ("TRAN", "ENHO", "SXCI", "FUGR") and mevcut != paket:
+            if mevcut is not None and o["tip"] in ("TRAN", "ENHO", "SXCI", "FUGR", "SHI3", "VCLS", "NROB")                     and mevcut != paket:
                 return _fail("paket_uyusmazligi",
                              f"{o['tip']} {o['ad']} SAP'ta {mevcut} paketinde, çağrı {paket} diyor.")
             nesneler.append({"ad": o["ad"], "tip": o["tip"], "paket": paket, "yeni": mevcut is None})
@@ -877,7 +902,7 @@ def axet_rfc_uret(fm: str, params: dict, kaynak_dosyasi: str = "") -> dict:
         if not ok:
             return _fail("uretec_kurulamadi", msg)
 
-    if ru.FMS[fm][2]:  # yalnız okuyan FM: pencere yok
+    if ru.FMS[fm][2] or p.get("oku"):  # yalnız okuyan FM ya da okuma modu: pencere yok
         return {"ok": True, "rfc": ru.post(_rfc_adt(), fm, params)}
     try:
         refused = quality_gate(arac, info, pd)
