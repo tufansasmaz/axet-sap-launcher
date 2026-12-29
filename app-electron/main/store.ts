@@ -426,4 +426,15 @@ export function saveSystemComment(serviceUuid: string, comment: string): AppConf
   return saveConfig({ systemComments });
 }
 
+export function saveSystemLanguage(serviceUuid: string, language: string): AppConfig {
+  const current = loadConfig();
+  const systemLanguages = { ...(current.systemLanguages ?? {}) };
+  if (language.trim().length > 0) {
+    systemLanguages[serviceUuid] = language.trim().toUpperCase();
+  } else {
+    delete systemLanguages[serviceUuid];
+  }
+  return saveConfig({ systemLanguages });
+}
+
 

@@ -441,7 +441,7 @@ export function canOpenInSapLogon(service: SapService): boolean {
   return Boolean(service.type !== "BTP/CLOUD" && service.host && service.port);
 }
 
-export async function openInSapLogon(service: SapService, sapShcutOverride?: string | null): Promise<SapLogonOpenResult> {
+export async function openInSapLogon(service: SapService, sapShcutOverride?: string | null, language?: string): Promise<SapLogonOpenResult> {
   const route = buildDirectRoute(service);
   if (!route) {
     appLog("sapLogon.eksikHostPort", { host: service.host, port: service.port });
@@ -469,8 +469,15 @@ export async function openInSapLogon(service: SapService, sapShcutOverride?: str
   // Başlatma hatası eşzamansız da gelebilir (yetki/politika engeli);
   // dinleyicisiz bir `error` olayı yığın izi penceresi açıyordu (bkz.
   // detachedSpawn.ts).
+  // SAPgui.exe pozisyonel argümanları: routeString instanceNr [client] [user] [password] [language]
+  // Client/user/password boş geçiliyor — SAP GUI kendi logon ekranını gösteriyor.
+  // Language: kullanıcının sistem başına seçtiği dil (ör. "EN", "TR").
+  const sapGuiArgs = language
+    ? [route.routeString, route.instanceNr, "", "", "", language]
+    : [route.routeString, route.instanceNr];
+
   let spawnError = "";
-  const started = spawnDetached(sapGuiPath, [route.routeString, route.instanceNr], { stdio: "ignore", windowsHide: false }, (err) => {
+  const started = spawnDetached(sapGuiPath, sapGuiArgs, { stdio: "ignore", windowsHide: false }, (err) => {
     spawnError = err.message;
     appLog("sapLogon.spawnHata", { hata: (err as Error).message });
   });

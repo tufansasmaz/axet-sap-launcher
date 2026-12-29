@@ -408,6 +408,12 @@ export interface AppConfig {
   samlIdpOrigins?: Record<string, string[]>;
   connectionHistory: ConnectionHistoryEntry[];
   systemTiers: Record<string, SystemTier>;
+  /**
+   * Sistem (service uuid) başına hatırlanan SAP oturum dili (ör. "EN", "TR").
+   * lastCredentials'tan BAĞIMSIZ: başarısız bağlantı ya da yalnızca SAP GUI
+   * açışı da dili burada günceller.
+   */
+  systemLanguages?: Record<string, string>;
   systemComments: Record<string, string>;
   /** Danışman rolü — kurulacak skill setini belirler. Bir kez sorulur. */
   skillProfile: SkillProfile | null;
