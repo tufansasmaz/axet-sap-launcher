@@ -16,7 +16,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { axetExeCheck } from "./axetExe";
 import { mt } from "./i18n";
 import type { AxetChatActivity, AxetChatProgress, AxetModelEntry } from "../shared/types";
-import { noteUpdateLine } from "./axetCodeVersion";
+import { axetCodeVersion, compareVersions, noteUpdateLine } from "./axetCodeVersion";
 import { axetSpawnEnv } from "./axetSpawnEnv";
 import {
   finishAuthFailure,
@@ -123,8 +123,12 @@ export function safeAgentName(agent: string | null | undefined): string | null {
   return name && name.length <= 60 && isSafeArg(name) ? name : null;
 }
 
-export function buildRunArgs(args: Pick<HeadlessTurnArgs, "cwd" | "model" | "resumeId" | "agent">): string[] {
-  const out = ["run", "-v", "-q", "--output-format", "json"];
+export function buildRunArgs(args: Pick<HeadlessTurnArgs, "cwd" | "model" | "resumeId" | "agent"> & { axetVersion?: string | null }): string[] {
+  // --trust-project: proje deposunda kayıtlı ajanların (1.6.0+) yüklenmesi için.
+  // 1.5.x ve öncesinde bilinmeyen bayrak hatası veriyordu — sürüm denetimi zorunlu.
+  const ver = args.axetVersion !== undefined ? args.axetVersion : axetCodeVersion();
+  const trustProject = ver != null && compareVersions(ver, "1.6.0") >= 0;
+  const out = ["run", "-v", "-q", "--output-format", "json", ...(trustProject ? ["--trust-project"] : [])];
   if (args.resumeId) out.push("--resume", args.resumeId);
   out.push("-c", args.cwd);
   const agent = safeAgentName(args.agent);

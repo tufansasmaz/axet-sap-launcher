@@ -507,7 +507,18 @@ const api = {
     const listener = (_event: unknown, chatId: string) => callback(chatId);
     ipcRenderer.on("chat:open", listener);
     return () => ipcRenderer.removeListener("chat:open", listener);
-  }
+  },
+
+  // Y4: Pencere kapanmadan önce anlık kayıt. Ana süreç `window:request-flush`
+  // gönderiyor; renderer senkron olarak kaydedip `chatSessions:flushed` ile
+  // onaylıyor. `close` olayı `event.preventDefault()` ile erteleniyor; bu
+  // onay gelince ya da 2 s geçince pencere kalıcı olarak kapatılıyor.
+  onWindowRequestFlush: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("window:request-flush", listener);
+    return () => ipcRenderer.removeListener("window:request-flush", listener);
+  },
+  chatSessionsFlushed: () => ipcRenderer.send("chatSessions:flushed"),
 };
 
 contextBridge.exposeInMainWorld("api", api);

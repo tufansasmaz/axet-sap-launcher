@@ -72,3 +72,37 @@ describe("ChatBubble yarıda kalan cevap", () => {
     expect(screen.getByText(/uygulama kapandığında/)).toBeTruthy();
   });
 });
+
+describe("ChatBubble hata balonu ipucu (görev 3)", () => {
+  // Hata balonunda ham teknik metin yerine sınıfa göre anlaşılır ipucu
+  // gösterilmeli; ham metin "Ayrıntılar" açılabilir bölümüne gömülmeli.
+  it("429 hatasında rateLimit ipucu, ham metin details içinde", () => {
+    const { container } = renderBubble(answer({ error: true, content: "API Error: 429 Too Many Requests" }));
+    // ipucu mevcut ve sınıfa özgü içerik taşıyor
+    const hint = container.querySelector("[data-testid='error-hint']");
+    expect(hint).toBeTruthy();
+    expect(hint?.textContent).toMatch(/kota|sınır|rate|limit/i);
+    // ham metin details içinde gömülü
+    const details = container.querySelector("details");
+    expect(details).toBeTruthy();
+    expect(details?.textContent).toContain("API Error: 429 Too Many Requests");
+  });
+
+  it("yetki hatasında auth ipucu", () => {
+    const { container } = renderBubble(answer({ error: true, content: "API Error: 401 unauthorized: invalid API key" }));
+    const hint = container.querySelector("[data-testid='error-hint']");
+    expect(hint?.textContent).toMatch(/kimlik|yetki|oturum/i);
+  });
+
+  it("ağ hatasında network ipucu", () => {
+    const { container } = renderBubble(answer({ error: true, content: "ECONNREFUSED connection refused" }));
+    const hint = container.querySelector("[data-testid='error-hint']");
+    expect(hint?.textContent).toMatch(/ağ|bağlantı|network/i);
+  });
+
+  it("bilinmeyen hata türünde unknown ipucu", () => {
+    const { container } = renderBubble(answer({ error: true, content: "some random unexpected error" }));
+    const hint = container.querySelector("[data-testid='error-hint']");
+    expect(hint?.textContent).toMatch(/beklenmedik|bilinmeyen|unknown/i);
+  });
+});

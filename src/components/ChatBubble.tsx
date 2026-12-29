@@ -19,6 +19,7 @@ import ChatToolRun from "./ChatToolRun";
 import ChatEditedFiles from "./ChatEditedFiles";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
+import { classifyAgentError, type AgentErrorClass } from "../../app-electron/shared/agentErrors";
 
 export interface ChatMessage {
   id: string;
@@ -84,6 +85,20 @@ export interface ChatMessage {
 // hiç uygulanmaz. `leading` birimsiz bırakıldı ki boyutla birlikte ölçeklensin.
 const BODY = "text-[length:var(--chat-font-size)] leading-[1.7]";
 
+// Hata sınıfı → ipucu i18n anahtarı (görev 3). Derleme zamanında doğrulanmış
+// sabit eşlem: şablon literal kullanımı TranslationKey tipini geçersiz kılar.
+const ERR_HINT_KEYS: Record<AgentErrorClass, TranslationKey> = {
+  unavailable: "chatBubble.errHint.unavailable",
+  rateLimit: "chatBubble.errHint.rateLimit",
+  network: "chatBubble.errHint.network",
+  auth: "chatBubble.errHint.auth",
+  model: "chatBubble.errHint.model",
+  context: "chatBubble.errHint.context",
+  history: "chatBubble.errHint.history",
+  policy: "chatBubble.errHint.policy",
+  unknown: "chatBubble.errHint.unknown",
+};
+
 function formatClock(ts: number): string {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "";
@@ -137,6 +152,11 @@ function ChatBubble({
   const body = useMemo(
     () => (message.role === "assistant" ? renderMarkdownLite(message.content) : null),
     [message.role, message.content]
+  );
+  // Hata sınıfı: `message.error` olmayan cevaplarda hiç hesaplanmıyor.
+  const errCls = useMemo(
+    () => (message.error ? classifyAgentError(message.content) : null),
+    [message.error, message.content]
   );
   // Arama vurgusu `outline` ile çiziliyor (bkz. index.css) — kenarlıktan
   // farklı olarak yer kaplamadığı için vurgu gelip gittikçe liste oynamıyor.
@@ -217,12 +237,37 @@ function ChatBubble({
       >
         {message.error && <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
         <div className="min-w-0 flex-1">
-          {body}
-          {/* Akış imleci — metin hâlâ gelirken sonunda yanıp sönen blok.
-              Boş bir cevabın (henüz ilk parça gelmemiş) yüksekliği sıfır
-              olmasın diye `inline-block` + `align-[-2px]`. */}
-          {message.streaming && (
-            <span className="ml-0.5 inline-block h-[1em] w-[2px] animate-pulse bg-accent-400 align-[-2px]" />
+          {/* Hata balonunda: ham teknik metin yerine sınıfa özel anlaşılır ipucu;
+              ham metin açılabilir "Ayrıntılar" bölümünde. Böylece kullanıcı
+              "ne oldu · neden · ne yapmalı"yı hemen görüyor; teknik log
+              yalnız ihtiyaç duyulduğunda açılıyor. Sınıf `classifyAgentError`
+              ile belirleniyor (bkz. agentErrors.ts). */}
+          {errCls ? (
+            <>
+              <p data-testid="error-hint" className="mb-0">
+                {t(ERR_HINT_KEYS[errCls])}
+              </p>
+              {message.content && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer select-none text-xs opacity-60 hover:opacity-80">
+                    {t("chatBubble.errDetails")}
+                  </summary>
+                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-xs opacity-60">
+                    {message.content}
+                  </pre>
+                </details>
+              )}
+            </>
+          ) : (
+            <>
+              {body}
+              {/* Akış imleci — metin hâlâ gelirken sonunda yanıp sönen blok.
+                  Boş bir cevabın (henüz ilk parça gelmemiş) yüksekliği sıfır
+                  olmasın diye `inline-block` + `align-[-2px]`. */}
+              {message.streaming && (
+                <span className="ml-0.5 inline-block h-[1em] w-[2px] animate-pulse bg-accent-400 align-[-2px]" />
+              )}
+            </>
           )}
         </div>
       </div>

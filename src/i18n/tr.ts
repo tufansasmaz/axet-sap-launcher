@@ -271,6 +271,14 @@ export const tr = {
   "axetCodeHome.attachmentZoom": "Büyütmek için tıkla",
   "axetCodeHome.attachmentOpen": "Bilgisayarda aç",
   "axetCodeHome.attachmentClose": "Kapat",
+  "chatSlash.model": "model",
+  "chatSlash.modelDesc": "Yapay zeka modelini değiştir",
+  "chatSlash.agent": "agent",
+  "chatSlash.agentDesc": "Ajan seç",
+  "chatSlash.clear": "clear",
+  "chatSlash.clearDesc": "Yeni sohbet başlat",
+  "chatSlash.compact": "compact",
+  "chatSlash.compactDesc": "Yalnız terminalde kullanılabilir",
   "axetCodeHome.composerPlaceholder": "axet.code'a bir şey sor…",
   "axetCodeHome.send": "Gönder",
   "axetCodeHome.stopGenerating": "Durdur",
@@ -401,6 +409,7 @@ export const tr = {
   "agentSelector.defaultNamed": "axet varsayılanı ({name})",
   "agentSelector.defaultUnknown": "axet varsayılanı",
   "agentSelector.restrictedHint": "Varsayılan ajan “{name}” genel amaçlı değil (güvenlik/yetki odaklı ya da kısıtlı); genel işler için “coder”ı seçin.",
+  "agentSelector.mcpRestrictedHint": "Bu ajan MCP araçlarını kısıtlıyor; SAP/SharePoint bağlantılarına erişemez.",
   "agentSelector.scopeHint": "Seçim yalnız bu sohbet için; axet-code ayarlarınız değişmez.",
 
   "settingsModal.sectionSkills": "Yapay zekâ yetenekleri",
@@ -829,6 +838,29 @@ export const tr = {
   // Yarım cevabın yanındaki düğme. "Yeniden üret" DEĞİL: üretilmiş metin
   // atılmıyor, ajandan kaldığı yerden sürdürmesi isteniyor.
   "chatBubble.continueAnswer": "Devam et",
+
+  // --- Hata balonu ipuçları (görev 3) ---
+  // Her hata sınıfı için kısa "ne oldu · neden · ne yapmalı" açıklaması.
+  // Ham teknik metin "Ayrıntılar" açılabilir bölümünde gizli.
+  "chatBubble.errDetails": "Ayrıntılar",
+  "chatBubble.errHint.unavailable":
+    "AI hizmeti geçici olarak yanıt veremiyor (aşırı yük). Birkaç saniye bekleyip yeniden dene.",
+  "chatBubble.errHint.rateLimit":
+    "İstek kotası doldu (çok fazla istek gönderildi). Birkaç dakika bekle; otomatik yeniden deneme çalışıyorsa bekleyebilirsin.",
+  "chatBubble.errHint.network":
+    "Ağ bağlantısı kesildi veya zaman aşımı oluştu. İnternet bağlantını kontrol edip yeniden dene.",
+  "chatBubble.errHint.auth":
+    "Kimlik doğrulama başarısız (API anahtarı geçersiz veya süresi dolmuş). Ayarlar'dan oturumu kontrol et.",
+  "chatBubble.errHint.model":
+    "Seçilen model bu sağlayıcıda bulunamıyor. Ayarlar'dan farklı bir model seç.",
+  "chatBubble.errHint.context":
+    "Sohbet çok uzun; bağlam penceresi doldu. Yeni bir sohbet aç veya önceki mesajları temizle.",
+  "chatBubble.errHint.history":
+    "Oturum geçmişi bozuldu (araç yanıtı eşleşmiyor). Yeniden üret'i dene; düzelmezse yeni sohbet aç.",
+  "chatBubble.errHint.policy":
+    "İstek güvenlik politikası tarafından engellendi. Farklı bir çerçevelemeyle soruyu yeniden sor.",
+  "chatBubble.errHint.unknown":
+    "Beklenmedik bir hata oluştu. Yeniden dene; sorun devam ederse axet-code'un güncel olup olmadığını kontrol et.",
 
   // --- Araç satırı (bkz. ChatToolRun) ---
   "chatToolRun.count": "{count} araç işlemi",

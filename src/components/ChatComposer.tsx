@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, BookOpen, FileCode, FolderOpen, Plus, Square } from "lucide-react";
 import type { AxetModelEntry, ChatAttachment, FsSearchFilesEntry, SystemTier } from "../../app-electron/shared/types";
 import AttachmentChip from "./AttachmentChip";
@@ -21,6 +21,15 @@ const COMPOSER_MAX_PX = 208;
 // `[^\s@]*` ise bahsin boşlukla bittiğini, yani tamamlanmış bir bahsin menüyü
 // yeniden açmadığını söylüyor.
 const MENTION_RE = /(?:^|\s)@([^\s@]*)$/;
+
+// Slash komutları: input boşken ya da yalnız `/X` ile başlarken. Terminal
+// eşliği — axet-code 1.6.1 interaktif slash komutlarının başsız modda
+// anlamlı karşılıkları (spec 2026-12-29).
+const SLASH_RE = /^\/(\S*)$/;
+
+/** Kullanılabilir slash komutları sabit listesi; filtrelemesi çalışma zamanında. */
+const SLASH_CMDS = ["model", "agent", "clear", "compact"] as const;
+type SlashCmdId = (typeof SLASH_CMDS)[number];
 
 // Arama, her tuşta değil bu kadar sessizlik sonrasında yapılıyor. Arama diskte
 // yürüyor (bkz. fsExplorer.searchFiles) — hızlı yazan birinde her harf için bir
@@ -67,6 +76,8 @@ export interface ChatComposerProps {
   onToggleFilesPanel?: () => void;
   contextTokens: number;
   contextLimit: number;
+  /** `/clear` slash komutu: yeni sohbet başlatır. */
+  onNewSession?: () => void;
 }
 
 // Sohbetin yazma kutusu — ChatSessionPane'den ayrıldı (2026-09-29). Taslak,
@@ -103,7 +114,8 @@ export default function ChatComposer({
   filesPanelOpen = false,
   onToggleFilesPanel,
   contextTokens,
-  contextLimit
+  contextLimit,
+  onNewSession
 }: ChatComposerProps) {
   const t = useT();
   // Yazı alanının KENDİ referansı. `registerTextarea` yukarıya (AxetCodeHome'a,
@@ -124,6 +136,44 @@ export default function ChatComposer({
   // sonraki harf aynı bahsi yeniden açardı — Esc'in hiçbir anlamı kalmazdı.
   const dismissedStartRef = useRef<number | null>(null);
   const mentionOpen = mention !== null && mentionItems.length > 0;
+
+  // --- Slash komutları ---
+  // `slashQuery`: `/` sonrası yazılan filtre metni (boş = tüm komutlar görünür).
+  // `null` = slash menüsü kapalı.
+  const [slashQuery, setSlashQuery] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  const slashCmds = useMemo<{ id: SlashCmdId; disabled: boolean }[]>(() => {
+    const q = slashQuery?.toLowerCase() ?? "";
+    const all: { id: SlashCmdId; disabled: boolean }[] = [
+      { id: "model", disabled: false },
+      { id: "agent", disabled: !onSelectAgent },
+      { id: "clear", disabled: false },
+      { id: "compact", disabled: true },  // terminalde var, başsız modda yok
+    ];
+    return q ? all.filter((c) => c.id.startsWith(q)) : all;
+  }, [slashQuery, onSelectAgent]);
+
+  const slashMenuOpen = slashQuery !== null && slashCmds.length > 0;
+
+  const syncSlash = (value: string, caret: number) => {
+    const full = value.slice(0, caret);
+    const m = SLASH_RE.exec(full);
+    if (!m) { setSlashQuery(null); return; }
+    setSlashQuery(m[1] ?? "");
+    setSlashIndex(0);
+  };
+
+  const executeSlashCmd = useCallback((id: SlashCmdId) => {
+    onDraftChange("");
+    setSlashQuery(null);
+    if (id === "clear") { onNewSession?.(); return; }
+    if (id === "agent") { onAgentMenuOpen?.(); return; }
+    // /model ve /compact için compose toolbar'daki seçiciyi kullanıcı bulabilir.
+    // (programmatik açma mevcut selectors için kapsam dışı)
+  }, [onDraftChange, onNewSession, onAgentMenuOpen]);
+
+  const dismissSlash = useCallback(() => setSlashQuery(null), []);
 
   // Yazı alanının yüksekliği. Bu ölçüm ESKİDEN `onInput`'taydı ve orada
   // OLMAMASI gerekiyordu: `onInput` yalnızca kullanıcı klavyeyle yazdığında
@@ -172,13 +222,14 @@ export default function ChatComposer({
     return () => observer.disconnect();
   }, [measureComposer]);
 
-  // Taslak dışarıdan boşaltıldığında (gönderme, yeni sohbet) menü de kapanmalı:
-  // bahsin dayandığı metin artık yok.
+  // Taslak dışarıdan boşaltıldığında (gönderme, yeni sohbet) her iki menü de
+  // kapanmalı: bahsin ve slash komutunun dayandığı metin artık yok.
   useEffect(() => {
     if (draft.length === 0) {
       setMention(null);
       setMentionItems([]);
       dismissedStartRef.current = null;
+      setSlashQuery(null);
     }
   }, [draft.length]);
 
@@ -261,8 +312,11 @@ export default function ChatComposer({
     onFilesResolved(paths);
   };
   return (
-    // `relative`: `@` menüsü kutuya göre, ONUN ÜSTÜNDE konumlanıyor.
+    // `relative`: `@` ve slash menüleri kutuya göre, ONUN ÜSTÜNDE konumlanıyor.
     <div className="relative">
+      {slashMenuOpen && (
+        <SlashCommandMenu cmds={slashCmds} index={slashIndex} onHover={setSlashIndex} onPick={executeSlashCmd} />
+      )}
       {mentionOpen && (
         <MentionMenu items={mentionItems} index={mentionIndex} onHover={setMentionIndex} onPick={applyMention} />
       )}
@@ -382,15 +436,44 @@ export default function ChatComposer({
             value={draft}
             onChange={(e) => {
               onDraftChange(e.target.value);
-              syncMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
+              const caret = e.target.selectionStart ?? e.target.value.length;
+              syncMention(e.target.value, caret);
+              syncSlash(e.target.value, caret);
             }}
             // İmleci klavyeyle/fareyle taşımak da bahsi değiştirir: yazmayı
             // bırakıp sola gitmek yarım bir bahsin içine düşebiliyor.
             onSelect={(e) => {
               const el = e.currentTarget;
-              syncMention(el.value, el.selectionStart ?? el.value.length);
+              const caret = el.selectionStart ?? el.value.length;
+              syncMention(el.value, caret);
+              syncSlash(el.value, caret);
             }}
             onKeyDown={(e) => {
+              // Slash menüsü açıkken ok/Enter/Tab/Esc MENÜNÜN.
+              if (slashMenuOpen) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i + 1) % slashCmds.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i - 1 + slashCmds.length) % slashCmds.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  const cmd = slashCmds[slashIndex];
+                  if (cmd && !cmd.disabled) executeSlashCmd(cmd.id);
+                  else dismissSlash();
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  dismissSlash();
+                  return;
+                }
+              }
               // Menü açıkken ok tuşları ve Enter MENÜNÜN — Enter'ın burada
               // göndermemesi kritik: kullanıcı bir dosya seçmek üzere.
               if (mentionOpen) {
@@ -606,6 +689,61 @@ function MentionMenu({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * `/` ile açılan slash komut listesi — composer'ın ÜSTÜNDE.
+ *
+ * MentionMenu'yle aynı yerleşim kuralları geçerli: aşağı değil yukarı açılıyor,
+ * seçim `onMouseDown`+`preventDefault` ile yapılıyor.
+ *
+ * Devre dışı komutlar (`compact`) listede görünüyor ama soluk ve seçilemiyor:
+ * "bu komut burada yok" bilgisi vermek, komutu gizlemekten daha iyi.
+ */
+function SlashCommandMenu({
+  cmds,
+  index,
+  onHover,
+  onPick,
+}: {
+  cmds: { id: SlashCmdId; disabled: boolean }[];
+  index: number;
+  onHover: (i: number) => void;
+  onPick: (id: SlashCmdId) => void;
+}) {
+  const t = useT();
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = listRef.current?.children[index] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [index]);
+  return (
+    <div
+      ref={listRef}
+      className="chat-scroll absolute bottom-full left-0 right-0 z-20 mb-2 max-h-64 overflow-auto rounded-xl border border-line bg-card py-1 shadow-lg"
+    >
+      {cmds.map((cmd, i) => (
+        <div
+          key={cmd.id}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            if (!cmd.disabled) onPick(cmd.id);
+          }}
+          onMouseEnter={() => onHover(i)}
+          className={`flex cursor-pointer items-baseline gap-2 px-3 py-1.5 text-[12px] ${
+            cmd.disabled
+              ? "cursor-not-allowed opacity-40"
+              : i === index
+                ? "bg-control text-slate-100"
+                : "text-slate-300"
+          }`}
+        >
+          <span className="shrink-0 font-mono text-accent-400">/{t(`chatSlash.${cmd.id}` as Parameters<typeof t>[0])}</span>
+          <span className="truncate text-[11px] text-slate-500">{t(`chatSlash.${cmd.id}Desc` as Parameters<typeof t>[0])}</span>
+        </div>
+      ))}
     </div>
   );
 }

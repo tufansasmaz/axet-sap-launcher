@@ -209,6 +209,12 @@ export interface AxetAgentEntry {
    * ajanlarda dosyadan okunuyor. Yerleşiklerde yok.
    */
   mode?: string;
+  /**
+   * `false`: tanım dosyasında `tools:` listesi var ve `mcp` içermiyor.
+   * MCP/SAP araçları bu ajanla kullanılamaz; seçicide uyarı gösteriliyor.
+   * `undefined`: liste tanımlı değil ya da dosya okunamadı → kısıtlama yok say.
+   */
+  mcpAllowed?: boolean;
 }
 
 /** Tur 12: kabuk bölmesinde kullanıcı bir motor başlattı (ana süreç → renderer). */

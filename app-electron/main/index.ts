@@ -800,6 +800,26 @@ function createWindow(): void {
 
   win.on("maximize", () => win.webContents.send("window:state-changed", true));
   win.on("unmaximize", () => win.webContents.send("window:state-changed", false));
+
+  // Y4: Pencere kapanmadan önce anlık kayıt. `close` olayı erteleniyor;
+  // renderer `chatSessions:flushed` ile onaylayınca ya da 2 s geçince
+  // pencere kalıcı olarak kapatılıyor.
+  {
+    let flushDone = false;
+    const closeAndDestroy = () => {
+      if (flushDone) return;
+      flushDone = true;
+      win.destroy();
+    };
+    win.on("close", (event) => {
+      if (flushDone) return;
+      event.preventDefault();
+      win.webContents.send("window:request-flush");
+      setTimeout(closeAndDestroy, 2000);
+    });
+    ipcMain.once("chatSessions:flushed", closeAndDestroy);
+  }
+
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
     // Gizli sandbox penceresi açık kalırsa "window-all-closed" gelmez ve

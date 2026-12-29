@@ -45,6 +45,19 @@ describe("splitOptionsBlock", () => {
     expect(ask?.options).toEqual(["A", "B"]);
     expect(ask?.question).toBe("");
   });
+
+  it("öncesinde bağlam varsa yalnız son paragraf soru, tam metin asistan mesajında kalıyor", () => {
+    // Ajan önce bağlam açıklıyor, ardından (çift satır sonu ile ayrılan) soruyu soruyor.
+    // `text`: tam metin (bağlam + soru) asistan baloncuğuna gidiyor.
+    // `ask.question`: YALNIZ son paragraf kart başlığı olarak gösteriliyor.
+    const context = "Değişiklik için iki yaklaşım var:\n1. Hızlı ama riskli.\n2. Yavaş ama güvenli.";
+    const question = "Hangisini tercih edersiniz?";
+    const raw = `${context}\n\n${question}\n\n${FENCE}secenekler\n- Hızlı (1)\n- Güvenli (2)\n${FENCE}`;
+    const { text, ask } = splitOptionsBlock(raw);
+    expect(text).toBe(`${context}\n\n${question}`);
+    expect(ask?.question).toBe(question);
+    expect(ask?.options).toEqual(["Hızlı (1)", "Güvenli (2)"]);
+  });
 });
 
 describe("taşınan yardımcılar", () => {

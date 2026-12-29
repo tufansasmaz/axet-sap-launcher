@@ -240,6 +240,14 @@ export const en: Record<TranslationKey, string> = {
   "axetCodeHome.attachmentZoom": "Click to enlarge",
   "axetCodeHome.attachmentOpen": "Open on this computer",
   "axetCodeHome.attachmentClose": "Close",
+  "chatSlash.model": "model",
+  "chatSlash.modelDesc": "Switch AI model",
+  "chatSlash.agent": "agent",
+  "chatSlash.agentDesc": "Select agent",
+  "chatSlash.clear": "clear",
+  "chatSlash.clearDesc": "Start new session",
+  "chatSlash.compact": "compact",
+  "chatSlash.compactDesc": "Terminal only",
   "axetCodeHome.composerPlaceholder": "Ask axet.code anything…",
   "axetCodeHome.send": "Send",
   "axetCodeHome.stopGenerating": "Stop",
@@ -344,6 +352,7 @@ export const en: Record<TranslationKey, string> = {
   "agentSelector.defaultNamed": "axet default ({name})",
   "agentSelector.defaultUnknown": "axet default",
   "agentSelector.restrictedHint": "The default agent “{name}” isn't general-purpose (security/permission-focused or restricted); pick “coder” for general work.",
+  "agentSelector.mcpRestrictedHint": "This agent restricts MCP tools; it cannot access SAP/SharePoint connections.",
   "agentSelector.scopeHint": "Applies to this chat only; your axet-code settings stay unchanged.",
   "modelSelector.saveFailed": "Could not save the model choice: {message}",
 
@@ -760,6 +769,27 @@ export const en: Record<TranslationKey, string> = {
   "chatBubble.haltedByError":
     "This answer was cut short: {error}. The agent had already run tools in this turn, so it was not retried automatically.",
   "chatBubble.continueAnswer": "Continue",
+
+  // --- Error bubble hints (task 3) ---
+  "chatBubble.errDetails": "Details",
+  "chatBubble.errHint.unavailable":
+    "AI service is temporarily unavailable (high load). Wait a few seconds and retry.",
+  "chatBubble.errHint.rateLimit":
+    "Request quota exceeded (too many requests sent). Wait a few minutes; automatic retry is in progress if shown.",
+  "chatBubble.errHint.network":
+    "Network connection lost or timed out. Check your internet connection and retry.",
+  "chatBubble.errHint.auth":
+    "Authentication failed (invalid or expired API key). Check your session in Settings.",
+  "chatBubble.errHint.model":
+    "Selected model not found on this provider. Choose a different model in Settings.",
+  "chatBubble.errHint.context":
+    "Conversation too long; context window is full. Start a new chat or clear previous messages.",
+  "chatBubble.errHint.history":
+    "Session history corrupted (tool response mismatch). Try regenerating; if it persists, start a new chat.",
+  "chatBubble.errHint.policy":
+    "Request blocked by security policy. Rephrase the question and try again.",
+  "chatBubble.errHint.unknown":
+    "An unexpected error occurred. Retry; if it persists, check whether axet-code is up to date.",
 
   // --- Tool run row (see ChatToolRun) ---
   "chatToolRun.count": "{count} tool calls",

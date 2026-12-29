@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import ChatRateRetryStrip, { type ChatRateRetryState } from "./ChatRateRetryStrip";
 import { STALL_AUTO_STOP_MIN, stallAction } from "../lib/chatStall";
@@ -215,6 +215,8 @@ interface Props {
   filesPanel?: ReactNode;
   filesPanelOpen?: boolean;
   onToggleFilesPanel?: () => void;
+  /** `/clear` slash komutundan gelen yeni sohbet isteği. */
+  onNewSession?: () => void;
 }
 
 // axet.code sohbet ekranındaki tek bir sohbetin TAMAMI.
@@ -243,7 +245,7 @@ interface Props {
 // Sürükle-bırak/yapıştırma, `FileExplorer.tsx`'teki KANITLANMIŞ desenle
 // (React'ın kendi sentetik `onDrop`/`onDragOver` prop'ları, `stopPropagation`
 // ile) birebir aynı — uygulamada zaten çalıştığı bilinen bir mekanizma.
-export default function ChatSessionPane({
+function ChatSessionPane({
   session,
   active,
   models,
@@ -286,7 +288,8 @@ export default function ChatSessionPane({
   onOpenInstructions,
   filesPanel,
   filesPanelOpen = false,
-  onToggleFilesPanel
+  onToggleFilesPanel,
+  onNewSession
 }: Props) {
   const t = useT();
   const language = useLanguage();
@@ -884,6 +887,7 @@ export default function ChatSessionPane({
             onToggleFilesPanel={onToggleFilesPanel}
             contextTokens={session.contextTokens}
             contextLimit={session.contextLimit}
+            onNewSession={onNewSession}
           />
         </div>
       </div>
@@ -970,3 +974,5 @@ function DaySeparator({ label }: { label: string }) {
     </div>
   );
 }
+
+export default memo(ChatSessionPane);

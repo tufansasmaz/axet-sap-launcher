@@ -6,7 +6,20 @@ import type { AxetDbMessage } from "../app-electron/main/axetSessionDb";
 
 vi.mock("electron", () => ({ app: { getPath: () => "", getAppPath: () => "" } }));
 vi.mock("../app-electron/main/i18n", () => ({ mt: (k: string) => k }));
-vi.mock("../app-electron/main/axetCodeVersion", () => ({ noteUpdateLine: vi.fn() }));
+vi.mock("../app-electron/main/axetCodeVersion", () => ({
+  noteUpdateLine: vi.fn(),
+  axetCodeVersion: () => null,
+  compareVersions: (a: string, b: string) => {
+    const seg = (s: string) => s.split(".").map(Number);
+    const [as, bs] = [seg(a), seg(b)];
+    const len = Math.max(as.length, bs.length);
+    for (let i = 0; i < len; i++) {
+      const d = (as[i] ?? 0) - (bs[i] ?? 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  },
+}));
 const parseSpy = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("../app-electron/main/axetToolEvents", async (orig) => {
   const real = await orig<typeof import("../app-electron/main/axetToolEvents")>();
@@ -95,19 +108,23 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 describe("buildRunArgs", () => {
   it("yeni oturum ve devam; istem argümanlarda yok", () => {
-    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "-c", "C:/p"
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: "1.6.1" })).toEqual([
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "-c", "C:/p"
     ]);
-    expect(buildRunArgs({ cwd: "C:/p", model: { provider: "openai", model: "gpt-5.6-terra" } as never, resumeId: SID })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "--resume", SID, "-c", "C:/p", "-m", "openai/gpt-5.6-terra"
+    expect(buildRunArgs({ cwd: "C:/p", model: { provider: "openai", model: "gpt-5.6-terra" } as never, resumeId: SID, axetVersion: "1.6.1" })).toEqual([
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "--resume", SID, "-c", "C:/p", "-m", "openai/gpt-5.6-terra"
     ]);
+    // Eski sürümde --trust-project yok
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: "1.5.1" })).not.toContain("--trust-project");
+    // Sürüm bilinmiyorsa --trust-project yok
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: null })).not.toContain("--trust-project");
   });
 });
 
 describe("buildRunArgs --agent", () => {
   it("seçilen ajan --agent ile gidiyor; boş/null yok (axet varsayılanı)", () => {
-    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "coder" })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "-c", "C:/p", "--agent", "coder"
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "coder", axetVersion: "1.6.1" })).toEqual([
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "-c", "C:/p", "--agent", "coder"
     ]);
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: null })).not.toContain("--agent");
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "" })).not.toContain("--agent");
@@ -116,6 +133,12 @@ describe("buildRunArgs --agent", () => {
     for (const bad of ["-y", "a b", "x;calc", "--model=x", "ä".repeat(3), "a\"b"]) {
       expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: bad })).not.toContain("--agent");
     }
+  });
+  it("--trust-project yalnız 1.6.0+ sürümde ekleniyor; eski/bilinmeyen sürümde eklenmiyor", () => {
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: "1.6.1" })).toContain("--trust-project");
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "coder", axetVersion: "1.6.1" })).toContain("--trust-project");
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: "1.5.1" })).not.toContain("--trust-project");
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, axetVersion: null })).not.toContain("--trust-project");
   });
 });
 
