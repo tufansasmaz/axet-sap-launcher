@@ -2524,5 +2524,20 @@ export const en: Record<TranslationKey, string> = {
   "apps.rap.reason.tier": "Writing is only enabled on DEV (this system: {tier}).",
   "apps.rap.reason.notReview": "Create and review the draft first.",
   "apps.rap.reason.noFiles": "No files selected to write.",
-  "apps.rap.reason.confirm": "Tick the review confirmation."
+  "apps.rap.reason.confirm": "Tick the review confirmation.",
+  // --- New visual layer ---
+  "apps.phase.presales.name": "Presales",
+  "apps.phase.prepare.name": "Prepare",
+  "apps.phase.explore.name": "Explore",
+  "apps.phase.realize.name": "Realize",
+  "apps.phase.deploy.name": "Deploy",
+  "apps.phase.run.name": "Run",
+  "apps.recent": "Recent",
+  "apps.moreAtFlows": "More at axet.flows",
+  "apps.unavailable": "Not in your role",
+  "apps.reason.friendly": "Not in this role",
+  "apps.card.open": "Open",
+  "apps.rap.stepBar.draft": "Draft",
+  "apps.rap.stepBar.review": "Review",
+  "apps.rap.stepBar.write": "Write"
 };

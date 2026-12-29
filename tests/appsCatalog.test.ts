@@ -15,6 +15,7 @@ import {
   allAppSkills
 } from "../src/apps/catalog";
 import { appVisibleForRole } from "../src/apps/access";
+import { APP_ICONS, PHASE_DISPLAY_KEY, PHASE_ICONS } from "../src/apps/icons";
 import { tr } from "../src/i18n/tr";
 import { en } from "../src/i18n/en";
 import { SKILL_CATALOG } from "../app-electron/main/skillProfiles";
@@ -115,6 +116,22 @@ describe("uygulama kataloğu", () => {
 
   it("axet.flows bağlantısı sabit https adresi", () => {
     expect(AXET_FLOWS_LAUNCHER_URL).toBe("https://axet.nttdata.com/flows/cloud/25833/ui/axet-agent-launcher");
+  });
+
+  it("her uygulama kimliği APP_ICONS haritasında", () => {
+    for (const app of APPS) {
+      expect(APP_ICONS[app.id], `${app.id} için simge eksik`).toBeTruthy();
+    }
+  });
+
+  it("her faz PHASE_ICONS ve PHASE_DISPLAY_KEY haritalarında", () => {
+    for (const phase of APP_PHASES) {
+      expect(PHASE_ICONS[phase], `${phase} için faz simgesi eksik`).toBeTruthy();
+      expect(PHASE_DISPLAY_KEY[phase], `${phase} için görüntü anahtarı eksik`).toBeTruthy();
+      // Görüntü anahtarı her iki dilde çevrilmiş olmalı.
+      expect(Object.prototype.hasOwnProperty.call(tr, PHASE_DISPLAY_KEY[phase]), PHASE_DISPLAY_KEY[phase]).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(en, PHASE_DISPLAY_KEY[phase]), PHASE_DISPLAY_KEY[phase]).toBe(true);
+    }
   });
 
   it("her fazda en az bir kart ya da bağlantı (boş faz zaten gösterilmiyor)", () => {

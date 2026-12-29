@@ -89,11 +89,35 @@ describe("katalog", () => {
     expect(screen.getByRole("region", { name: "Realize" })).toBeTruthy();
   });
 
-  it("teknik danışman RAP'i görüyor; rolde olmayan yeteneğin kartı nedenini söylüyor", async () => {
+  it("teknik danışman RAP'i görüyor; rolde olmayan uygulamalar 'Rolünde olmayanlar' bölümünde toplanıyor", async () => {
     setupApi("technical-consultant", ["bbp-creator", "library-match"]);
     renderScreen(null);
     await screen.findByText("RAP Companion");
-    expect((await screen.findAllByText("bbp-creator yeteneği rolünde yok.")).length).toBeGreaterThan(0);
+    // "Rolünde olmayanlar" bölümü kapalı; başlık düğmesi görünüyor.
+    const toggle = await screen.findByRole("button", { name: /Rolünde olmayanlar/i });
+    expect(toggle).toBeTruthy();
+    // Açılınca dostane neden metni görünüyor (ham skill adı değil).
+    fireEvent.click(toggle);
+    const reasons = await screen.findAllByText("Bu rolünde değil");
+    expect(reasons.length).toBeGreaterThan(0);
+    // Detaylı skill mesajı artık gösterilmiyor.
+    expect(screen.queryByText("bbp-creator yeteneği rolünde yok.")).toBeNull();
+  });
+
+  it("'Rolünde olmayanlar' bölümü varsayılan kapalı; açılınca dosyalar görünüyor", async () => {
+    setupApi("technical-consultant", ["bbp-creator"]);
+    renderScreen(null);
+    await waitFor(() => expect(api.appSkillAvailability).toHaveBeenCalled());
+    // Bölüm kapalıyken kart içeriği DOM'da yok.
+    expect(screen.queryByText("Bu rolünde değil")).toBeNull();
+    // Bölüm başlık düğmesini bul ve aç.
+    const toggle = await screen.findByRole("button", { name: /Rolünde olmayanlar/i });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // Birden fazla kart olabilir; en az biri "Bu rolünde değil" metnini içermeli.
+    const reasons = await screen.findAllByText("Bu rolünde değil");
+    expect(reasons.length).toBeGreaterThan(0);
   });
 
   it("axet.flows bağlantısı yalnız varsayılan tarayıcıyı açıyor", async () => {
@@ -164,5 +188,34 @@ describe("RAP Companion iki aşama", () => {
   it("sistem yoksa taslak da başlatılamıyor (SAP sistemi gerekir)", async () => {
     await openRap(null);
     expect((screen.getByRole("button", { name: "Taslağı oluştur" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("son kullanılanlar", () => {
+  // jsdom + Node 22: localStorage bazen ortamda yok — elle bellek içi mock.
+  const lsStore: Record<string, string> = {};
+  const lsMock = {
+    getItem: (k: string) => lsStore[k] ?? null,
+    setItem: (k: string, v: string) => { lsStore[k] = v; },
+    removeItem: (k: string) => { delete lsStore[k]; },
+    clear: () => { Object.keys(lsStore).forEach((k) => delete lsStore[k]); }
+  };
+
+  beforeEach(() => {
+    lsMock.clear();
+    vi.stubGlobal("localStorage", lsMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("RAP taslağı başlatılınca uygulama kimliği localStorage'a kaydediliyor", async () => {
+    await openRap(sys("DEV"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Taslağı oluştur" }));
+    });
+    await waitFor(() => expect(api.runAppTurn).toHaveBeenCalledTimes(1));
+    const stored = lsMock.getItem("ntt-apps-recent");
+    expect(stored).toBeTruthy();
+    const ids: unknown = JSON.parse(stored!);
+    expect(Array.isArray(ids) && ids.includes("rap")).toBe(true);
   });
 });
