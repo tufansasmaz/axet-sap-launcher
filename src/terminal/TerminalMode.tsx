@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
+import type { TranslationKey } from "../i18n/tr";
 import { useTerminalStore } from "../stores/terminalStoreContext";
 import { layoutOf, minimizedOf, workspaceViewOf } from "../stores/terminalReducer";
 import type { TerminalWorkspace } from "../stores/terminalTypes";
@@ -42,13 +43,6 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
   const [agentDialog, setAgentDialog] = useState<{ split?: PaneSplit; lead?: boolean } | null>(null);
   // Alan başına son ölçülen bölme kutuları: düğme uzun kenardan bölsün diye (spec 2026-10-14 §3.2).
   const rects = useRef<Record<string, Record<string, Box>>>({});
-
-  const splitFor = (w: TerminalWorkspace): PaneSplit | undefined => {
-    const target = w.focusedPaneId;
-    if (!target || !leafIds(layoutOf(w)).includes(target)) return undefined;
-    const box = rects.current[w.id]?.[target];
-    return { targetPaneId: target, dir: box && box.width > box.height ? "row" : "column" };
-  };
 
   // Üst şeritten gelen ekle isteği: odaktaki bölmeyi uzun kenarından bölüyor (eski TeamStrip düğmeleri gibi).
   const handledAdd = useRef(0);
@@ -291,7 +285,7 @@ function CountedViewRail({ workspace }: { workspace: TerminalWorkspace }) {
   return <ViewRail workspace={workspace} counts={counts} />;
 }
 
-const PRESETS: { key: LayoutPreset; labelKey: string }[] = [
+const PRESETS: { key: LayoutPreset; labelKey: TranslationKey }[] = [
   { key: "grid", labelKey: "terminal.presetGrid" },
   { key: "sideBySide", labelKey: "terminal.presetSideBySide" },
   { key: "topBottom", labelKey: "terminal.presetTopBottom" },

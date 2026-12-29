@@ -58,7 +58,8 @@ function commandsMock(): TerminalCommands {
     setWorkspaceView: vi.fn(),
     setShellAgent: vi.fn(),
     setPaneRole: vi.fn(),
-    movePaneToWorkspace: vi.fn()
+    movePaneToWorkspace: vi.fn(),
+    applyPresetLayout: vi.fn()
   };
 }
 

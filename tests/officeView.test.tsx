@@ -65,7 +65,8 @@ function commandsMock(): TerminalCommands {
     renamePane: vi.fn(),
     setPaneColor: vi.fn(),
     setPaneFontSize: vi.fn(),
-    addSetupPane: vi.fn(() => null)
+    addSetupPane: vi.fn(() => null),
+    applyPresetLayout: vi.fn()
   };
 }
 
