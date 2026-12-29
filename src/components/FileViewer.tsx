@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { FileWarning, FolderOpen, ExternalLink, Pencil, Save } from "lucide-react";
+import { AlertTriangle, FileWarning, FolderOpen, ExternalLink, Pencil, Save } from "lucide-react";
 import { useT } from "../i18n";
 import { btn } from "../ui/buttons";
 import { resolveDocxLink, sanitizeDocxHtml } from "../lib/sanitizeDocxHtml";
+import { renderMarkdownLite } from "../lib/markdownLite";
+import { highlightCode } from "../lib/highlightLite";
 
 interface Props {
   path: string;
@@ -26,7 +28,7 @@ interface Props {
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "text"; content: string; truncated: boolean }
+  | { kind: "text"; content: string; truncated: boolean; notUtf8?: boolean }
   | { kind: "docx"; html: string }
   | { kind: "image"; dataUrl: string }
   | { kind: "unsupported" }
@@ -37,6 +39,46 @@ const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bm
 // önerilecek uzantılar (pdf gibi ikili formatlar için Chromium <embed>
 // desteği ortama göre değişken davranabiliyor — güvenli taraf: yönlendir).
 const UNSUPPORTED_EXTENSIONS = new Set([".pdf", ".xlsx", ".xls", ".pptx", ".zip", ".exe"]);
+
+const MARKDOWN_EXTENSIONS = new Set([".md", ".mdx", ".markdown"]);
+
+// CSV/TSV ayrıştırma: RFC-4180 benzeri basit bölme (tırnak içi virgülü doğru işler).
+function parseCsv(content: string, sep: string): string[][] {
+  return content
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
+      const cells: string[] = [];
+      let cur = "";
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQ) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQ = false;
+          else cur += ch;
+        } else if (ch === '"') {
+          inQ = true;
+        } else if (ch === sep) {
+          cells.push(cur); cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur);
+      return cells;
+    });
+}
+
+// highlightCode'dan dil belirlemek için uzantı → lang eşlemesi.
+const EXT_TO_LANG: Record<string, string> = {
+  ".ts": "ts", ".tsx": "ts", ".js": "js", ".jsx": "js",
+  ".py": "python", ".sh": "sh", ".bash": "bash", ".zsh": "zsh",
+  ".sql": "sql", ".abap": "abap", ".cds": "cds", ".ddl": "ddl",
+  ".yaml": "yaml", ".yml": "yaml", ".toml": "toml",
+  ".ps1": "ps1", ".psm1": "ps1",
+  ".ini": "ini", ".env": "ini",
+};
 
 function extOf(name: string): string {
   const idx = name.lastIndexOf(".");
@@ -119,7 +161,7 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
       const result = await window.api.readTextFile(path);
       if (cancelled) return;
       if (result.ok) {
-        setState({ kind: "text", content: result.content ?? "", truncated: Boolean(result.truncated) });
+        setState({ kind: "text", content: result.content ?? "", truncated: Boolean(result.truncated), notUtf8: result.notUtf8 });
       } else {
         setState({ kind: "unsupported" });
       }
@@ -206,11 +248,44 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
 
   // Kırpılmış dosya düzenlenemez: ekranda dosyanın yalnızca ilk 2MB'ı var,
   // onu kaydetmek geri kalanını silmek olurdu (bkz. fsExplorer MAX_TEXT_BYTES).
-  const canEdit = editable && !state.truncated;
+  // UTF-8 olmayan dosya da düzenlenemez: içerik zaten bozuk.
+  const canEdit = editable && !state.truncated && !state.notUtf8;
   const isEditing = editDraft !== null;
+
+  // Format belirleme — uzantıya göre.
+  const isMarkdown = MARKDOWN_EXTENSIONS.has(extOf(name));
+  const isCsv = extOf(name) === ".csv";
+  const isTsv = extOf(name) === ".tsv";
+  const isJson = extOf(name) === ".json";
+  const codeLang = EXT_TO_LANG[extOf(name)] ?? "";
+
+  // JSON: geçerli JSON ise güzel biçimlendi; değilse düz metin.
+  let jsonPretty: string | null = null;
+  if (isJson && !isEditing) {
+    try { jsonPretty = JSON.stringify(JSON.parse(state.content), null, 2); }
+    catch { jsonPretty = null; }
+  }
+
+  // CSV/TSV tablo verisi.
+  const csvRows = (isCsv || isTsv) && !isEditing ? parseCsv(state.content, isTsv ? "\t" : ",") : null;
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      {/* UTF-8 olmayan dosya uyarısı — düzenleme kapalı, içerik bozuk olabilir */}
+      {state.notUtf8 && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 px-4 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--status-warning-bg)",
+            color: "var(--status-warning-text)",
+            borderBottom: "1px solid var(--status-warning-border)"
+          }}
+        >
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>{t("fileViewer.notUtf8")}</span>
+        </div>
+      )}
       {state.truncated && (
         <div
           className="shrink-0 px-4 py-2 text-xs"
@@ -260,8 +335,6 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
           value={editDraft}
           onChange={(e) => setEditDraft(e.target.value)}
           spellCheck={false}
-          // Ctrl+S: bir metin düzenleyicide beklenen şey, ve tarayıcının
-          // "sayfayı kaydet" davranışı bastırılmalı.
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
               e.preventDefault();
@@ -270,7 +343,67 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
           }}
           className="min-h-0 flex-1 resize-none bg-app p-4 font-mono text-xs text-slate-200 outline-none"
         />
+      ) : isMarkdown ? (
+        // Markdown: renderMarkdownLite ile biçimlendirilmiş HTML
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm text-slate-200">
+          {renderMarkdownLite(state.content)}
+        </div>
+      ) : csvRows ? (
+        // CSV/TSV: tablo görünümü
+        <div className="min-h-0 flex-1 overflow-auto p-4">
+          <div className="overflow-x-auto rounded-lg border border-line">
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-card/60">
+                  {(csvRows[0] ?? []).map((h, i) => (
+                    <th key={i} className="border-b border-line px-2.5 py-1.5 text-left font-semibold text-slate-300">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {csvRows.slice(1).map((row, ri) => (
+                  <tr key={ri} className="border-b border-line/60 last:border-b-0">
+                    {(csvRows[0] ?? []).map((_, ci) => (
+                      <td key={ci} className="px-2.5 py-1.5 align-top text-slate-400">
+                        {row[ci] ?? ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : isJson && jsonPretty !== null ? (
+        // JSON: pretty-print
+        <pre className="min-h-0 flex-1 overflow-auto whitespace-pre p-4 font-mono text-xs text-slate-200">
+          {jsonPretty}
+        </pre>
+      ) : codeLang ? (
+        // Kod dosyası: satır numaraları + sözdizimi renklendirmesi
+        <div className="min-h-0 flex-1 overflow-auto p-4">
+          <table className="w-full border-collapse font-mono text-xs" aria-label="source">
+            <tbody>
+              {state.content.split("\n").map((line, i) => (
+                <tr key={i}>
+                  <td
+                    className="w-10 select-none pr-4 text-right text-slate-600"
+                    aria-hidden
+                  >
+                    {i + 1}
+                  </td>
+                  <td className="text-slate-200">
+                    <span>{highlightCode(line, codeLang)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
+        // Düz metin
         <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs text-slate-200">
           {state.content}
         </pre>

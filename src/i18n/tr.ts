@@ -794,6 +794,7 @@ export const tr = {
   "fileViewer.edit": "Düzenle",
   "fileViewer.save": "Kaydet",
   "fileViewer.saveError": "Dosya kaydedilemedi.",
+  "fileViewer.notUtf8": "Bu dosya UTF-8 kodlamasında değil; bazı karakterler doğru görünmeyebilir. Düzenleme devre dışı.",
   "chatFiles.title": "Dosyalar",
   "chatFiles.hide": "Dosya panelini gizle",
   "chatFiles.openInExplorer": "Klasörü Gezgin'de aç",
