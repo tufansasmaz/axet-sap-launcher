@@ -191,11 +191,68 @@ ekranda **bunun bir tahmin olduğu açıkça yazar**.
   UUID satırlarının yanındaki kopyala ikonuyla bu değerleri tek tıkla
   panoya alabilirsin.
 
+## SAP Araç Sekmeleri
+
+Sistem detay paneli beş sekmeye ayrılmıştır. SAP gerektiren sekmeler
+(Transportlar, Karşılaştır, Monitör, Gezgin) yalnızca o sisteme **bağlıyken**
+etkindir; bağlı değilken sekmeler soluk görünür ve üzerine gelince neden
+görüntülenmediğini açıklayan bir ipucu çıkar.
+
+Seçili sekme, sistem başına tarayıcı yerel belleğine kaydedilir; sistemi
+değiştirip geri döndüğünde son bıraktığın sekmede açılır.
+
+**Tüm sekmeler yalnız salt okunur.** Oluşturma, silme veya herhangi bir yazma
+işlemi yapılmaz; yazma yolu her zaman NTT Studio onay kapısından geçer.
+
+### Monitör sekmesi
+
+Bağlı sistemin anlık durumunu gösterir. İçerik **otomatik yüklenir**; "Yenile"
+düğmesiyle güncellenebilir.
+
+**Son Kısa Dump'lar** — `adt_dumps` ile çekilen son 10 kısa dump. Her satırda:
+- Hata başlığı (örn. `SYNTAX_ERROR`, `ACCESS_VIOLATION`)
+- Tarih
+
+Dump'ın **değer, stack veya kullanıcı** bilgileri hiçbir zaman ekranda
+gösterilmez (veri gizliliği kuralı). "Sohbette incele" düğmesine basınca
+dump başlığı (yalnız başlık) sohbet taslağına eklenir; gönderme işlemi
+sana bırakılır.
+
+**İptal Edilen Arka Plan İşleri (son 24 saat)** — `TBTCO` tablosundan
+`STATUS='A'` olan işler. Her satırda: iş adı (JOBNAME) ve başlangıç tarihi/saati.
+Kullanıcı adı kolonu hiçbir zaman gösterilmez.
+
+### Gezgin sekmesi
+
+ABAP nesnelerini paket ya da ada göre göz atmana olanak tanır.
+
+**Paketi Aç** — Paket adını (örn. `ZPACK`, `$TMP`) yaz ve `Paketi Aç`
+düğmesine bas. Paketin nesne listesi alt alta sıralanır.
+
+**Nesne Ara** — Joker destekli nesne adı (örn. `ZCL_*`, `Z_MY_*`) girerek
+`Ara` düğmesine bas. Arama `adt_search` ile yapılır.
+
+Listedeki bir nesneye tıklayınca aşağıda üç alt sekme açılır:
+
+| Sekme | İçerik |
+|---|---|
+| **Kaynak** | `adt_get_source` ile alınan ABAP kaynak kodu, sözdizimi vurgulamalı |
+| **Nerede Kullanılıyor** | `adt_where_used` sonuçları: kullanan nesnelerin adı ve tipi |
+| **Sürüm Geçmişi** | `adt_revisions`: değişiklik tarihi ve sürüm bilgisi |
+
+Her sekme ilk açıldığında tembelce yüklenir (başka sekmeye hiç geçmediysen o
+sekmenin verisi çekilmez). "Sohbette açıkla" düğmesiyle nesne adı ve tipi
+sohbet taslağına eklenir; gönderme işlemi sana bırakılır.
+
+Güvenlik notu: paket ve nesne adı girdisi yalnız güvenli karakterlere izin
+verir (SQL enjeksiyon koruması). Sorgu asla veri tablosuna gitmez; yalnız
+DDL/kaynak nesne bilgisi okunur.
+
 ## Transportlarım ve Sistem Karşılaştırma
 
-Bu iki özellik, bağlı sistemin sağ panelinde (sistem detay bölümü) ayrı
-kartlar olarak görünür. **Yalnız salt okunur** — oluşturma, silme veya
-herhangi bir yazma işlemi yapılmaz.
+Bu iki sekme, bağlı sistemin sağ panelinde (sistem detay bölümü) bulunur.
+**Yalnız salt okunur** — oluşturma, silme veya herhangi bir yazma işlemi
+yapılmaz.
 
 ### Transportlarım
 

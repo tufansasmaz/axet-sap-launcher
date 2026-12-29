@@ -58,7 +58,21 @@ import type {
 } from "../shared/types";
 import type { WriteCsvResult, WriteHistoryResult } from "../shared/sapWriteHistory";
 import type { Choice, SapWriteState, WorkMode } from "../shared/sapWriteTypes";
-import type { CompareSourceParams } from "../shared/sapReadTypes";
+import type {
+  CompareSourceParams,
+  AdtDumpsResult,
+  AdtJobsResult,
+  AdtPackageResult,
+  AdtSearchResult,
+  AdtWhereUsedResult,
+  AdtRevisionsResult,
+  AdtSingleSourceResult,
+  ListPackageParams,
+  SearchObjectsParams,
+  GetWhereUsedParams,
+  GetRevisionsParams,
+  GetSingleSourceParams,
+} from "../shared/sapReadTypes";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../shared/agentTypes";
 import type { AgentSendResult } from "../shared/agentMessage";
 import type { FlowRange, StoredFlowEvent, TeamRelayMessage } from "../shared/flowHistory";
@@ -516,6 +530,22 @@ const api = {
     ipcRenderer.invoke("sapRead:transportObjects", projectDir, transportNumber),
   sapReadCompareSource: (params: CompareSourceParams) =>
     ipcRenderer.invoke("sapRead:compareSource", params),
+  // --- Monitör araçları ---
+  sapReadDumps: (projectDir: string): Promise<AdtDumpsResult> =>
+    ipcRenderer.invoke("sapRead:dumps", projectDir),
+  sapReadCancelledJobs: (projectDir: string): Promise<AdtJobsResult> =>
+    ipcRenderer.invoke("sapRead:cancelledJobs", projectDir),
+  // --- Gezgin araçları ---
+  sapReadListPackage: (params: ListPackageParams): Promise<AdtPackageResult> =>
+    ipcRenderer.invoke("sapRead:listPackage", params),
+  sapReadSearchObjects: (params: SearchObjectsParams): Promise<AdtSearchResult> =>
+    ipcRenderer.invoke("sapRead:searchObjects", params),
+  sapReadWhereUsed: (params: GetWhereUsedParams): Promise<AdtWhereUsedResult> =>
+    ipcRenderer.invoke("sapRead:whereUsed", params),
+  sapReadRevisions: (params: GetRevisionsParams): Promise<AdtRevisionsResult> =>
+    ipcRenderer.invoke("sapRead:revisions", params),
+  sapReadSingleSource: (params: GetSingleSourceParams): Promise<AdtSingleSourceResult> =>
+    ipcRenderer.invoke("sapRead:singleSource", params),
 };
 
 contextBridge.exposeInMainWorld("api", api);
