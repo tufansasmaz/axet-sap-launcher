@@ -12,6 +12,25 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW_DATA: readonly WhatsNewEntry[] = [
   {
+    version: "1.11.0",
+    items: {
+      tr: [
+        "Uygulamalar'a 9 yeni iş: kod kalite karnesi, ATC düzeltme önerileri, değişiklik talebi boyutlandırma, teslim dokümanı, kullanıcı dokümanı, Excel karşılaştırma, customizing kontrol listesi, haftalık durum raporu, S/4 dönüşüm kapsamı.",
+        "Logon'da sistem ayrıntısı sekmeli: Genel, Transportlar, Karşılaştır, Monitör, Gezgin.",
+        "Monitör: son dump'lar ve iptal olan job'lar (salt okunur; dump değerleri gösterilmez).",
+        "Gezgin: paket ağacı, nesne arama, kaynak, nerede kullanılıyor ve sürüm geçmişi; \"Sohbette açıkla\" ile sohbete taşı.",
+        "Dosyalar'da içerikte arama (Word dahil); Uygulama Bağlantıları tek satırlık sade görünümde."
+      ],
+      en: [
+        "9 new jobs in Apps: code quality scorecard, ATC fix proposals, change request sizing, handover document, end-user guide, Excel comparison, customizing checklist, weekly status report, S/4 conversion scope.",
+        "System details in Logon are now tabbed: General, Transports, Compare, Monitor, Explorer.",
+        "Monitor: recent dumps and cancelled jobs (read-only; dump values are not shown).",
+        "Explorer: package tree, object search, source, where-used and version history; send to chat with \"Explain in chat\".",
+        "Content search in Files (including Word); App Connections shown as simple one-line rows."
+      ]
+    }
+  },
+  {
     version: "1.10.0",
     items: {
       tr: [
