@@ -16,9 +16,11 @@ interface Props {
   onClearSap: (uuid: string) => void;
   /** Çipe tık odağı o sisteme taşır; yeni sohbet/bölme odaktaki sistemde açılır. */
   onFocusSap?: (uuid: string) => void;
+  /** Bildirim zili — NotificationPanel bileşeni; App.tsx tarafından verilir. */
+  notificationBell?: React.ReactNode;
 }
 
-export default function TitleBar({ context, onShowSystem, onClearSap, onFocusSap }: Props) {
+export default function TitleBar({ context, onShowSystem, onClearSap, onFocusSap, notificationBell }: Props) {
   const t = useT();
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -133,6 +135,14 @@ export default function TitleBar({ context, onShowSystem, onClearSap, onFocusSap
         </div>
           );
         })}
+        </div>
+      )}
+
+      {/* Bildirim zili: bağlam çipleri ile pencere düğmeleri arasına oturuyor.
+          Sürüklenebilir alandan çıkmak için no-drag gerekiyor. */}
+      {notificationBell && (
+        <div style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
+          {notificationBell}
         </div>
       )}
 
