@@ -736,8 +736,11 @@ describe("düzeltme turu 1: pano yüzü güvenlik ve sözleşme", () => {
     const result = monitor.sendPrompt("p1", "istem", (o) => settled.push(o));
     expect(result).toBe("ok");
     expect(settled).toEqual(["sent"]);
-    // \x1b yazılmamalı (Enter zaten gitti)
-    expect(write.mock.calls).toEqual([["t1", "istem"], ["t1", "\r"]]);
+    // ESC yazılmamalı (Enter zaten gitti). Eşzamanlı zamanlayıcı Enter yeniden denemesini de hemen
+    // çalıştırıyor (sahte okuyucu boşta): fazladan yalnız bir Enter olabilir, ESC asla.
+    expect(write.mock.calls.slice(0, 2)).toEqual([["t1", "istem"], ["t1", "\r"]]);
+    expect(write.mock.calls.every(([, d]) => d !== "\x1b")).toBe(true);
+    expect(write.mock.calls.length).toBeLessThanOrEqual(3);
   });
 });
 
