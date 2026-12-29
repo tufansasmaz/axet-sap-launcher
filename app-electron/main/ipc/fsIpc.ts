@@ -7,6 +7,8 @@ import {
   grantUserRoot,
   listDir,
   searchFiles,
+  searchContentInFiles,
+  cancelContentSearch,
   readTextFile,
   writeTextFile,
   readDocxFile,
@@ -152,6 +154,20 @@ export function registerFsIpc(ipc: Pick<IpcMain, "handle">): void {
     });
     if (result.canceled || result.filePaths.length === 0) return [];
     return result.filePaths;
+  });
+
+  // İçerik araması: dosyaların içinde metin arar.
+  ipc.handle("fs:searchContent", async (_event, requestId: string, root: string, query: string) => {
+    const config = loadConfig();
+    if (!isPathAllowed(config, root)) {
+      return { ok: false, hits: [], error: mt("explorer.folderAccessDenied") };
+    }
+    return searchContentInFiles(root, query, requestId);
+  });
+
+  ipc.handle("fs:cancelSearchContent", async (_event, requestId: string) => {
+    cancelContentSearch(requestId);
+    return { ok: true };
   });
 
   ipc.handle("app:getVersion", () => app.getVersion());
