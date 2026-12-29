@@ -1,5 +1,6 @@
 import type { AxetUpdateInfo } from "../app-electron/shared/types";
 import type { AppRunOptions, AppSkillAvailability } from "../app-electron/shared/appsTypes";
+import type { AppTemplate, AppTemplatesLoadResult, AppTemplatesSaveResult, AppTemplatesExportResult, AppTemplatesImportResult } from "../app-electron/shared/appTemplatesTypes";
 import type { AdtCapabilities } from "../app-electron/shared/adtCapabilities";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../app-electron/shared/agentTypes";
 import type { AgentSendResult } from "../app-electron/shared/agentMessage";
@@ -336,6 +337,11 @@ export interface AxetApi {
   // Y4: Pencere kapanmadan önce anlık kayıt.
   onWindowRequestFlush: (callback: () => void) => () => void;
   chatSessionsFlushed: () => void;
+  // Uygulama şablonları (bkz. main/appTemplatesIpc.ts).
+  loadAppTemplates: () => Promise<AppTemplatesLoadResult>;
+  saveAppTemplates: (templates: AppTemplate[]) => Promise<AppTemplatesSaveResult>;
+  exportAppTemplates: () => Promise<AppTemplatesExportResult>;
+  importAppTemplates: () => Promise<AppTemplatesImportResult>;
 }
 
 declare global {

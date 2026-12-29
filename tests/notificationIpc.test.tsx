@@ -235,9 +235,11 @@ describe("Komut paleti — kısayollar öğesi", () => {
       toggleTheme: vi.fn(),
       toggleLanguage: vi.fn(),
       openShortcuts,
-      openWhatsNew: vi.fn()
+      openWhatsNew: vi.fn(),
+      openApp: vi.fn(),
+      applyTemplate: vi.fn()
     };
-    const items = buildPaletteItems(t as Parameters<typeof buildPaletteItems>[0], actions, [], [], []);
+    const items = buildPaletteItems(t as Parameters<typeof buildPaletteItems>[0], actions, [], [], [], null, [], false);
     const shortcutsItem = items.find((i) => i.id === "shortcuts");
     expect(shortcutsItem).toBeTruthy();
     shortcutsItem!.run();
