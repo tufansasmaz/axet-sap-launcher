@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CornerDownLeft,
+  FileDown,
   Pencil,
   RefreshCw
 } from "lucide-react";
@@ -124,6 +125,7 @@ function ChatBubble({
   onEdit,
   onContinue,
   onRegenerate,
+  onExportDoc,
   searchState
 }: {
   message: ChatMessage;
@@ -138,6 +140,9 @@ function ChatBubble({
   // yalnızca SON cevap için ve yeniden üretme mümkünken veriyor. `onEdit`
   // gibi kararlı olmalı (memo).
   onRegenerate?: () => void;
+  // Bu asistan mesajını tek başına belge olarak dışa aktar (PDF/Word/Markdown).
+  // `useCallback` ile kararlı olmalı — memo'yu bozmasın.
+  onExportDoc?: () => void;
   // Sohbet içi aramanın (Ctrl+F) sonucu: `hit` eşleşen mesaj, `current` o an
   // gezinilen eşleşme. Arama kapalıyken `undefined` — memo'yu bozmaması için
   // ChatSessionPane bu durumda hiç değer üretmiyor.
@@ -326,6 +331,16 @@ function ChatBubble({
           }`}
         >
           {!message.error && <CopyButton value={message.content} title={t("copyButton.copyAnswer")} />}
+          {!message.error && onExportDoc && (
+            <button
+              type="button"
+              onClick={onExportDoc}
+              title={t("chatExport.saveMessageDoc")}
+              className="cursor-pointer rounded-md p-1 text-slate-500 transition hover:bg-active hover:text-slate-200"
+            >
+              <FileDown size={13} />
+            </button>
+          )}
           {onRegenerate && (
             <button
               type="button"

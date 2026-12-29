@@ -270,6 +270,7 @@ export const MAIN_EN = {
   "dialog.importManualSystems": "Import Manual Systems",
   "dialog.exportChat": "Export chat",
   "dialog.exportChatFailed": "The chat could not be exported",
+  "dialog.exportChatWord": "Word document",
   "dialog.saveFlowJson": "Save aXet.flows as JSON",
   "dialog.saveReport": "Save report as Markdown",
   "dialog.openFlowJson": "Open aXet.flows JSON file",

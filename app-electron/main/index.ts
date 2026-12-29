@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, screen, session, Notification } from "electron";
+import { writeChatDocx } from "./chatDocxWriter";
 import path from "node:path";
 import { promises as fs, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -2084,25 +2085,32 @@ ${result.message}`;
   // türü" açılır listesiyle yapılıyor: işletim sisteminin bu iş için zaten bir
   // yolu var, sohbet satırına ikinci bir ikon koymak o yoğun şeride gürültü
   // eklerdi. Seçilen türü uzantıdan okuyoruz.
-  ipcMain.handle("chat:export", async (_event, suggestedName: string, payload: { markdown: string; html: string }) => {
+  ipcMain.handle("chat:export", async (_event, suggestedName: string, payload: { title: string; markdown: string; html: string }) => {
     const win = BrowserWindow.getFocusedWindow();
     const result = await dialog.showSaveDialog(win ?? (undefined as any), {
       title: mt("dialog.exportChat"),
       defaultPath: suggestedName,
       // PDF ÖNCE: liste ilk sırayı varsayılan sayıyor ve okunup paylaşılan
-      // biçim bu. Markdown tam arşiv olarak bir tık ötede duruyor.
+      // biçim bu. Word doğrudan içerik belgesi, Markdown tam arşiv olarak
+      // bir tık ötede duruyor.
       filters: [
         { name: "PDF", extensions: ["pdf"] },
+        { name: mt("dialog.exportChatWord"), extensions: ["docx"] },
         { name: "Markdown", extensions: ["md"] }
       ]
     });
     if (result.canceled || !result.filePath) return { canceled: true };
     try {
-      if (result.filePath.toLowerCase().endsWith(".pdf")) {
+      const fp = result.filePath.toLowerCase();
+      if (fp.endsWith(".pdf")) {
         await writeChatPdf(result.filePath, payload.html);
+      } else if (fp.endsWith(".docx")) {
+        await writeChatDocx(payload.markdown, payload.title, result.filePath);
       } else {
         await fs.writeFile(result.filePath, payload.markdown, "utf-8");
       }
+      // Başarılı kayıt sonrası klasörde göster
+      shell.showItemInFolder(result.filePath);
       return { canceled: false, filePath: result.filePath };
     } catch (err) {
       // Hata KUTUYLA bildiriliyor: sohbet listesinde bu işlemin sonucunu

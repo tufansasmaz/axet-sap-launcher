@@ -278,6 +278,7 @@ export const MAIN_TR = {
   "dialog.importManualSystems": "Manuel Sistemleri İçe Aktar",
   "dialog.exportChat": "Sohbeti dışa aktar",
   "dialog.exportChatFailed": "Sohbet dışa aktarılamadı",
+  "dialog.exportChatWord": "Word belgesi",
   "dialog.saveFlowJson": "aXet.flows JSON olarak kaydet",
   "dialog.saveReport": "Raporu Markdown olarak kaydet",
   "dialog.openFlowJson": "aXet.flows JSON dosyası aç",
