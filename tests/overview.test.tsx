@@ -64,7 +64,7 @@ describe("overviewOf", () => {
   });
 });
 
-describe("OverviewView (grafikli pano)", () => {
+describe("OverviewView (sade pano)", () => {
   const NOW = Date.now();
   const live: FlowEvent[] = [
     { id: 1, at: NOW - 2 * 3_600_000, workspaceId: "w1", kind: "started", paneId: "a", name: "Ayşe", detail: "" },
@@ -110,71 +110,41 @@ describe("OverviewView (grafikli pano)", () => {
     });
   }
 
-  it("KPI kutuları değer + eğilim çizgisiyle; tıklanınca ilgili görünüm", async () => {
+  it("ekip adı ve ajan durumu kartı; ofis görünümüne git", async () => {
     await draw();
-    const kpis = screen.getByRole("list", { name: "Göstergeler" });
-    expect(kpis.querySelectorAll("[data-sparkline]").length).toBe(5);
-    fireEvent.click(screen.getByRole("button", { name: /^Aktif ajan: 2 \/ 3\./}));
+    expect(screen.getByText("Satış")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Ajan durumu" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ajan durumu — aç" }));
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "office");
+  });
+
+  it("motorlar sağlık satırı araçlar görünümünü açıyor", async () => {
+    await draw();
     fireEvent.click(screen.getByRole("button", { name: "Motorlar — aç" }));
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "tools");
+  });
+
+  it("son olaylar: bu ekibin olayları; başka ekip gösterilmiyor", async () => {
+    await draw();
+    expect(screen.getByRole("region", { name: "Son olaylar" })).toBeTruthy();
     expect(screen.queryByText("Başka")).toBeNull();
   });
 
-  it("aralık seçici: 24 saat → 1 saat olay sayısını değiştiriyor", async () => {
+  it("dikkat gerektiriyor kartı: soru soran ajan uyarıda", async () => {
     await draw();
-    const chart = () => screen.getByRole("img", { name: /olay;/ });
-    expect(chart().getAttribute("aria-label")).toMatch(/^24 saat içinde 3 olay/);
-    const hour = screen.getByRole("radio", { name: "1 saat" });
-    fireEvent.click(hour);
-    expect(hour.getAttribute("aria-checked")).toBe("true");
-    expect(chart().getAttribute("aria-label")).toMatch(/^1 saat içinde 2 olay/);
+    expect(screen.getByRole("region", { name: "Dikkat gerektiriyor" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Mehmet — terminali aç" }).length).toBeGreaterThan(0);
   });
 
-  it("2026-10-21: bellekteki listeden eski olaylar kalıcı kayıttan (flow:range) grafiğe giriyor", async () => {
-    const flowRange = vi.fn(async (_ws: string, from: number) => ({
-      events: [
-        { at: NOW - 3 * 86_400_000, kind: "started", paneId: "a", name: "Ayşe", detail: "" },
-        { at: NOW - 2 * 3_600_000, kind: "started", paneId: "a", name: "Ayşe", detail: "" }
-      ].filter((e) => e.at >= from),
-      total: 2,
-      oldest: NOW - 3 * 86_400_000,
-      full: false
-    }));
-    (window as unknown as { api: Record<string, unknown> }).api.flowRange = flowRange;
+  it("ajan listesi — ada tıklayınca bölme açılıyor", async () => {
     await draw();
-    fireEvent.click(screen.getByRole("radio", { name: "7 gün" }));
-    await act(async () => {
-      for (let i = 0; i < 4; i++) await Promise.resolve();
-    });
-    expect(flowRange).toHaveBeenCalledWith("w1", expect.any(Number));
-    // Bellekte 3 (w1) + diskte bellekten eski 1 = 4; diskteki kopya (2 saat önce) ikilenmiyor.
-    expect(screen.getByRole("img", { name: /olay;/ }).getAttribute("aria-label")).toMatch(/^7 gün içinde 4 olay/);
-  });
-
-  it("grafiğin tablo karşılığı ve klavyeyle ipucu", async () => {
-    await draw();
-    const chart = screen.getByRole("img", { name: /olay;/ });
-    fireEvent.keyDown(chart, { key: "End" });
-    expect(screen.getByRole("status").textContent).toContain("Toplam");
-    fireEvent.click(screen.getByRole("button", { name: "Etkinlik yoğunluğu: tablo olarak göster" }));
-    const table = screen.getByRole("table", { name: "Etkinlik yoğunluğu" });
-    expect(table.querySelectorAll("tbody tr").length).toBe(24);
-    expect(screen.queryByRole("img", { name: /olay;/ })).toBeNull();
-  });
-
-  it("durum şeridi ve ajan tablosu: ada tıklayınca terminal açılıyor", async () => {
-    await draw();
-    expect(document.querySelector('[data-lane="a"]')).toBeTruthy();
-    const table = screen.getByRole("table", { name: "Ajan karşılaştırma" });
-    expect(table.querySelectorAll("tbody tr").length).toBe(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Ayşe — terminali aç" })[0]);
     expect(commands.revealPane).toHaveBeenCalledWith("a");
   });
 
   it("İngilizce arayüz render oluyor", async () => {
     await draw("en");
-    expect(screen.getByRole("list", { name: "Indicators" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Agent status" })).toBeTruthy();
   });
 });
 
