@@ -667,7 +667,7 @@ function ChatSessionPane({
                         type="button"
                         data-suggestion={key}
                         onClick={() => onSuggestionClick(key)}
-                        className="flex cursor-pointer items-start gap-2 rounded-lg border border-line-subtle bg-card px-3 py-2.5 text-sm text-slate-300 transition hover:border-line hover:bg-hover hover:text-slate-100"
+                        className="flex cursor-pointer items-start gap-2 rounded-lg border border-line-subtle bg-card px-3 py-2.5 text-left text-sm text-slate-300 transition hover:border-line hover:bg-hover hover:text-slate-100"
                       >
                         <Icon size={15} className="mt-0.5 shrink-0" style={{ color: tint }} />
                         <span>{t(`axetCodeHome.${key}` as Parameters<typeof t>[0])}</span>
