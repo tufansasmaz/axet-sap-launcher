@@ -465,7 +465,7 @@ export default function FileExplorer({
             o dalda işaretlenmiyor, arayüz dili geçerli kalıyor. */}
         <span
           lang={browsable && currentRoot !== rootDir ? "en" : undefined}
-          className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-400"
+          className="truncate text-2xs font-semibold uppercase tracking-wide text-slate-400"
           title={currentRoot}
         >
           {browsable && currentRoot !== rootDir ? baseName(currentRoot) : rootLabel}
@@ -542,7 +542,7 @@ export default function FileExplorer({
             <ArrowUp size={12} />
           </button>
           {/* Yol çubuğu yatay kayıyor: derin bir yol paneli genişletemez. */}
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap text-[11px] text-slate-500">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap text-2xs text-slate-500">
             <button
               onClick={() => setCurrentRoot(baseRoot)}
               title={baseRoot}
@@ -601,13 +601,13 @@ export default function FileExplorer({
                     className="shrink-0 text-slate-500"
                     style={hitColor ? { color: hitColor } : undefined}
                   />
-                  <span className="truncate text-[11px] font-medium text-slate-300">{hit.rel}</span>
+                  <span className="truncate text-2xs font-medium text-slate-300">{hit.rel}</span>
                   <span className="ml-auto shrink-0 text-[10px] text-slate-500">
                     {t("fileExplorer.searchContentLine", { line: hit.line })}
                   </span>
                 </div>
                 {hit.preview && (
-                  <div className="mt-0.5 truncate pl-[19px] text-[11px] text-slate-500">{hit.preview}</div>
+                  <div className="mt-0.5 truncate pl-[19px] text-2xs text-slate-500">{hit.preview}</div>
                 )}
               </button>
             );

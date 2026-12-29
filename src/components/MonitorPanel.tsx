@@ -131,13 +131,13 @@ export default function MonitorPanel({ projectDir, tier }: Props) {
                     {dump.title}
                   </p>
                   {dump.date && (
-                    <p className="text-[10px] text-slate-500">{dump.date}</p>
+                    <p className="text-2xs text-slate-500">{dump.date}</p>
                   )}
                 </div>
                 {/* "Sohbette incele" — başlık metin olarak gider, DEĞER yok */}
                 <button
                   type="button"
-                  className={`${btn("ghost", "sm")} shrink-0 text-[10px]`}
+                  className={`${btn("ghost", "sm")} shrink-0 text-2xs`}
                   onClick={() =>
                     dispatchSystemDraft(
                       `${t("monitorPanel.openInChatPrefix")}${dump.title}`
@@ -175,7 +175,7 @@ export default function MonitorPanel({ projectDir, tier }: Props) {
               >
                 <Clock size={12} className="shrink-0 text-amber-400" />
                 <span className="font-mono text-xs text-slate-200">{job.jobname}</span>
-                <span className="ml-auto shrink-0 text-[10px] text-slate-500">
+                <span className="ml-auto shrink-0 text-2xs text-slate-500">
                   {formatSapDate(job.startDate, job.startTime)}
                 </span>
               </li>

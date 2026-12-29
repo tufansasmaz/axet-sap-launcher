@@ -88,7 +88,7 @@ function DetailsRow({ label, children }: { label: string; children: ReactNode })
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-500 hover:text-slate-300"
+        className="flex cursor-pointer items-center gap-1 text-2xs text-slate-500 hover:text-slate-300"
       >
         {open ? <ChevronDown size={11} aria-hidden /> : <ChevronRight size={11} aria-hidden />}
         {label}
@@ -102,13 +102,13 @@ function DetailsRow({ label, children }: { label: string; children: ReactNode })
 function ProviderHint({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
   return (
     <div className={`rounded-md border p-2 ${WARN_BOX}`}>
-      <div className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${WARN_TEXT}`}>
+      <div className={`flex items-start gap-1.5 text-2xs leading-relaxed ${WARN_TEXT}`}>
         <AlertTriangle size={12} className="mt-0.5 shrink-0" />
         <span className="min-w-0 break-words">{text}</span>
       </div>
       <button
         onClick={onAction}
-        className={`mt-1.5 flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition hover:brightness-110 ${WARN_BOX} ${WARN_TEXT}`}
+        className={`mt-1.5 flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-2xs font-medium transition hover:brightness-110 ${WARN_BOX} ${WARN_TEXT}`}
       >
         <ExternalLink size={11} />
         {action}
@@ -353,7 +353,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="text-sm font-semibold text-slate-100">{name}</span>
-                    <span className="text-[11px] text-slate-500">{t(descKey)}</span>
+                    <span className="text-2xs text-slate-500">{t(descKey)}</span>
                   </div>
                 </div>
 
@@ -385,7 +385,12 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
 
                 {/* TEK eylem: bağlantı açıksa kes, kapalıysa bağlan.
                     Bağlanırken İptal düğmesi görünür. */}
-                <div className="flex shrink-0 items-center gap-1.5" role="status" aria-live="polite">
+                {/* Ekran okuyucuya sonucu duyur: görünür satır kısa, ham sebep
+                    "Ayrıntı"da katlı; duyuru ikisini de söylüyor. */}
+                <span className="sr-only" role="status" aria-live="polite">
+                  {result && !stale ? (result.connected ? result.detail ?? "" : rawDetail) : ""}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
                   {busy && (
                     <button type="button" onClick={handleCancel} className={btn("ghost", "sm")}>
                       {t("common.cancel")}
@@ -443,7 +448,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
               {/* Katlanabilir teknik ayrıntı: MCP adresi, son kontrol, ham hata */}
               {(result || mcpUrl) && (
                 <DetailsRow label={t("appConnections.details")}>
-                  <div className="space-y-1 text-[11px] leading-relaxed text-slate-500">
+                  <div className="space-y-1 text-2xs leading-relaxed text-slate-500">
                     {mcpUrl && (
                       <div>
                         <span className="text-slate-600">{t("appConnections.servedBy")}: </span>
@@ -498,7 +503,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
             {SURFACES.map(({ icon: SurfaceIcon, labelKey }) => (
               <span
                 key={labelKey}
-                className="flex items-center gap-1.5 rounded-full border border-line bg-control/60 px-2.5 py-1 text-[11px] text-slate-300"
+                className="flex items-center gap-1.5 rounded-full border border-line bg-control/60 px-2.5 py-1 text-2xs text-slate-300"
               >
                 <SurfaceIcon size={11} className="text-slate-400" />
                 {t(labelKey)}
@@ -518,7 +523,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
           </div>
 
           {!inventory.known ? (
-            <p className="text-[11px] leading-relaxed text-slate-500">{t("connectorCost.unknown")}</p>
+            <p className="text-2xs leading-relaxed text-slate-500">{t("connectorCost.unknown")}</p>
           ) : (
             <>
               <p className="text-xs text-slate-300">
@@ -536,7 +541,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                   {inventory.records.map((record) => (
                     <li
                       key={record.uuid}
-                      className={`flex items-center gap-2 text-[11px] ${
+                      className={`flex items-center gap-2 text-2xs ${
                         record.disabledInLog ? "text-slate-600" : "text-slate-400"
                       }`}
                       title={record.url || undefined}
@@ -584,7 +589,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
 
               <button
                 onClick={() => window.api.openExternalUrl(AGENTIC_PORTAL_URL)}
-                className="mt-2 flex cursor-pointer items-center gap-1.5 text-[11px] text-accent-400 hover:underline"
+                className="mt-2 flex cursor-pointer items-center gap-1.5 text-2xs text-accent-400 hover:underline"
               >
                 <ExternalLink size={11} />
                 {t("connectorCost.managePortal")}
@@ -615,7 +620,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-2 text-2xs leading-relaxed text-slate-500">
             {t(`appConnections.modeHint.${mode}` as TranslationKey)}
           </p>
         </div>

@@ -47,7 +47,7 @@ const inputCls =
   "flex-1 rounded border border-line/60 bg-slate-800 px-2 py-1 text-xs text-slate-200 " +
   "focus:outline-none focus:ring-1 focus:ring-sky-500/60 disabled:opacity-50";
 
-const labelCls = "text-[10px] text-slate-500";
+const labelCls = "text-2xs text-slate-500";
 
 interface Props {
   projectDir: string | null;
@@ -142,13 +142,13 @@ function ObjectDetailPanel({
       <div className="mb-2 flex items-center gap-2">
         <FileCode size={12} className="shrink-0 text-slate-400" />
         <span className="font-mono text-xs font-semibold text-slate-200">{selected.name}</span>
-        <span className="rounded bg-slate-700 px-1 text-[10px] text-slate-400">
+        <span className="rounded bg-slate-700 px-1 text-2xs text-slate-400">
           {selected.type}
         </span>
         <div className="flex-1" />
         <button
           type="button"
-          className={`${btn("ghost", "sm")} text-[10px]`}
+          className={`${btn("ghost", "sm")} text-2xs`}
           title={t("explorerPanel.openInChat")}
           onClick={() =>
             dispatchSystemDraft(
@@ -180,7 +180,7 @@ function ObjectDetailPanel({
             ) : !sourceResult.source ? (
               <p className="text-xs text-slate-500">{t("explorerPanel.sourceEmpty")}</p>
             ) : (
-              <pre className="max-h-80 overflow-auto rounded bg-slate-950/60 p-2 text-[11px] font-mono leading-relaxed text-slate-200">
+              <pre className="max-h-80 overflow-auto rounded bg-slate-950/60 p-2 text-2xs font-mono leading-relaxed text-slate-200">
                 {highlightCode(sourceResult.source, "abap")}
               </pre>
             )}
@@ -204,12 +204,12 @@ function ObjectDetailPanel({
                     key={`${u.name}-${u.type}-${idx}`}
                     className="flex items-center gap-2 px-2 py-1"
                   >
-                    <span className="rounded bg-slate-700 px-1 text-[10px] text-slate-400">
+                    <span className="rounded bg-slate-700 px-1 text-2xs text-slate-400">
                       {u.type}
                     </span>
                     <span className="font-mono text-xs text-slate-200">{u.name}</span>
                     {u.description && (
-                      <span className="min-w-0 flex-1 truncate text-[10px] text-slate-500">
+                      <span className="min-w-0 flex-1 truncate text-2xs text-slate-500">
                         {u.description}
                       </span>
                     )}
@@ -237,10 +237,10 @@ function ObjectDetailPanel({
                     key={`${r.date}-${r.version ?? ""}-${idx}`}
                     className="flex items-center gap-2 px-2 py-1"
                   >
-                    <span className="shrink-0 font-mono text-[10px] text-sky-400">
+                    <span className="shrink-0 font-mono text-2xs text-sky-400">
                       {r.version ?? ""}
                     </span>
-                    <span className="shrink-0 text-[10px] text-slate-500">{r.date}</span>
+                    <span className="shrink-0 text-2xs text-slate-500">{r.date}</span>
                     {r.versionTitle && (
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-300">
                         {r.versionTitle}
@@ -273,18 +273,18 @@ function ObjectListItem({
         type="button"
         className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs transition ${
           isSelected
-            ? "bg-lime-500/20 text-lime-300"
-            : "text-slate-200 hover:bg-slate-700/40"
+            ? "bg-[var(--accent-glow)] text-slate-100"
+            : "text-slate-200 hover:bg-hover"
         }`}
         onClick={() => onSelect({ name: obj.name, type: obj.type })}
       >
         <ChevronRight size={10} className="shrink-0 text-slate-500" />
-        <span className="rounded bg-slate-700/60 px-1 text-[10px] text-slate-400">
+        <span className="rounded bg-slate-700/60 px-1 text-2xs text-slate-400">
           {obj.type}
         </span>
         <span className="font-mono">{obj.name}</span>
         {obj.description && (
-          <span className="min-w-0 flex-1 truncate text-[10px] text-slate-500">
+          <span className="min-w-0 flex-1 truncate text-2xs text-slate-500">
             {obj.description}
           </span>
         )}
@@ -377,7 +377,7 @@ export default function ExplorerPanel({ projectDir }: Props) {
           </button>
         </div>
         {packageResult && !packageResult.ok && !packageResult.serverDown && (
-          <p className="mt-1 text-[10px] text-red-400">
+          <p className="mt-1 text-2xs text-red-400">
             {packageResult.error ?? t("explorerPanel.packageError")}
           </p>
         )}
@@ -411,7 +411,7 @@ export default function ExplorerPanel({ projectDir }: Props) {
           </button>
         </div>
         {searchResult && !searchResult.ok && !searchResult.serverDown && (
-          <p className="mt-1 text-[10px] text-red-400">
+          <p className="mt-1 text-2xs text-red-400">
             {searchResult.error ?? t("explorerPanel.searchError")}
           </p>
         )}
