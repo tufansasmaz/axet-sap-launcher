@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Bot, Code2, Crown, Eye, FlaskConical, FolderOpen, PenLine, Search } from "lucide-react";
 import { Select, type SelectOption } from "../ui/Select";
 import { initialEngine, readDefaultEngine } from "./defaultEngine";
@@ -195,9 +195,6 @@ export default function AddAgentDialog({
   const [command, setCommand] = useState("");
   const [cwd, setCwd] = useState(defaultCwd);
   const [color, setColor] = useState<TerminalPaneColor>("gray");
-  // Kalıcı bellek (spec 2026-10-18 ajan-bellegi §4): varsayılan kapalı.
-  const [memory, setMemory] = useState(false);
-  const memoryHintId = useId();
   const [axetAgents, setAxetAgents] = useState<AxetAgentEntry[]>([]);
   // Çift göndermeyi önlemek için ref.
   const submittedRef = useRef(false);
@@ -216,7 +213,6 @@ export default function AddAgentDialog({
     setCommand("");
     setCwd(defaultCwd);
     setColor("gray");
-    setMemory(false);
     submittedRef.current = false;
     setSubmitted(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -266,7 +262,7 @@ export default function AddAgentDialog({
         : { engine, role: typedRole, roleKind: ROLE_PRESETS.some((k) => t(k) === typedRole) ? "preset" : "custom" };
     if (def.modelFlag && model.trim()) spec.model = model.trim().slice(0, AGENT_MODEL_MAX);
     if (engine === "ozel") spec.command = command.trim().slice(0, AGENT_COMMAND_MAX);
-    onAdd({ spec, name: name.trim().slice(0, PANE_TITLE_MAX), color, cwd, ...(memory && cwd ? { memory: true } : {}) });
+    onAdd({ spec, name: name.trim().slice(0, PANE_TITLE_MAX), color, cwd });
   };
 
   const pick = async () => {
@@ -484,25 +480,6 @@ export default function AddAgentDialog({
           />
         </div>
       )}
-
-      {/* Kalıcı bellek */}
-      <label className={`flex items-start gap-2 text-xs ${cwd ? "text-slate-200" : "text-slate-500"}`}>
-        <input
-          type="checkbox"
-          checked={memory && cwd !== ""}
-          disabled={!cwd}
-          aria-label={t("agents.memoryLabel")}
-          aria-describedby={memoryHintId}
-          onChange={(e) => setMemory(e.target.checked)}
-          className="mt-0.5"
-        />
-        <span className="flex flex-col gap-0.5">
-          {t("agents.memoryLabel")}
-          <span id={memoryHintId} className="text-2xs text-slate-500">
-            {cwd ? t("agents.memoryHint") : t("agents.memoryNoFolder")}
-          </span>
-        </span>
-      </label>
 
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-slate-400">{t("agents.colorLabel")}</span>
