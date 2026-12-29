@@ -495,3 +495,214 @@ describe("ilk açılış tanıtımı", () => {
     expect(screen.queryByTestId("chat-onboarding")).toBeNull();
   });
 });
+
+// --- Hata/veri-güvenliği düzeltmeleri (Rapor 2 bulguları) ---
+
+// renderChatHome ile aynı yapıyı kullanıyor ama config/workDirRequest parametreli.
+// ChatSidebar her zaman dahil: "Sohbetler" grubuna tıklamak ve rowOf() için gerekli.
+function renderHome(config: Record<string, unknown> | null = null) {
+  return render(
+    <LanguageProvider language="tr">
+      <ChatStoreProvider pushToast={() => {}}>
+        <ChatSidebar
+          recentEntries={[]}
+          connectivity={{}}
+          tierOverrides={{}}
+          activeSap={null}
+          onOpenSapLauncher={() => {}}
+          onQuickConnectSap={() => {}}
+        />
+        <AxetCodeHome
+          active
+          config={config as never}
+          pushToast={() => {}}
+          recentEntries={[]}
+          sapChatRequest={null}
+          workDirRequest={null}
+          activeSap={null}
+        />
+      </ChatStoreProvider>
+    </LanguageProvider>
+  );
+}
+
+describe("O1 — runPrompt IPC reddi sohbeti kilitlemez", () => {
+  it("sendChatMessage reddedilince sohbet pending durumundan çıkıyor", async () => {
+    let rejectSend: ((e: Error) => void) | null = null;
+    const api = (window as unknown as { api: Record<string, unknown> }).api;
+    (window as unknown as { api: unknown }).api = new Proxy(api, {
+      get: (target, k: string) =>
+        k === "sendChatMessage"
+          ? vi.fn(() => new Promise<never>((_, r) => { rejectSend = r; }))
+          : (target as Record<string, unknown>)[k],
+    });
+
+    renderHome();
+    await load({ activeId: null, projects: [], sessions: [session("s1", "Test")] });
+    fireEvent.click(screen.getByText("Sohbetler"));
+    fireEvent.click(rowOf("Test"));
+    const boxes = screen.getAllByPlaceholderText("axet.code'a bir şey sor…") as HTMLTextAreaElement[];
+    const box = boxes[0];
+
+    fireEvent.change(box, { target: { value: "soru" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await wait(0);
+
+    // Cevap bekleniyor: "Durdur" düğmesi görünür.
+    expect(screen.getAllByTitle("Durdur").length).toBeGreaterThan(0);
+
+    // IPC reddediyor.
+    await act(async () => { rejectSend?.(new Error("IPC çöktü")); });
+    await wait(0);
+
+    // O1 düzeltmesi: "Durdur" kaybolmalı (pending: false).
+    expect(screen.queryByTitle("Durdur")).toBeNull();
+  });
+});
+
+describe("O2 — wasPending sessionsRef'ten okunuyor", () => {
+  it("cevap üretilirken workDirRequest gelince closeChatSession çağrılmıyor", async () => {
+    const closeChat = vi.fn(() => Promise.resolve());
+    const api = (window as unknown as { api: Record<string, unknown> }).api;
+    (window as unknown as { api: unknown }).api = new Proxy(api, {
+      get: (target, k: string) => {
+        if (k === "closeChatSession") return closeChat;
+        // sendChatMessage asla çözülmüyor → sohbet pending kalıyor.
+        if (k === "sendChatMessage") return vi.fn(() => new Promise(() => {}));
+        return (target as Record<string, unknown>)[k];
+      },
+    });
+
+    const { rerender } = renderHome();
+    await load({ activeId: null, projects: [], sessions: [session("s1", "Test")] });
+    fireEvent.click(screen.getByText("Sohbetler"));
+    fireEvent.click(rowOf("Test"));
+    const boxes = screen.getAllByPlaceholderText("axet.code'a bir şey sor…") as HTMLTextAreaElement[];
+    fireEvent.change(boxes[0], { target: { value: "soru" } });
+    fireEvent.keyDown(boxes[0], { key: "Enter" });
+    await wait(0);
+    // Sohbet şu an pending.
+    expect(screen.getAllByTitle("Durdur").length).toBeGreaterThan(0);
+
+    // workDirRequest geldi: sohbet pending olduğu için closeChatSession çağrılmamalı.
+    rerender(
+      <LanguageProvider language="tr">
+        <ChatStoreProvider pushToast={() => {}}>
+          <ChatSidebar
+            recentEntries={[]}
+            connectivity={{}}
+            tierOverrides={{}}
+            activeSap={null}
+            onOpenSapLauncher={() => {}}
+            onQuickConnectSap={() => {}}
+          />
+          <AxetCodeHome
+            active
+            config={null}
+            pushToast={() => {}}
+            recentEntries={[]}
+            sapChatRequest={null}
+            workDirRequest={{ dir: "C:/yeni", notice: "Klasör değişti", nonce: 1 }}
+            activeSap={null}
+          />
+        </ChatStoreProvider>
+      </LanguageProvider>
+    );
+    await wait(0);
+    // O2 düzeltmesi: pending sohbet için closeChatSession çağrılmamalı.
+    expect(closeChat).not.toHaveBeenCalled();
+  });
+});
+
+describe("O3 — kurtarma config değişince iptal olmuyor", () => {
+  it("axetWorkspaceDir değişmeden config yeniden çizilince kurtarma tamamlanıyor", async () => {
+    let resolveRecover: ((v: { text: string; finished: boolean }) => void) | null = null;
+    const baseApi = (window as unknown as { api: Record<string, unknown> }).api;
+    (window as unknown as { api: unknown }).api = new Proxy(baseApi, {
+      get: (target, k: string) => {
+        if (k === "recoverChatAnswer")
+          return vi.fn(() => new Promise<{ text: string; finished: boolean }>(r => { resolveRecover = r; }));
+        return (target as Record<string, unknown>)[k];
+      },
+    });
+
+    const cwdConfig = { axetWorkspaceDir: "C:/ws" };
+    const { rerender } = renderHome(cwdConfig);
+
+    // cwd YOK: oturum "Sohbetler" (general) grubuna düşüyor; kurtarma
+    // config.axetWorkspaceDir'i kullanarak "C:/ws"'e gidiyor.
+    const sess = {
+      ...session("r1", "Kurtarılacak"),
+      messages: [{ id: "m1", role: "user", content: "bir şey sor", createdAt: T0 }],
+    };
+    await load({ activeId: null, projects: [], sessions: [sess] });
+    // recoverChatAnswer çağrıldı; henüz çözülmedi.
+
+    // Sohbeti önceden seç — kurtarılan mesaj burada görünmeli.
+    fireEvent.click(screen.getByText("Sohbetler"));
+    fireEvent.click(rowOf("Kurtarılacak"));
+
+    // config nesne kimliği değişiyor, axetWorkspaceDir aynı kalıyor.
+    rerender(
+      <LanguageProvider language="tr">
+        <ChatStoreProvider pushToast={() => {}}>
+          <ChatSidebar
+            recentEntries={[]}
+            connectivity={{}}
+            tierOverrides={{}}
+            activeSap={null}
+            onOpenSapLauncher={() => {}}
+            onQuickConnectSap={() => {}}
+          />
+          <AxetCodeHome
+            active
+            config={{ axetWorkspaceDir: "C:/ws" } as never}
+            pushToast={() => {}}
+            recentEntries={[]}
+            sapChatRequest={null}
+            workDirRequest={null}
+            activeSap={null}
+          />
+        </ChatStoreProvider>
+      </LanguageProvider>
+    );
+    await wait(0);
+
+    // Kurtarma cevabı geliyor.
+    await act(async () => { resolveRecover?.({ text: "kurtarıldı", finished: true }); });
+    await wait(0);
+
+    // O3 düzeltmesi: kurtarılan metin açık panelde görünmeli.
+    expect(screen.queryByText("kurtarıldı")).not.toBeNull();
+  });
+});
+
+describe("Y4 — kapanışta geçmiş anında kaydediliyor", () => {
+  it("window:request-flush alınınca saveChatSessions hemen çağrılıyor ve chatSessionsFlushed iletiliyor", async () => {
+    let flushCallback: (() => void) | null = null;
+    const chatSessionsFlushed = vi.fn();
+    const baseApi = (window as unknown as { api: Record<string, unknown> }).api;
+    (window as unknown as { api: unknown }).api = new Proxy(baseApi, {
+      get: (target, k: string) => {
+        if (k === "onWindowRequestFlush")
+          return (cb: () => void) => { flushCallback = cb; return () => {}; };
+        if (k === "chatSessionsFlushed") return chatSessionsFlushed;
+        return (target as Record<string, unknown>)[k];
+      },
+    });
+
+    renderHome();
+    await load({ activeId: null, projects: [], sessions: [session("s1", "Kaydet")] });
+    // Debounce zamanlayıcısını sıfırla.
+    saveChatSessions.mockClear();
+
+    // Flush isteği geliyor.
+    await act(async () => { flushCallback?.(); });
+    await wait(0);
+
+    // Y4 düzeltmesi: saveChatSessions debounce beklemeden çağrılmalı.
+    expect(saveChatSessions).toHaveBeenCalledTimes(1);
+    // Ve chatSessionsFlushed ana süreçe bildirilmeli.
+    expect(chatSessionsFlushed).toHaveBeenCalledTimes(1);
+  });
+});

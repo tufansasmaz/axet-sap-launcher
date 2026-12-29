@@ -349,6 +349,9 @@ export interface AxetApi {
   dataPrivacyClear: (kind: "chat" | "log") => Promise<{ ok: boolean; error?: DataClearError }>;
   // İş B — bildirim tıklandığında ana süreç "chat:open" gönderir.
   onChatOpen: (callback: (chatId: string) => void) => () => void;
+  // Y4: Pencere kapanmadan önce anlık kayıt.
+  onWindowRequestFlush: (callback: () => void) => () => void;
+  chatSessionsFlushed: () => void;
 }
 
 declare global {

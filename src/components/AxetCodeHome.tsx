@@ -4,6 +4,7 @@ import type {
   AppConfig,
   AxetChatActivity,
   AxetChatMessage,
+  AxetChatSendResult,
   AxetModelEntry,
   AxetUpdateInfo,
   ChatAttachment,
@@ -679,13 +680,22 @@ export default function AxetCodeHome({
   const recoveredRef = useRef(false);
   const dirtySinceRef = useRef<number | null>(null);
   const saveFailedRef = useRef(false);
+  // Y4: Pencere kapanmadan önce anlık kayıt. Ref, kayıt effect'inin en güncel
+  // `doSave` fonksiyonunu taşır; mount-once flush effect'i buradan çağırır.
+  const flushSaveRef = useRef<(() => Promise<void>) | null>(null);
   // App.tsx'in pushToast'ı her çizimde yeni; kayıt effect'i onu ref'ten okuyor,
   // yoksa her App çizimi kaydı yeniden kurardı.
   const pushToastRef = useRef(pushToast);
   pushToastRef.current = pushToast;
   useEffect(() => {
     if (recoveredRef.current || !loadedRef.current || !config) return;
-    recoveredRef.current = true;
+    // O3: `recoveredRef.current = true` BURADAN KALDIRILDI.
+    // Eskiden döngüden ÖNCE bayrak kuruluyordu; config nesnesi değişirse
+    // (kimlik farkı, axetWorkspaceDir aynı) effect temizliği `cancelled = true`
+    // yapıp hemen yeniden çalışırdı ve `recoveredRef` zaten `true` olduğu için
+    // döngü hiç çalışmazdı — kurtarma sessizce iptal edilirdi. Bayrak artık
+    // döngü BITTIKTEN SONRA kurulduğu için yalnızca gerçek tamamlanma bir daha
+    // çalışmayı engeller; iptal edilmiş bir döngü yeniden denenebilir.
     const workspace = config.axetWorkspaceDir ?? "";
     let cancelled = false;
 
@@ -715,7 +725,11 @@ export default function AxetCodeHome({
           // Kurtarma bir KOLAYLIK; başarısızlığı sohbeti açmayı engellememeli.
         }
       }
-      if (cancelled || found.length === 0) return;
+      if (cancelled) return;
+      // Kurtarılacak bir şey bulunmadıysa da bayrak kuruluyor; bağımlılıklar
+      // değişmediğinde effect yeniden çalışmaz, bayrak gereksiz ama zararsız.
+      recoveredRef.current = true;
+      if (found.length === 0) return;
       setSessions((prev) =>
         prev.map((s) => {
           const hit = found.find((f) => f.sessionId === s.id);
@@ -731,20 +745,24 @@ export default function AxetCodeHome({
     return () => {
       cancelled = true;
     };
-    // `sessions` BİLEREK bağımlılıkta değil: bu effect'in çalışması gereken tek
-    // an yüklemenin bittiği andır ve o anda kapanışta yakalanan liste tam da
-    // diskten gelen listedir. Bağımlılığa eklemek, her akış parçasında yeniden
-    // kurulan (ve `recoveredRef` yüzünden hemen çıkan) bir effect demek olurdu.
+    // O3: Bağımlılık `config` DEĞİL `config?.axetWorkspaceDir`. Config nesnesi
+    // her App çiziminde yeni bir kimlik alabilir; biz yalnızca çalışma klasörü
+    // değiştiğinde yeniden çalışmak istiyoruz. Önceden `config` vardı ve kimlik
+    // değiştiğinde effect temizlenip kurtarma iptal ediliyordu (O3 bulgusu).
+    // `sessions` BİLEREK bağımlılıkta değil: açıklaması yukarıdaki yorumda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, sessionsLoaded]);
+  }, [config?.axetWorkspaceDir, sessionsLoaded]);
 
   // --- Değişiklikleri diske yaz (debounce'lu) ---
   // bkz. src/lib/saveDelay.ts
   useEffect(() => {
-    if (!loadedRef.current) return;
-    if (dirtySinceRef.current === null) dirtySinceRef.current = Date.now();
-    const delay = saveDelay(Date.now(), dirtySinceRef.current);
-    const timer = setTimeout(() => {
+    // Y4: `doSave` HER ZAMAN tanımlanıyor ve `flushSaveRef.current`'e yazılıyor.
+    // `loadedRef.current` çizim zamanında değil ÇAĞRI ZAMANINDA okunuyor; böylece
+    // yükleme henüz bitmemiş bir çizimde oluşturulan `doSave`, daha sonra flush
+    // isteği geldiğinde `loadedRef.current = true` olduğu için doğru çalışır.
+    // Erken dönüş, kapanışın IÇINDE değil çağrı anında yapılıyor.
+    const doSave = async () => {
+      if (!loadedRef.current) return;
       dirtySinceRef.current = null;
       const state: ChatSessionsState = {
         activeId,
@@ -795,7 +813,7 @@ export default function AxetCodeHome({
         }),
         projects,
       };
-      window.api
+      await window.api
         .saveChatSessions(state)
         .then((result) => {
           // Hata BİR KEZ söyleniyor; düzelince tekrar söylenebilir hâle geliyor.
@@ -806,12 +824,36 @@ export default function AxetCodeHome({
           }
         })
         .catch(() => {});
-    }, delay);
+    };
+
+    // Y4: Her çizimde flushSaveRef güncelleniyor — flush anında en güncel veri.
+    // Yükleme bitmeden önce de yazılıyor; `doSave` çağrı anında kontrol ediyor.
+    flushSaveRef.current = doSave;
+
+    if (!loadedRef.current) return;
+    if (dirtySinceRef.current === null) dirtySinceRef.current = Date.now();
+    const delay = saveDelay(Date.now(), dirtySinceRef.current);
+    const timer = setTimeout(doSave, delay);
     return () => clearTimeout(timer);
     // `projects` bağımlılıkta: bir projenin adını/talimatını değiştirmek
     // sohbet listesine dokunmuyor, bu olmadan değişiklik ancak bir sonraki
     // mesajla diske inerdi (ve arada kapatılırsa hiç inmezdi).
   }, [sessions, activeId, projects, t]);
+
+  // Y4: Pencere kapanmadan önce anlık kayıt. Ana süreç `window:request-flush`
+  // gönderiyor; renderer kaydı yapıp `chatSessions:flushed` ile onaylıyor.
+  // Debounce effect'inin setTimeout'u iptal edilmiyor — flush anında zaten bir
+  // timer varsa iki kez kayıt olur, bu zararsız. Mount-once effect: bağımlılık
+  // dizisi kasıtlı olarak boş, `flushSaveRef` aracılığıyla her zaman en güncel
+  // `doSave` fonksiyonu erişiliyor.
+  useEffect(() => {
+    const unsubscribe = window.api.onWindowRequestFlush(async () => {
+      await flushSaveRef.current?.();
+      window.api.chatSessionsFlushed();
+    });
+    return unsubscribe;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1017,11 +1059,16 @@ export default function AxetCodeHome({
     }
 
     const targetId = activeId;
-    let wasPending = false;
+    // O2: `wasPending` güncelleme fonksiyonunun DIŞINDA okunuyor.
+    // React Concurrent Mode'da `setSessions(fn)` çağrısındaki `fn`
+    // geciktirilebilir; `fn` çalışmadan `wasPending`'i okursak daima
+    // `false` kalır ve sohbet cevap üretirken de `closeChatSession`
+    // çağrılırdı. `sessionsRef.current` her çizimde sessions ile eşlendiği
+    // için daima en güncel değeri taşır.
+    const wasPending = sessionsRef.current.find((s) => s.id === targetId)?.pending ?? false;
     setSessions((prev) =>
       prev.map((s) => {
         if (s.id !== targetId) return s;
-        wasPending = s.pending;
         return {
           ...s,
           cwd: dir,
@@ -1278,15 +1325,29 @@ export default function AxetCodeHome({
         text,
         projects.find((p) => p.id === sessionProjectId) ?? null,
       );
-      const result = await window.api.sendChatMessage(
-        requestId,
-        sessionId,
-        cwd,
-        model,
-        history,
-        promptText,
-        sessionAgent,
-      );
+      // IPC kanalı kendisi çökerse (ör. renderer yeniden başladığında) sohbet
+      // asla `pending: false`'a dönmüyordu — "Durdur" düğmesi sonsuza dek
+      // kalıyordu (O1). try/catch ile sentetik bir hata sonucu üretiliyor;
+      // akış aşağıdaki setSessions çağrısında normal olarak sonlanıyor.
+      let result: AxetChatSendResult;
+      try {
+        result = await window.api.sendChatMessage(
+          requestId,
+          sessionId,
+          cwd,
+          model,
+          history,
+          promptText,
+          sessionAgent,
+        );
+      } catch (err) {
+        result = {
+          ok: false,
+          text: "",
+          error: err instanceof Error ? err.message : String(err),
+          cancelled: false,
+        };
+      }
 
       // Kuyrukta kalan artık metin ATILIYOR: aşağıda mesajın içeriği sonucun
       // tam metniyle değiştiriliyor, yani kaybolan bir şey yok. Bırakılsaydı
