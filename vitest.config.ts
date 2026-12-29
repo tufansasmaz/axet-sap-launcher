@@ -16,6 +16,19 @@ import { configDefaults, defineConfig } from "vitest/config";
 //     kurmak onları yavaşlatır ve `node:fs` testlerine hiçbir şey katmaz.
 export default defineConfig({
   esbuild: { jsx: "automatic" },
-  // Ajan worktree'leri (.claude/worktrees) depo içinde: testleri ana takıma karışmasın.
-  test: { exclude: [...configDefaults.exclude, ".claude/**"] }
+  resolve: {
+    // lucide-react ESM dizin girişi 1.540 ikon modülünü tek tek yüklüyor;
+    // CJS paketi onları bir arada tutuyor ve transform + collect süresini
+    // önemli ölçüde düşürüyor (yalnızca test ortamında).
+    alias: { "lucide-react": "lucide-react/dist/cjs/lucide-react.js" }
+  },
+  test: {
+    // Yalnızca gerçek test dosyaları — probe'lar ve worktree artıkları karışmasın.
+    include: ["tests/**/*.test.{ts,tsx}"],
+    // Ajan worktree'leri (.claude/worktrees) depo içinde: testleri ana takıma karışmasın.
+    exclude: [...configDefaults.exclude, ".claude/**"],
+    // Bellek sınırı (12 çekirdek, ~16 GB, başka ajanlar paralel):
+    // varsayılan olarak en çok 2–3 fork, en az 1.
+    poolOptions: { forks: { maxForks: 2, minForks: 1 } }
+  }
 });

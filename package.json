@@ -18,40 +18,37 @@
     "release": "node build/signUpdate.cjs --check-key && npm run build && electron-builder --win --publish always",
     "preview": "electron-vite preview",
     "test": "vitest run",
+    "test:int": "vitest run --config vitest.integration.config.ts",
+    "test:all": "vitest run && vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
     "@lydell/node-pty": "^1.1.0",
-    "@xterm/addon-fit": "^0.10.0",
-    "@xterm/xterm": "^5.5.0",
     "better-sqlite3": "13.0.3",
-    "buffer": "^5.7.1",
-    "dompurify": "^3.4.16",
     "electron-updater": "^6.8.9",
     "fast-xml-parser": "^4.5.0",
-    "lucide-react": "^0.460.0",
-    "mammoth": "^1.12.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "reactflow": "^11.11.4",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "xlsx-populate": "^1.21.0"
+    "mammoth": "^1.12.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
-    "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
     "autoprefixer": "^10.4.20",
+    "dompurify": "^3.4.16",
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "electron-vite": "^2.3.0",
     "jsdom": "^25.0.1",
+    "lucide-react": "^0.460.0",
     "pe-library": "^0.4.1",
     "postcss": "^8.4.49",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "resedit": "^1.7.2",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.6.3",
@@ -65,6 +62,7 @@
       "output": "release"
     },
     "npmRebuild": false,
+    "electronLanguages": ["tr", "en-US"],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
@@ -76,7 +74,11 @@
       "dist-electron",
       "node_modules/@lydell/**/*",
       "node_modules/better-sqlite3/**/*",
-      "!node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
+      "!node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node",
+      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/better-sqlite3/prebuilds/win32-arm64.node",
+      "!**/*.map",
+      "!**/*.d.ts"
     ],
     "asarUnpack": [
       "node_modules/@lydell/**/*",
@@ -88,16 +90,39 @@
         "to": "sap-toolkit",
         "filter": [
           "!**/__pycache__/**",
-          "!**/*.pyc"
+          "!**/*.pyc",
+          "!**/test_*.py"
         ]
       },
       {
         "from": "resources/rfc-runtime",
-        "to": "rfc-runtime"
+        "to": "rfc-runtime",
+        "filter": [
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/site-packages/pip/**",
+          "!**/site-packages/pip-*/**",
+          "!**/NEWS.txt",
+          "!**/pythonwin/**",
+          "!**/*.chm",
+          "!**/test/**",
+          "!**/tests/**"
+        ]
       },
       {
         "from": "resources/guiscript-runtime",
-        "to": "guiscript-runtime"
+        "to": "guiscript-runtime",
+        "filter": [
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/site-packages/pip/**",
+          "!**/site-packages/pip-*/**",
+          "!**/NEWS.txt",
+          "!**/pythonwin/**",
+          "!**/*.chm",
+          "!**/test/**",
+          "!**/tests/**"
+        ]
       },
       {
         "from": "resources/sap-gui-scripting",

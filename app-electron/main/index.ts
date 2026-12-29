@@ -1,7 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, screen, session, Notification } from "electron";
 import path from "node:path";
 import { promises as fs, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { ensureToolDirsOnPath } from "./toolPath";
 import { detectClaudeLauncher } from "./claudeInstall";
@@ -94,9 +93,6 @@ import { createAxetAgentsCache, detectEngines, engineDetails, runAxetCode, where
 import type { AgentEngineInfo } from "../shared/agentTypes";
 import { readAttachmentPreview, saveClipboardAttachment } from "./chatAttachments";
 import { loadChatSessions, saveChatSessions } from "./chatStore";
-import { runFlowsAgentStep } from "./axetFlowsAgent";
-import { discoverAxetFlowsLiveUrl } from "./axetFlowsLiveDiscovery";
-import { saveFlowToLiveHost } from "./axetFlowsLiveSave";
 import { getEmbeddedGuiScriptRuntime } from "./embeddedRuntime";
 import {
   startGuiScriptBridge,
@@ -118,15 +114,13 @@ import {
 } from "./sapGuiScriptClient";
 import { collectPrdSystems } from "./guiScriptPrdSystems";
 import { runSapGuiAgentStep, cancelSapGuiAgentStep, cancelAllSapGuiAgentSteps } from "./sapGuiScriptAgent";
-import { FlowRuntime, validateFlow as validateFlowArray } from "./flowRuntime.js";
-import { createFlowSandbox, isFlowSandboxSender, isFlowSandboxWindow } from "./flowSandbox";
 import { installIpcSenderGuard, isMainWindowSenderUntrusted } from "./ipcSenderGuard";
 import { installWindowGuards, isAppUrl, isExternalOpenAllowed, type AppOrigin } from "./windowGuard";
 import { testConnector, cancelConnectorTest, cancelAllConnectorTests, mcpUrlFor } from "./agenticConnectors";
 import { shouldUseConnectors } from "./connectorPolicy";
 import { forgetConnectorHealth } from "./connectorHealth";
 import { notificationFor } from "./chatNotification";
-import type { ActiveGuiContext, ActiveSapContext, AddManualSystemInput, AdoptWorkDirResult, AppConfig, ConnectRequest, SapService, CredentialDefaults, ProjectBrief, SapContextPreview, ConnectorInventory, SystemCommentDefaults, SystemTier, SkillProfile, TerminalMode, AxetModelKind, AxetModelEntry, AxetChatMessage, ChatSessionsState, FlowJsonValue, FlowTestRequestPayload, GuiScriptActionPayload, GuiScriptScreenshotMethod, ConnectorProvider } from "../shared/types";
+import type { ActiveGuiContext, ActiveSapContext, AddManualSystemInput, AdoptWorkDirResult, AppConfig, ConnectRequest, SapService, CredentialDefaults, ProjectBrief, SapContextPreview, ConnectorInventory, SystemCommentDefaults, SystemTier, SkillProfile, TerminalMode, AxetModelKind, AxetModelEntry, AxetChatMessage, ChatSessionsState, GuiScriptActionPayload, GuiScriptScreenshotMethod, ConnectorProvider } from "../shared/types";
 
 // Çoklu sistem: ADT portu + jetonu sistem başına (sapSystems.ts). NTT
 // Studio'yu başlatan ortamdan miras kalan ADT değişkenleri hiçbir alt sürece
@@ -604,23 +598,6 @@ async function startTeamBridge(): Promise<void> {
 // ölçülen SHA-256 parmak izi (bkz. "system:connect" ve "certs:approve").
 const pendingCertPrompts = new Map<string, string>();
 
-// axet.flows'un mini deploy/debug motoru (bkz. flowRuntime.js) — tek bir
-// örnek, uygulama ömrü boyunca yaşar (SAP Launcher'ın terminal/RFC-bridge
-// süreçleriyle aynı desende — bkz. "before-quit"/"window-all-closed"
-// altındaki `flowRuntime.stop()`). Event'ler (`onDebug`/`onStatus`/`onLog`/
-// `onTrace`) doğrudan aktif pencereye push ediliyor; `onValidate` kasıtlı
-// olarak bağlanmadı — `deploy()` invoke çağrısı zaten `{blocked, issues}`
-// döndürüyor, ayrı bir push event'ine gerek yok (axetflow orijinalindeki
-// gibi).
-//
-// Function node kodu ve xlsx işleri bu süreçte değil, gizli ve sandbox'lı bir
-// pencerede koşuyor (bkz. flowSandbox.ts). Pencere ilk ihtiyaçta kuruluyor;
-// burada yalnızca nasıl kurulacağı veriliyor.
-const flowSandbox = createFlowSandbox({
-  mainDir: __dirname,
-  devServerUrl: isDev && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : null
-});
-
 // Ana pencerenin yüklediği sayfa — createWindow'daki loadURL/loadFile ile
 // AYNI karar. Navigasyon kilidi ve IPC bekçisi "uygulamanın kendi sayfası"nı
 // buna göre tanıyor (bkz. windowGuard.ts).
@@ -628,13 +605,6 @@ const appOrigin: AppOrigin = {
   distDir: path.join(__dirname, "../../dist"),
   devOrigin: isDev && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : null
 };
-const flowRuntime = new FlowRuntime({
-  sandbox: flowSandbox,
-  onDebug: (entry: FlowJsonValue) => mainWindow?.webContents.send("flows:runtime:debug", entry),
-  onStatus: (status: FlowJsonValue) => mainWindow?.webContents.send("flows:runtime:status", status),
-  onLog: (entry: FlowJsonValue) => mainWindow?.webContents.send("flows:runtime:log", { ...entry, timestamp: Date.now() }),
-  onTrace: (entry: FlowJsonValue) => mainWindow?.webContents.send("flows:runtime:trace", entry)
-});
 
 app.on("second-instance", () => {
   if (!mainWindow) return;
@@ -770,9 +740,6 @@ function createWindow(): void {
   });
 
   mainWindow = win;
-  // macOS'ta pencere kapanıp yeniden açılabiliyor; kapanışta durdurulan
-  // sandbox yeni pencereyle birlikte yeniden kullanılabilir olsun.
-  flowSandbox.resume();
 
   // Aktif bağlam yayını (bkz. activeContext.ts). Emitter burada kuruluyor
   // çünkü pencereyi bilen tek yer burası — o modül `electron`'a hiç
@@ -822,9 +789,6 @@ function createWindow(): void {
 
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
-    // Gizli sandbox penceresi açık kalırsa "window-all-closed" gelmez ve
-    // uygulama arka planda yaşamaya devam eder.
-    flowSandbox.dispose();
   });
 
   if (isDev) {
@@ -1904,20 +1868,6 @@ ${result.message}`;
     return { ok: true };
   });
 
-  // Kullanıcının bu makinede ayrıca çalıştırdığı gerçek aXet.flows masaüstü
-  // uygulamasının (rastgele, her başlatmada değişen) portunu otomatik bulur
-  // — bkz. axetFlowsLiveDiscovery.ts'teki kök sebep notu.
-  ipcMain.handle("axetFlowsLive:discoverUrl", async () => {
-    return discoverAxetFlowsLiveUrl();
-  });
-
-  // Bizim gomulu editorde hazirlanan bir flow'u, ayni makinede calisan
-  // GERCEK aXet.flows (Canlı) host'unun admin API'sine kaydeder — bkz.
-  // axetFlowsLiveSave.ts'teki kok sebep notu.
-  ipcMain.handle("axetFlowsLive:saveFlow", async (_event, flowArray: unknown[]) => {
-    return saveFlowToLiveHost(flowArray);
-  });
-
   ipcMain.handle("fs:importFiles", async (_event, destDir: string, sourcePaths: string[]) => {
     const config = loadConfig();
     if (!isPathAllowed(config, destDir)) {
@@ -2196,114 +2146,6 @@ ${result.message}`;
   });
   ipcMain.handle("connectors:getMcpUrl", (_event, provider: ConnectorProvider) => mcpUrlFor(provider));
 
-  // ---------------------------- axet.flows ----------------------------
-  // `userText` = kullanıcının KENDİ cümlesi (ajanın sistem prompt'u değil).
-  // Bağlayıcı kararı buna bakıyor; bkz. connectorPolicy.ts.
-  ipcMain.handle("flows:agentStep", async (_event, prompt: string, model: string | null, userText?: string) => {
-    try {
-      const text = await runFlowsAgentStep(prompt, model, shouldUseConnectors([userText]));
-      return { ok: true, text };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("flows:runtime:deploy", async (_event, flowArray: FlowJsonValue[], mode?: string) => {
-    try {
-      const info = await flowRuntime.deploy(flowArray || [], mode || "full");
-      return { ok: !info.blocked, ...info };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("flows:runtime:restart", async () => {
-    try {
-      const info: FlowJsonValue = await flowRuntime.restart();
-      return { ok: !info.blocked && !info.error, ...info };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("flows:runtime:validate", (_event, flowArray: FlowJsonValue[]) => {
-    try {
-      return { ok: true, ...validateFlowArray(flowArray || []) };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("flows:runtime:stop", async () => {
-    await flowRuntime.stop();
-    return { ok: true };
-  });
-
-  ipcMain.handle("flows:runtime:status", () => flowRuntime.getInfo());
-
-  ipcMain.handle("flows:runtime:triggerInject", (_event, nodeId: string) => {
-    try {
-      const msgId = flowRuntime.triggerInject(nodeId);
-      return { ok: true, msgId };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("flows:runtime:testRequest", async (_event, payload: FlowTestRequestPayload) => {
-    if (!flowRuntime.isRunning() || !flowRuntime.port) {
-      return { ok: false, error: mt("flows.notDeployed") };
-    }
-    return new Promise((resolve) => {
-      const bodyStr =
-        payload.body !== undefined && payload.body !== null
-          ? typeof payload.body === "string"
-            ? payload.body
-            : JSON.stringify(payload.body)
-          : undefined;
-      const reqHeaders: Record<string, string> = { ...(payload.headers || {}) };
-      if (bodyStr && !reqHeaders["Content-Type"] && !reqHeaders["content-type"]) {
-        reqHeaders["Content-Type"] = "application/json";
-      }
-      if (bodyStr) reqHeaders["Content-Length"] = String(Buffer.byteLength(bodyStr));
-
-      const req = httpRequest(
-        {
-          hostname: "127.0.0.1",
-          port: flowRuntime.port!,
-          path: payload.path || "/",
-          method: (payload.method || "GET").toUpperCase(),
-          headers: reqHeaders,
-          timeout: 17000
-        },
-        (res) => {
-          let data = "";
-          res.on("data", (c) => (data += c));
-          res.on("end", () => resolve({ ok: true, statusCode: res.statusCode, headers: res.headers, body: data }));
-        }
-      );
-      req.on("timeout", () => {
-        req.destroy();
-        resolve({ ok: false, error: mt("flows.requestTimeout") });
-      });
-      req.on("error", (err) => resolve({ ok: false, error: err.message }));
-      if (bodyStr) req.write(bodyStr);
-      req.end();
-    });
-  });
-
-  ipcMain.handle("flows:saveJson", async (_event, jsonText: string) => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showSaveDialog(win ?? (undefined as any), {
-      title: mt("dialog.saveFlowJson"),
-      defaultPath: "flow.json",
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (result.canceled || !result.filePath) return { canceled: true };
-    await fs.writeFile(result.filePath, jsonText, "utf-8");
-    return { canceled: false, filePath: result.filePath };
-  });
-
   // Raporlar ekranı (2026-10-19): Markdown dışa aktarma, kaydet diyaloğuyla.
   ipcMain.handle("reports:saveMarkdown", async (_event, text: unknown, suggestedName: unknown) => {
     if (typeof text !== "string") return { canceled: true, error: "badInput" };
@@ -2321,30 +2163,6 @@ ${result.message}`;
     } catch (error) {
       return { canceled: false, error: error instanceof Error ? error.message : String(error) };
     }
-  });
-
-  ipcMain.handle("flows:openJson", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showOpenDialog(win ?? (undefined as any), {
-      title: mt("dialog.openFlowJson"),
-      properties: ["openFile"],
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (result.canceled || result.filePaths.length === 0) return { canceled: true };
-    const content = await fs.readFile(result.filePaths[0], "utf-8");
-    return { canceled: false, filePath: result.filePaths[0], content };
-  });
-
-  ipcMain.handle("flows:exportDebugLog", async (_event, jsonText: string) => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showSaveDialog(win ?? (undefined as any), {
-      title: mt("dialog.exportDebugJson"),
-      defaultPath: `debug-log-${Date.now()}.json`,
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (result.canceled || !result.filePath) return { canceled: true };
-    await fs.writeFile(result.filePath, jsonText, "utf-8");
-    return { canceled: false, filePath: result.filePath };
   });
 
   // ---------------------------- SAP GUI Scripting ----------------------------
@@ -2463,10 +2281,8 @@ ${result.message}`;
   // Diyalog SAHİBİ pencere: odaklı pencere yoksa ilk pencere. Eskiden
   // `undefined as any` geçiliyordu — o durumda diyalog sahipsiz açılıyor ve
   // uygulamanın ARKASINDA kalabiliyor; kullanıcı donmuş bir pencere görüyor.
-  // Gizli flow sandbox penceresi de bir BrowserWindow; listede ilk o çıkarsa
-  // diyalog görünmez bir pencereye bağlanırdı.
   const dialogOwner = () =>
-    BrowserWindow.getFocusedWindow() ?? mainWindow ?? BrowserWindow.getAllWindows().find((w) => !isFlowSandboxWindow(w)) ?? null;
+    BrowserWindow.getFocusedWindow() ?? mainWindow ?? BrowserWindow.getAllWindows()[0] ?? null;
 
   ipcMain.handle("sapGuiScript:saveScript", async (_event, jsonText: string, suggestedName?: string) => {
     // DOSYA İŞLEMİ TRY İÇİNDE. `GuiScriptJsonFileResult.error` alanı en baştan
@@ -2539,10 +2355,10 @@ app.whenReady().then(() => {
   appLog("acilis", { surum: app.getVersion(), platform: process.platform, elektron: process.versions.electron });
   console.log("[gunluk] dosya:", appLogPath());
   // Kayıtlardan ÖNCE: bekçi ipcMain.handle/on'u sarıyor, sonradan kaydedilen
-  // her kanal flow sandbox penceresine, alt çerçevelere ve uygulamanın kendi
-  // sayfası dışındaki her sayfaya kapalı doğuyor (bkz. ipcSenderGuard.ts).
+  // her kanal alt çerçevelere ve uygulamanın kendi sayfası dışındaki her
+  // sayfaya kapalı doğuyor (bkz. ipcSenderGuard.ts).
   installIpcSenderGuard(ipcMain, (event) =>
-    isMainWindowSenderUntrusted(event, { isFlowSandboxSender, isAppUrl: (url) => isAppUrl(url, appOrigin) })
+    isMainWindowSenderUntrusted(event, { isAppUrl: (url) => isAppUrl(url, appOrigin) })
   );
   // İlk pencereden ÖNCE: korumalar `web-contents-created` ile kuruluyor,
   // ana pencere de dahil her webContents korumalı doğuyor.
@@ -2551,7 +2367,6 @@ app.whenReady().then(() => {
     shell,
     defaultSession: () => session.defaultSession,
     origin: appOrigin,
-    isFlowSandbox: (contents) => isFlowSandboxSender(contents),
     log: (tag, fields) => appLog(tag, fields)
   });
   persistUpdateSeen({
@@ -2573,9 +2388,7 @@ app.whenReady().then(() => {
   }
 
   app.on("activate", () => {
-    // Gizli flow sandbox penceresi sayılmıyor: yalnız o açıksa kullanıcının
-    // göreceği bir pencere yok demektir.
-    if (!BrowserWindow.getAllWindows().some((w) => !isFlowSandboxWindow(w))) createWindow();
+    if (!BrowserWindow.getAllWindows().length) createWindow();
   });
 });
 
@@ -2591,7 +2404,6 @@ app.on("window-all-closed", () => {
   cancelAllSapGuiAgentSteps();
   cancelAllConnectorTests();
   closeSessionDbs();
-  flowRuntime.stop().catch(() => {});
   if (process.platform !== "darwin") app.quit();
 });
 
@@ -2610,5 +2422,4 @@ app.on("before-quit", () => {
   cancelAllSapGuiAgentSteps();
   cancelAllConnectorTests();
   closeSessionDbs();
-  flowRuntime.stop().catch(() => {});
 });

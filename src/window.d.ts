@@ -26,15 +26,6 @@ import type {
   ConnectResult,
   ConnectivityResult,
   CredentialDefaults,
-  FlowAgentStepResult,
-  FlowDeployResult,
-  FlowJsonFileResult,
-  FlowJsonValue,
-  FlowRuntimeStatus,
-  FlowTestRequestPayload,
-  FlowTestRequestResult,
-  FlowTriggerInjectResult,
-  FlowValidateResult,
   FsImportFilesResult,
   FsListDirResult,
   FsSearchFilesResult,
@@ -201,8 +192,6 @@ export interface AxetApi {
   openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
   /** Panoya yazar. Tarayıcının Async Clipboard API'si düşerse yedek yol (bkz. CopyButton). */
   writeClipboard: (text: string) => Promise<{ ok: boolean; error?: string }>;
-  discoverAxetFlowsLiveUrl: () => Promise<{ ok: boolean; url: string | null; port: number | null; error?: string }>;
-  saveFlowToLiveHost: (flowArray: unknown[]) => Promise<{ ok: boolean; port?: number | null; error?: string }>;
   importFiles: (destDir: string, sourcePaths: string[]) => Promise<FsImportFilesResult>;
   pickFiles: () => Promise<string[]>;
   /** Gezginin gezebildiği kökler — "yukarı" bu sınırda duruyor. */
@@ -295,22 +284,6 @@ export interface AxetApi {
   cancelConnectorTest: (requestId: string) => Promise<{ ok: boolean }>;
   getConnectorMcpUrl: (provider: ConnectorProvider) => Promise<string>;
   setConnectorEnabled: (provider: ConnectorProvider, enabled: boolean) => Promise<{ ok: boolean; config: AppConfig }>;
-
-  flowsAgentStep: (prompt: string, model: string | null, userText?: string) => Promise<FlowAgentStepResult>;
-  flowsDeploy: (flowArray: FlowJsonValue[], mode?: string) => Promise<FlowDeployResult>;
-  flowsRestart: () => Promise<FlowDeployResult>;
-  flowsValidate: (flowArray: FlowJsonValue[]) => Promise<FlowValidateResult>;
-  flowsStop: () => Promise<{ ok: boolean }>;
-  flowsGetRuntimeStatus: () => Promise<FlowRuntimeStatus>;
-  flowsTriggerInject: (nodeId: string) => Promise<FlowTriggerInjectResult>;
-  flowsSendTestRequest: (payload: FlowTestRequestPayload) => Promise<FlowTestRequestResult>;
-  flowsSaveJson: (jsonText: string) => Promise<FlowJsonFileResult>;
-  flowsOpenJson: () => Promise<FlowJsonFileResult>;
-  flowsExportDebugLog: (jsonText: string) => Promise<FlowJsonFileResult>;
-  onFlowsRuntimeDebug: (callback: (entry: FlowJsonValue) => void) => () => void;
-  onFlowsRuntimeStatus: (callback: (status: FlowJsonValue) => void) => () => void;
-  onFlowsRuntimeLog: (callback: (entry: FlowJsonValue) => void) => () => void;
-  onFlowsRuntimeTrace: (callback: (entry: FlowJsonValue) => void) => () => void;
 
   // ---------------------------- SAP GUI Scripting ----------------------------
   startGuiScriptBridge: () => Promise<GuiScriptStartResult>;
