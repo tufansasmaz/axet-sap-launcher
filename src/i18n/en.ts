@@ -856,6 +856,31 @@ export const en: Record<TranslationKey, string> = {
   "chatProject.deleteConfirm": "Are you sure? The chats are kept and move under “Chats”.",
   "chatProject.deleteYes": "Yes, delete",
 
+  // --- Project card ---
+  "projectCard.menuItem": "Project card",
+  "projectCard.title": "Project Card",
+  "projectCard.chipTitle": "Edit project card",
+  "projectCard.customerNameLabel": "Customer / project name",
+  "projectCard.customerNamePlaceholder": "Stays local, never shared",
+  "projectCard.linkedSystemsLabel": "Linked SAP systems",
+  "projectCard.addSystem": "Add system",
+  "projectCard.removeSystem": "Remove",
+  "projectCard.roleLabel": "Role",
+  "projectCard.packageNameLabel": "Default package",
+  "projectCard.packageNamePlaceholder": "ZAI_MM — blank means assistant asks",
+  "projectCard.transportLabel": "Default transport",
+  "projectCard.transportPlaceholder": "IEDK900123 — blank means assistant asks",
+  "projectCard.notesLabel": "Project rules / notes",
+  "projectCard.notesPlaceholder": "Naming conventions, constraints, notes…",
+  "projectCard.docLanguageLabel": "Document language",
+  "projectCard.docLanguageAuto": "Not specified",
+  "projectCard.docLanguageTr": "Turkish",
+  "projectCard.docLanguageEn": "English",
+  "projectCard.hint":
+    "Package and transport are never guessed; leave blank and the assistant will ask. Customer name is stored only on your machine.",
+  "projectCard.noSystemsHint": "Connected systems will appear here automatically.",
+  "projectCard.systemSelectPlaceholder": "Select system…",
+
   "errorBoundary.title": "An unexpected error occurred",
   "errorBoundary.reload": "Reload App",
 

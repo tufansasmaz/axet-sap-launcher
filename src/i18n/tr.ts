@@ -929,6 +929,31 @@ export const tr = {
   "chatProject.deleteConfirm": "Emin misin? Sohbetler silinmez, “Sohbetler” başlığına taşınır.",
   "chatProject.deleteYes": "Evet, sil",
 
+  // --- Proje kartı ---
+  "projectCard.menuItem": "Proje kartı",
+  "projectCard.title": "Proje Kartı",
+  "projectCard.chipTitle": "Proje kartını düzenle",
+  "projectCard.customerNameLabel": "Müşteri / proje adı",
+  "projectCard.customerNamePlaceholder": "Yerel kalır, paylaşılmaz",
+  "projectCard.linkedSystemsLabel": "Bağlı SAP sistemleri",
+  "projectCard.addSystem": "Sistem ekle",
+  "projectCard.removeSystem": "Çıkar",
+  "projectCard.roleLabel": "Rol",
+  "projectCard.packageNameLabel": "Varsayılan paket",
+  "projectCard.packageNamePlaceholder": "ZAI_MM — boşsa asistan sorar",
+  "projectCard.transportLabel": "Varsayılan transport",
+  "projectCard.transportPlaceholder": "IEDK900123 — boşsa asistan sorar",
+  "projectCard.notesLabel": "Proje kuralları / notlar",
+  "projectCard.notesPlaceholder": "İsim standartları, kısıtlar, dikkat edilecekler…",
+  "projectCard.docLanguageLabel": "Belge dili",
+  "projectCard.docLanguageAuto": "Belirtilmemiş",
+  "projectCard.docLanguageTr": "Türkçe",
+  "projectCard.docLanguageEn": "İngilizce",
+  "projectCard.hint":
+    "Paket ve transport asla tahmin edilmez; boş bırakırsan asistan sana sorar. Müşteri adı yalnızca senin bilgisayarında saklanır.",
+  "projectCard.noSystemsHint": "Sisteme bağlıysanız, otomatik listelenecektir.",
+  "projectCard.systemSelectPlaceholder": "Sistem seç…",
+
   "errorBoundary.title": "Beklenmeyen bir hata oluştu",
   "errorBoundary.reload": "Uygulamayı Yeniden Yükle",
 
