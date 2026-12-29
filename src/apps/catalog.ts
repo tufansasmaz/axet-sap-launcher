@@ -368,6 +368,183 @@ export const APPS: readonly AppDef[] = [
       "Olay/bilet metnini SAP'den YALNIZ OKUYARAK araştır ve kanıtlı tek sayfalık kök neden raporu ile derecelendirilmiş " +
       "kod önerisi üret (öneri yalnız raporda; SAP'ye yazılmaz).",
     flow: "single"
+  },
+  // --- Yeni kartlar (sıra: prepare → realize → deploy → run) ------------------
+  {
+    id: "conversion-scope",
+    phase: "prepare",
+    name: "apps.app.conversionScope.name",
+    description: "apps.app.conversionScope.desc",
+    skills: ["conversion-scope"],
+    fields: [{ ...F.files, required: true }, F.notes],
+    system: "none",
+    writesSap: false,
+    outputs: ["docx", "xlsx", "md"],
+    task:
+      "Dönüşüm kanıt dosyalarından (SI Check, ATC hazırlık raporu, Readiness Check çıktısı vb.) S/4HANA geçişinin etki " +
+      "tablosunu ve öncelikli düzeltme iş listesini çıkar. Yalnız dosyalardaki verileri kullan; SAP sistemine bağlanma.",
+    flow: "single"
+  },
+  {
+    id: "code-quality-scorecard",
+    phase: "realize",
+    name: "apps.app.codeQuality.name",
+    description: "apps.app.codeQuality.desc",
+    skills: ["abap-code-checker"],
+    fields: [
+      {
+        id: "nesneler",
+        kind: "object",
+        label: "apps.field.reviewTarget",
+        hint: "apps.field.reviewTargetHint",
+        required: true
+      },
+      F.notes
+    ],
+    system: "required",
+    writesSap: false,
+    outputs: ["md", "docx"],
+    task:
+      "Verilen nesne/transport/paketin kalitesini SAP'den YALNIZ OKUYARAK altı kapıda değerlendir: sözdizimi, ATC " +
+      "bulguları, birim testi kapsamı, Clean Core uyumu, kurumsal kodlama standartları ve alan/etki alanı tutarlılığı. " +
+      "Her kapı için puan (Geçti/Uyarı/Hata) ve somut düzeltme önerileri içeren bir karne üret (öneri yalnız raporda; " +
+      "SAP'ye yazılmaz).",
+    flow: "single"
+  },
+  {
+    id: "cr-scope",
+    phase: "realize",
+    name: "apps.app.crScope.name",
+    description: "apps.app.crScope.desc",
+    skills: ["sap-cr-scope"],
+    fields: [
+      { id: "talep", kind: "multiline", label: "apps.field.changeRequest", required: false },
+      { ...F.files, required: false }
+    ],
+    requireAny: ["talep", "dosyalar"],
+    system: "optional",
+    writesSap: false,
+    outputs: ["docx"],
+    task:
+      "Değişiklik talebini 'yapılmalı mı / ne kadarda' süzgecinden geçir: iş gerekçesi, etki analizi (ADT varsa " +
+      "sistemden YALNIZ OKUYARAK), efor tahmini ve imzalanabilir efor/kapsam dokümanı üret.",
+    flow: "single"
+  },
+  {
+    id: "atc-remediation",
+    phase: "realize",
+    name: "apps.app.atcRemediation.name",
+    description: "apps.app.atcRemediation.desc",
+    skills: ["atc-remediation"],
+    fields: [
+      {
+        id: "bulgular",
+        kind: "files",
+        label: "apps.field.atcFindings",
+        hint: "apps.field.atcFindingsHint",
+        required: true
+      },
+      F.notes
+    ],
+    system: "none",
+    writesSap: false,
+    outputs: ["source", "md"],
+    task:
+      "ATC bulgu dışa aktarım dosyasını oku ve her bulgu için düzeltme önerisi (kaynak kodu yamalar) üret. " +
+      "SAP'YE HİÇBİR ŞEY YAZMA; bütün çıktılar yalnız yerel dosya olarak kaydedilir. " +
+      "Önerilen yamalar kesinleşmeden önce geliştirici tarafından incelenmeli ve el ile uygulanmalıdır.",
+    flow: "single"
+  },
+  {
+    id: "customizing-checklist",
+    phase: "realize",
+    name: "apps.app.customizingChecklist.name",
+    description: "apps.app.customizingChecklist.desc",
+    skills: ["office-docx"],
+    fields: [F.files, F.notes],
+    requireAny: ["notlar", "dosyalar"],
+    system: "none",
+    writesSap: false,
+    outputs: ["docx"],
+    task:
+      "Çözüm dokümanından (BBP, FS ya da tasarım notu) modüle özgü Customizing adımlarını çıkar ve sıralı bir " +
+      "kontrol listesi Word belgesi üret. Her satırda: adım açıklaması, IMG yolu ya da T-code, önkoşullar ve " +
+      "sorumlu modül. SAP sistemine bağlanma; yalnız verilen dosyalardan çalış.",
+    flow: "single"
+  },
+  {
+    id: "cr-handover",
+    phase: "deploy",
+    name: "apps.app.crHandover.name",
+    description: "apps.app.crHandover.desc",
+    skills: ["sap-cr-handover"],
+    fields: [
+      { id: "transport_no", kind: "text", label: "apps.field.transportNo", required: true },
+      F.notes
+    ],
+    system: "required",
+    writesSap: false,
+    outputs: ["docx", "md"],
+    task:
+      "Verilen transport numarasının içeriğini SAP'den YALNIZ OKUYARAK incele, inen nesneleri ve değişiklikleri " +
+      "belgele, UAT adım listesi ve son kullanıcı iletişim metnini yaz, kapanış/teslim dokümanı üret " +
+      "(öneri yalnız raporda; SAP'ye yazılmaz).",
+    flow: "single"
+  },
+  {
+    id: "enduser-doc",
+    phase: "deploy",
+    name: "apps.app.endUserDoc.name",
+    description: "apps.app.endUserDoc.desc",
+    skills: ["sap-enduser-doc"],
+    fields: [
+      { id: "hedef", kind: "text", label: "apps.field.sapObjectOrUrl", required: true },
+      F.notes
+    ],
+    system: "required",
+    writesSap: false,
+    outputs: ["docx"],
+    task:
+      "Verilen T-code, program ya da Fiori uygulaması için SAP'den YALNIZ OKUYARAK ekran görüntülü adım adım son " +
+      "kullanıcı kılavuzu (Word) üret. Kullanıcı bilgilerini (ad, şifre, kişisel veri) belgeye yazma.",
+    flow: "single"
+  },
+  {
+    id: "excel-compare",
+    phase: "run",
+    name: "apps.app.excelCompare.name",
+    description: "apps.app.excelCompare.desc",
+    skills: ["office-excel-read", "office-excel-transform"],
+    fields: [
+      { id: "dosya_bir", kind: "files", label: "apps.field.excelFile1", required: true },
+      { id: "dosya_iki", kind: "files", label: "apps.field.excelFile2", required: true },
+      F.notes
+    ],
+    system: "none",
+    writesSap: false,
+    outputs: ["xlsx", "md"],
+    task:
+      "İki Excel dosyasını office-excel-read ile oku, karşılaştır ve fark raporu üret: eklenen, silinen ve değişen " +
+      "hücreler (hücre adresi, eski değer, yeni değer). Fark özetini Markdown olarak, ayrıntılı tabloyu Excel " +
+      "(.xlsx) olarak kaydet.",
+    flow: "single"
+  },
+  {
+    id: "weekly-report",
+    phase: "run",
+    name: "apps.app.weeklyReport.name",
+    description: "apps.app.weeklyReport.desc",
+    skills: ["office-docx"],
+    fields: [F.files, F.notes],
+    requireAny: ["notlar", "dosyalar"],
+    system: "none",
+    writesSap: false,
+    outputs: ["docx"],
+    task:
+      "Verilen dosyalar ve notlardan (çalışma klasöründeki son 7 günün uygulama çıktıları, belgeler, toplantı notları) " +
+      "kısa haftalık durum raporu (Word) üret: tamamlananlar, sürenler, engeller, sonraki adımlar. " +
+      "GİZLİ BİLGİ YAZMA: şifre, API anahtarı, kişisel veri, iç IP adresi, müşteri kimlik bilgisi belgeye girmez.",
+    flow: "single"
   }
 ];
 
@@ -376,7 +553,6 @@ export const LINK_APPS: readonly LinkApp[] = [
   { id: "rfp-brd", phase: "presales", name: "apps.link.rfpBrd" },
   { id: "customer-intelligence", phase: "presales", name: "apps.link.customerIntelligence" },
   { id: "fiori-mapping", phase: "explore", name: "apps.link.fioriMapping" },
-  { id: "customizing-checklist", phase: "realize", name: "apps.link.customizingChecklist" },
   { id: "backlog-analyzer", phase: "realize", name: "apps.link.backlogAnalyzer" },
   { id: "ticket-effort", phase: "run", name: "apps.link.ticketEffort" },
   { id: "mttr-insights", phase: "run", name: "apps.link.mttrInsights" },

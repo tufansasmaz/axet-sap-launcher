@@ -4,27 +4,36 @@
 import {
   Activity,
   ArrowRightLeft,
+  Award,
   BarChart2,
   BookMarked,
   BookOpen,
+  BookUser,
   Bug,
+  CalendarCheck,
   ClipboardCheck,
   ClipboardList,
   Code2,
+  Columns,
   Compass,
   Database,
   FileText,
   Handshake,
+  Layers,
   Library,
+  ListChecks,
   Microscope,
   Monitor,
   NotebookPen,
+  PackageCheck,
   PenTool,
   Rocket,
+  Scale,
   Settings,
   ShieldCheck,
   StickyNote,
   Wrench,
+  Zap,
   type LucideIcon
 } from "lucide-react";
 import type { AppPhase } from "./catalog";
@@ -47,7 +56,16 @@ export const APP_ICONS: Record<string, LucideIcon> = {
   "tech-doc": BookMarked,
   "test-cases": ClipboardList,
   "dump-analysis": Bug,
-  "rca": Microscope
+  "rca": Microscope,
+  "code-quality-scorecard": Award,
+  "cr-scope": Scale,
+  "cr-handover": PackageCheck,
+  "enduser-doc": BookUser,
+  "excel-compare": Columns,
+  "atc-remediation": Zap,
+  "conversion-scope": Layers,
+  "customizing-checklist": ListChecks,
+  "weekly-report": CalendarCheck
 };
 
 export const PHASE_ICONS: Record<AppPhase, LucideIcon> = {
