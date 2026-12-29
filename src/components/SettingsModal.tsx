@@ -615,11 +615,8 @@ export default function SettingsModal({
                 EDITED_FIELDS listesinden de çıkarıldı: burada düzenlenmeyen bir
                 alanın Kaydet'e basıldığında form değerine geri yazılması,
                 Hazırlık ekranında yapılan seçimi sessizce geri alırdı. */}
-          </div>
-        );
-      case "terminal":
-        return (
-          <div className={CARD}>
+            {/* M7: axetCommand (yürütülebilir yolu) terminal bölümünden buraya taşındı.
+                axet-code ile ilgili her ayar tek yerde toplanıyor. */}
             <Field label={t("settingsModal.axetCommandLabel")}>
               <div className="relative">
                 <Terminal size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -630,6 +627,11 @@ export default function SettingsModal({
                 />
               </div>
             </Field>
+          </div>
+        );
+      case "terminal":
+        return (
+          <div className={CARD}>
             <Field label={t("settingsModal.shellLabel")} hint={t("settingsModal.shellHelper")}>
               <SegmentedControl
                 value={form.terminal}

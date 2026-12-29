@@ -11,7 +11,7 @@ import { leafIds, type DropZone, type SplitDir } from "../../app-electron/shared
 import { TOOL_BUTTON } from "../ui/buttons";
 import TerminalPaneView from "./TerminalPaneView";
 import NewPaneDialog from "./NewPaneDialog";
-import { paneLabel } from "../agents/agentLabels";
+import { ENGINE_LABEL, paneLabel } from "../agents/agentLabels";
 import LayoutView from "./LayoutView";
 import { zoneBox, type Box } from "./dropZone";
 import { usePaneDrag } from "./usePaneDrag";
@@ -155,6 +155,10 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
           commands.addAgent(input, split);
         }}
         onCancel={() => setAgentDialog(null)}
+        onInstall={(key) => {
+          const name = key === "node" ? t("tools.nodeName") : t(ENGINE_LABEL[key]);
+          commands.addSetupPane(key, t("tools.setupPaneTitle", { name }));
+        }}
       />
     </div>
   );

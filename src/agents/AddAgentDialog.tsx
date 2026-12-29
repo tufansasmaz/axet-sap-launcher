@@ -5,7 +5,7 @@ import { initialEngine, readDefaultEngine } from "./defaultEngine";
 import type { TranslationKey } from "../i18n/tr";
 import { useT } from "../i18n";
 import { ROLE_PRESETS } from "./rolePresets";
-import { AGENT_ENGINES, ENGINE_INSTALL, isSafeArg, isSetupKey, type SetupKey } from "../../app-electron/shared/agentEngines";
+import { AGENT_ENGINES, isSafeArg, isSetupKey, type SetupKey } from "../../app-electron/shared/agentEngines";
 import {
   AGENT_COMMAND_MAX,
   AGENT_ENGINE_IDS,
@@ -66,7 +66,6 @@ type Step = 1 | 2 | 3 | 4;
 // --- Motor kartı (adım 1) ---
 
 function EngineCard({
-  id,
   label,
   description,
   selected,

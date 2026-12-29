@@ -43,7 +43,8 @@ export interface SettingsSection {
 //   bildirimlerini de yönetiyor (index.ts, `chatNotifications !== false`).
 // - Destek adresi "Gelişmiş Yollar"dan "Sürüm ve destek"e taşındı: bir yol
 //   değil, "Sorun bildir" düğmesiyle aynı yerde olmalı.
-// - Eklenen: `sapConnectOpen` (Genel), `agentMemoryDigest` (Ajanlar).
+// - Eklenen: `sapConnectOpen` (Genel). `agentMemoryDigest`+`memoryAutoCapture` kaldırıldı.
+// - Taşınan (M7): `axetCommand` terminal → axetCode (aynı bölümde toplanıyor).
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "general",
@@ -82,17 +83,18 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Sparkles,
     titleKey: "settingsModal.sectionAxetCode",
     descKey: "settingsModal.descAxetCode",
-    fields: ["axetWorkspaceDir"],
-    searchKeys: ["settingsModal.axetWorkspaceDirLabel"]
+    // axetCommand (yürütülebilir yolu) axet-code ayarına taşındı; terminal bölümü ajan/lider
+    // ayarlarına odaklandı (M7 — kaldırılan özellik artıkları temizlendi).
+    fields: ["axetWorkspaceDir", "axetCommand"],
+    searchKeys: ["settingsModal.axetWorkspaceDirLabel", "settingsModal.axetCommandLabel"]
   },
   {
     id: "terminal",
     icon: TerminalSquare,
     titleKey: "settingsModal.sectionTerminal",
     descKey: "settingsModal.descTerminal",
-    fields: ["axetCommand", "terminal", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"],
+    fields: ["terminal", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"],
     searchKeys: [
-      "settingsModal.axetCommandLabel",
       "settingsModal.shellLabel",
       "settingsModal.shellHelper",
       "settingsModal.leadTeamLabel",

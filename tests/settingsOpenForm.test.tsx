@@ -96,7 +96,7 @@ describe("Ayarlar — açıkken config değişince", () => {
     expect(screen.getByText(UNSAVED)).toBeTruthy();
     goTo("axet.code");
     expect(screen.getByDisplayValue("D:\\baska")).toBeTruthy();
-    goTo("Ajanlar ve terminal");
+    // M7: axetCommand axet.code bölümüne taşındı; terminal bölümüne geçmeden burada bulunur.
     expect(screen.getByDisplayValue("axet2")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));

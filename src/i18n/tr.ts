@@ -2257,7 +2257,7 @@ export const tr = {
   "settingsModal.leadStallOff": "Kapalı",
   "settingsModal.minutesShort": "{n} dk",
   "settingsModal.flowHistoryDaysLabel": "Akış geçmişi süresi",
-  "settingsModal.flowHistoryDaysHint": "Akış olayları bu kadar gün (en çok 5000 olay) diskte tutulur; Pano grafikleri ve Raporlar buradan okur.",
+  "settingsModal.flowHistoryDaysHint": "Akış olayları bu kadar gün (en çok 5000 olay) diskte tutulur; Pano grafikleri buradan okur.",
   "settingsModal.daysShort": "{n} gün",
   "flow.lead.approveTitle": "{lead} yeni ajan açmak istiyor: {name} ({role})",
   "flow.lead.approve": "Aç",

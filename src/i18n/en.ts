@@ -2163,7 +2163,7 @@ export const en: Record<TranslationKey, string> = {
   "settingsModal.leadStallOff": "Off",
   "settingsModal.minutesShort": "{n} min",
   "settingsModal.flowHistoryDaysLabel": "Flow history retention",
-  "settingsModal.flowHistoryDaysHint": "Flow events are kept on disk for this many days (at most 5000 events); Dashboard charts and Reports read from it.",
+  "settingsModal.flowHistoryDaysHint": "Flow events are kept on disk for this many days (at most 5000 events); Dashboard charts read from it.",
   "settingsModal.daysShort": "{n} days",
   "flow.lead.approveTitle": "{lead} wants to open a new agent: {name} ({role})",
   "flow.lead.approve": "Open",
