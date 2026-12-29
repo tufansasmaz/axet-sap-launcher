@@ -147,7 +147,7 @@ function RoleCard({
         selected
           ? "border-accent-500/50 bg-[var(--accent-glow)]"
           : isLead
-            ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] hover:border-[var(--status-warning-text)]"
+            ? "border-[var(--status-warning-border)] hover:border-[var(--status-warning-text)]"
             : "border-line hover:border-slate-500"
       }`}
     >
