@@ -18,46 +18,6 @@ import type { AxetUpdateInfo } from "../shared/types";
 
 /** Bu kılıf çalışırken en son görülen sürüm. Süreç ömrü kadar yaşıyor. */
 let lastSeen: string | null = null;
-/** Aynı anda birden çok oturum açıldığında sondaj bir kez yapılsın. */
-let inFlight: Promise<string | null> | null = null;
-
-function probe(): Promise<string | null> {
-  // Bozuk exe çalıştırılmıyor (bkz. axetExe.ts): Windows penceresi çıkmasın.
-  if (axetExeCheck().kind === "broken") return Promise.resolve(null);
-  return new Promise((resolve) => {
-    try {
-      execFile("axet-code.exe", ["--version"], { timeout: 10_000, windowsHide: true }, (err, stdout) => {
-        if (err) {
-          resolve(null);
-          return;
-        }
-        // "axet-code version 1.2.3" -> "1.2.3". Biçim değişirse ham satır
-        // yine de anlamlı: sürüm karşılaştırması yapmıyoruz, yalnızca eşitlik.
-        const line = String(stdout).trim().split(/\r?\n/)[0] ?? "";
-        resolve(line.replace(/^axet-code\s+version\s+/i, "").trim() || null);
-      });
-    } catch {
-      // EFTYPE gibi hatalar 'error' olayıyla değil senkron fırlatılıyor.
-      resolve(null);
-    }
-  });
-}
-
-/**
- * Sürümü okur; ilk okumada ve her DEĞİŞİMDE günlüğe yazar.
- * Sonuç önbelleğe alınmıyor — güncelleme kılıf çalışırken de olabilir.
- */
-export async function noteAxetCodeVersion(): Promise<string | null> {
-  if (inFlight) return inFlight;
-  inFlight = probe().finally(() => {
-    inFlight = null;
-  });
-  const version = await inFlight;
-  if (!version) return null;
-  recordVersion(version);
-  return version;
-}
-
 /**
  * Kurulu sürümü öğrenen HER yol buradan geçiyor (sondaj, durum denetimi,
  * `run -v`'nin güncelleme satırı): değişim hangisinden öğrenilirse öğrenilsin

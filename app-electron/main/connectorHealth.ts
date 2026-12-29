@@ -53,6 +53,7 @@ import path from "node:path";
 import type { ConnectorCheck, ConnectorProvider } from "../shared/types";
 import type { AxetDbMessage } from "./axetSessionDb";
 import { loadConfig, saveConfig } from "./store";
+import { appLog } from "./appLog";
 
 /** `mcp_conn_<uuid>_<saglayici>_<eylem>` → uuid + sağlayıcı. */
 const RE_MCP_TOOL = /^mcp_conn_([0-9a-f-]{8,})_([a-z0-9]+)_/i;
@@ -142,38 +143,10 @@ let cache: Record<string, Entry> | null = null;
 // kez, çünkü `entries()` önbelleği yalnızca bir kez kuruyor.
 let staleDropped = false;
 
-// Şu an GERÇEKTEN var olan kayıtlar (axet-code'un kendi günlüğünden, bkz.
-// axetCodeLog.readLiveConnectors). `null` = bilinmiyor, hiçbir şey elenmiyor.
-//
-// Kullanıcı portalden bir kaydı sildiğinde bunu bize söyleyen başka bir sinyal
-// YOK: silinen kayıt bir daha araç çağrısı üretmediği için `learnConnectorHealth`
-// onu hiç görmüyor ve hakkındaki not TTL dolana kadar yaşıyordu.
-let live: Set<string> | null = null;
-
-/**
- * Canlı kayıt listesini bildirir. `null`/boş olmayan bir liste geldiğinde
- * SİLİNMİŞ kayıtların notları da temizleniyor — eleme zaten `excludable()`'da
- * yapılıyor, buradaki temizlik yalnızca config'in şişmemesi için.
- */
-export function noteLiveConnectors(uuids: string[] | null): void {
-  if (!uuids) {
-    live = null;
-    return;
-  }
-  live = new Set(uuids.map((uuid) => uuid.toLowerCase()));
-  const known = entries();
-  let changed = false;
-  for (const uuid of Object.keys(known)) {
-    if (live.has(uuid)) continue;
-    delete known[uuid];
-    changed = true;
-    console.log("[connectorHealth] kayıt artık yok, notu silindi", { uuid });
-  }
-  if (changed) {
-    saveConfig({ connectorIntegrations: known });
-    syncDisabledConnectors(known);
-  }
-}
+// Portal'den silinen kayıtları temizleme mekanizması TUI kaldırılınca koptu
+// (O10). Yeniden bağlanana kadar live=null (güvenli varsayılan: hiçbir
+// kayıt elenmiyor).
+const live: Set<string> | null = null;
 
 function entries(): Record<string, Entry> {
   if (cache) return cache;
@@ -230,7 +203,7 @@ export function learnConnectorHealth(messages: AxetDbMessage[]): void {
       }
       known[uuid] = { provider, state, seenAt: Date.now() };
       changed = true;
-      console.log("[connectorHealth] entegrasyon durumu", { uuid, provider, durum: state });
+      appLog("connectorHealth.entegrasyonDurumu", { uuid, provider, durum: state });
     }
   }
 
@@ -292,7 +265,7 @@ function disableFullyBrokenProviders(known: Record<string, Entry>, touched: Set<
       checkedAt: new Date().toISOString()
     };
     changed = true;
-    console.log("[connectorHealth] saglayici kapatildi, tum kayitlari bozuk", { provider, kayit: mine.length });
+    appLog("connectorHealth.saglayiciKapandi", { provider, kayit: mine.length });
   }
 
   if (changed) saveConfig({ connectorEnabled: enabled, connectorLastResults: results });
@@ -372,20 +345,20 @@ function syncDisabledConnectors(known: Record<string, Entry>): void {
       // zaman damgalarından çıkarılmak zorunda kaldı. Bir daha olursa satırın
       // kendisi söylesin.
       const reopenedNow = state.disabled.filter((uuid) => !nextDisabled.includes(uuid));
-      console.log("[connectorHealth] yerel kapatma yazıldı", { kapali: nextDisabled });
+      appLog("connectorHealth.yerelKapatmaYazildi", { kapaliSayisi: nextDisabled.length });
       if (reopenedNow.length) {
-        console.log("[connectorHealth] kayıt geri açıldı", {
-          uuid: reopenedNow,
+        appLog("connectorHealth.kayitGeriAcildi", {
+          sayisi: reopenedNow.length,
           // Not kalmadıysa `bad` boş kalır ve sahiplendiğimiz her kayıt düşer —
           // bugüne kadarki tek gözlenen sebep buydu.
-          notVarMi: reopenedNow.map((uuid) => Boolean(known[uuid])),
+          notVarMiOrani: reopenedNow.filter((uuid) => Boolean(known[uuid])).length,
           canliBiliniyor: live !== null
         });
       }
     } catch (err) {
       // Yazamamak bir arıza değil: prompt yönlendirmesi zaten devrede, sadece
       // araç tanımları yüklenmeye devam eder.
-      console.warn("[connectorHealth] connector_state.json yazılamadı", err);
+      appLog("connectorHealth.yazmaHatasi", { hata: (err as Error).message });
       return;
     }
   }
@@ -395,7 +368,7 @@ function syncDisabledConnectors(known: Record<string, Entry>): void {
     // Kural 3'ün ikinci yarısı: yeniden ölçülsün diye sağlık notunu sil.
     for (const uuid of reopened) delete known[uuid];
     patch.connectorIntegrations = known;
-    console.log("[connectorHealth] kullanıcı geri açtı, yeniden ölçülecek", { uuid: reopened });
+    appLog("connectorHealth.geriAcildi", { sayisi: reopened.length });
   }
   saveConfig(patch);
 }

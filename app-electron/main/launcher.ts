@@ -34,6 +34,9 @@ import { ADT_READONLY_TOOL_COUNT, ADT_WRITE_TOOL_COUNT } from "../shared/adtSurf
 
 const NOTES_MARKER = "<!-- axet-sap-launcher:notes -->";
 const INVALID_CHARS = /[<>:"/\\|?*]/g;
+// Windows: CON, PRN, AUX, NUL, COM1-9, COM¹-³, LPT1-9, LPT¹-³
+// (uzantısız veya uzantılı: "CON.txt" da geçersiz)
+const RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(\..*)?$/i;
 const DEFAULT_CLOUD_CLIENT = "100";
 
 // connectToSystem()'ın en tepe seviye ConnectResult.message'ı doğrudan
@@ -444,7 +447,14 @@ async function attemptReadonlyServerAutoStart(
 }
 
 function sanitizeSegment(segment: string): string {
-  const cleaned = segment.replace(INVALID_CHARS, "_").trim();
+  // 1. Geçersiz karakterleri temizle.
+  let cleaned = segment.replace(INVALID_CHARS, "_").trim();
+  // 2. Yalnızca nokta olan parçalar dizin traversalı sağlar.
+  if (cleaned === "." || cleaned === "..") cleaned = "_";
+  // 3. Windows ayrılmış isimler (CON, NUL, COM1 … vb.).
+  if (RESERVED_NAMES.test(cleaned)) cleaned = `_${cleaned}`;
+  // 4. Sondaki noktaları kaldır (Windows bunları görmezden gelir; "NUL." = NUL).
+  cleaned = cleaned.replace(/\.+$/, "");
   return cleaned.length > 0 ? cleaned : "adsiz";
 }
 

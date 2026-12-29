@@ -2,7 +2,6 @@
 // Yalnızca tip: renderer da import ediyor, çalışma zamanı kodu buraya girmez.
 // Alan adları Python tarafının gönderdiği JSON ile birebir aynı (Türkçe, ASCII).
 
-export type ToolClass = "SERBEST" | "TRANSPORT_ONAYLI" | "HER_SEFER";
 export type WorkMode = "dogrudan" | "yerel";
 export type Choice = "reddet" | "bu_seferlik" | "oturum";
 export type Decision = "izinli" | "bekliyor" | "reddedildi" | "sure_doldu" | "yerel_mod" | "mod_secilmedi";

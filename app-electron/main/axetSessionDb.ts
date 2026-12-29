@@ -325,18 +325,6 @@ function parseParts(raw: string): AxetPart[] {
   }
 }
 
-/** Veritabanındaki en son mesajın zamanı (Unix saniye). Yoksa 0. */
-export function latestMessageTime(dbPath: string): number {
-  const db = openDb(dbPath);
-  if (!db) return 0;
-  try {
-    const row = db.prepare("SELECT MAX(created_at) AS m FROM messages").get() as { m: number | null } | undefined;
-    return row?.m ?? 0;
-  } catch {
-    return 0;
-  }
-}
-
 /**
  * İki metni KARŞILAŞTIRILABİLİR biçime indirger: harf ve rakam dışındaki her
  * şey tek boşluğa iniyor.
@@ -464,35 +452,6 @@ export function sessionTitle(dbPath: string, sessionId: string): string | null {
     return row.title ?? "";
   } catch {
     return null;
-  }
-}
-
-/**
- * Başlığında verilen ETİKET geçen bütün oturumlar — en yeniden eskiye.
- *
- * NEDEN GEREKLİ: `ctrl+s` seçicisinde etiketi yazıp Enter'a basmak, ancak
- * etiket TEK bir satıra götürüyorsa doğru oturumu seçiyor. Etiket sohbet
- * kimliğinden türüyor ve sohbet başına sabit; oturum yenilendiğinde (bkz.
- * `bindSessionToChat`) aynı etiket ikinci, üçüncü oturuma da yazılıyordu.
- * 2026-09-08'de üç oturum `ax4ccee7e6` taşıyordu: seçici üç satır gösterdi,
- * Enter en son kullanılanı seçti, biz ise bağdaki kimliği izlemeye devam
- * ettik — kimsenin yazmadığı bir oturuma bakan yoklama sonsuza kadar
- * "Düşünüyor" dedi.
- *
- * `%` ve `_` KAÇIRILMIYOR, çünkü etiket `bindingTag` tarafından üretiliyor
- * ve yalnızca `ax` + onaltılık karakterlerden oluşuyor. Yine de boş etiket
- * bütün oturumları döndüreceği için baştan reddediliyor.
- */
-export function sessionsWithTag(dbPath: string, tag: string): Array<{ id: string; title: string }> {
-  if (!tag) return [];
-  const db = openDb(dbPath);
-  if (!db) return [];
-  try {
-    return db
-      .prepare("SELECT id, title FROM sessions WHERE title LIKE ? ORDER BY created_at DESC")
-      .all(`%${tag}%`) as Array<{ id: string; title: string }>;
-  } catch {
-    return [];
   }
 }
 

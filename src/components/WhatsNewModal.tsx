@@ -19,7 +19,7 @@ export default function WhatsNewModal({ open, onClose, appVersion }: Props) {
   const language = useLanguage();
   // Mevcut sürüm için kayıt yoksa (örn. komut paletinden açıldı, sürüm WHATS_NEW_DATA'da yok)
   // en son kaydı göster. Veri dosyası boşsa null.
-  const entry = getWhatsNewEntry(appVersion) ?? WHATS_NEW_DATA[WHATS_NEW_DATA.length - 1] ?? null;
+  const entry = getWhatsNewEntry(appVersion) ?? WHATS_NEW_DATA[0] ?? null;
 
   const footer = (
     <Button variant="primary" onClick={onClose}>

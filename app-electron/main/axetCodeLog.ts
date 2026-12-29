@@ -62,15 +62,6 @@ export function logPath(cwd: string): string {
   return join(cwd, ".axet-code", "logs", "axet-code.log");
 }
 
-/** Dosyanın şu anki boyu — turun başında imleç olarak alınıyor. */
-export function logOffset(cwd: string): number {
-  try {
-    return statSync(logPath(cwd)).size;
-  } catch {
-    return 0;
-  }
-}
-
 /**
  * `offset`'ten sonraki satırları okur ve yeni imleci döndürür.
  *
@@ -168,8 +159,6 @@ export function readLogSince(cwd: string, offset: number): { offset: number; lin
 /** Son tam senkronizasyon bloğu için en fazla ne kadar geriye bakılacak. */
 export const SYNC_TAIL = 256 * 1024;
 
-const RE_MCP_NAME = /"mcp_name":"conn_([0-9a-f-]{8,})"/i;
-
 /**
  * Günlüğün SON `maxBytes` baytı, metin olarak. `null` = dosya yok/okunamadı.
  *
@@ -207,45 +196,6 @@ export function readLogTail(cwd: string, maxBytes: number): string | null {
     }
   }
   return buffer.toString("utf8");
-}
-
-/**
- * Günlükteki SON TAM senkronizasyon bloğundaki bağlayıcı uuid'leri.
- *
- * `null` = bilinmiyor; çağıran bu durumda hiçbir şeyi elemesin. Bu ayrım önemli:
- * boş dizi "hiç bağlayıcı yok" demek (hepsini elemek doğru), `null` ise "günlük
- * yok / blok yarım / pencerenin dışında kaldı" demek ve orada elemek, sağlam
- * kayıtları sahte bir kanıtla silmek olurdu.
- */
-export function readLiveConnectors(cwd: string): string[] | null {
-  const text = readLogTail(cwd, SYNC_TAIL);
-  if (text === null) return null;
-
-  const lines = text.split(/\r?\n/);
-  // Sondan başlayarak son `complete`, oradan geriye onun `start`'ı. Sırayı
-  // tersten kurmanın sebebi: dosyada aynı bloktan onlarca var (her açılışta bir
-  // tane) ve bizi ilgilendiren yalnızca sonuncusu.
-  let end = -1;
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].includes('"connector.sync.complete"')) {
-      end = i;
-      break;
-    }
-    // Tamamlanmamış bir blok (start var, complete yok) = senkronizasyon hâlâ
-    // sürüyor. Yarım listeye bakıp eleme yapmak, henüz çözülmemiş kayıtları
-    // "silinmiş" saymak olurdu.
-    if (lines[i].includes('"connector.sync.start"')) return null;
-  }
-  if (end < 0) return null;
-
-  const uuids: string[] = [];
-  for (let i = end - 1; i >= 0; i -= 1) {
-    if (lines[i].includes('"connector.sync.start"')) return uuids;
-    const match = RE_MCP_NAME.exec(lines[i]);
-    if (match) uuids.push(match[1].toLowerCase());
-  }
-  // `start`'a hiç ulaşamadık: blok okuma penceresinin dışında kalmış.
-  return null;
 }
 
 // ---------------------------------------------------------------------------

@@ -89,6 +89,7 @@ import {
 import { recoverAnswer } from "./axetChatRecovery";
 import { readBinding } from "./axetSessionBinding";
 import { axetBinaryMessage, axetBinaryStatus, axetUpdateAvailable, persistUpdateSeen } from "./axetCodeVersion";
+import { closeSessionDbs } from "./axetSessionDb";
 import { createAxetAgentsCache, detectEngines, engineDetails, runAxetCode, whereOnPath } from "./agentEngineProbe";
 import type { AgentEngineInfo } from "../shared/agentTypes";
 import { readAttachmentPreview, saveClipboardAttachment } from "./chatAttachments";
@@ -236,24 +237,9 @@ process.on("unhandledRejection", (reason) => processErrors.rejection(reason));
 
 app.disableHardwareAcceleration();
 
-// KÖK SEBEP ("axet.flows Canlı" ekranındaki gömülü <iframe> hiç yüklenmiyor,
-// sonsuza kadar "Bağlanılıyor..." kalıyor sorunu — canlı Chrome DevTools
-// Protocol izlemesiyle KANITLANDI): iframe'in üst çerçevesi `file://`
-// (paketlenmiş build'de `dist/index.html`), iframe'in içeriği ise
-// `http://localhost:PORT` — bu, Chromium'un Site Isolation mimarisinde
-// FARKLI bir site sayıldığı için ayrı bir render sürecine (OOPIF) geçiş
-// gerektiriyor. Sunucudan tam olarak doğru bir 200 yanıtı (doğru
-// Content-Type ile) gelmesine RAĞMEN, bu süreç geçişi tamamlanamıyor ve
-// Chromium isteği `net::ERR_ABORTED` (canceled:true) ile sessizce iptal
-// ediyor — iframe'in `onLoad`'u HİÇBİR ZAMAN tetiklenmiyor (CDP Network
-// izlemesinde HER denemede birebir aynı şekilde tekrarlandı, rastgele bir
-// zamanlama sorunu DEĞİL). Bu, Electron'un bilinen bir davranışı: Site
-// Isolation'ın OOPIF ile çapraz-origin iframe navigasyonu, `--disable-site-
-// isolation-trials` anahtarıyla devre dışı bırakılmadığı sürece paketlenmiş
-// (sandboxed olmayan renderer'lı) Electron uygulamalarında bu şekilde
-// sessizce başarısız olabiliyor. Bu anahtar `app.whenReady()`'DEN ÖNCE
-// eklenmeli.
-app.commandLine.appendSwitch("disable-site-isolation-trials");
+// axet.flows 2026-09-04'te kaldırıldı; localhost iframe'i artık yok.
+// disable-site-isolation-trials anahtarı Site Isolation'ı devre dışı bırakırdı
+// — gerekçesi ortadan kalktığına göre bu güvenlik saldırı yüzeyini kapatıyoruz.
 app.setAppUserModelId(APP_USER_MODEL_ID);
 
 // NOT: Menu.setApplicationMenu(null) YAPMA — Electron'da Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A gibi
@@ -1110,6 +1096,7 @@ function registerIpc(): void {
   // Sıcak oturum yok (her tur yeni süreç); kurulan liste bir sonraki turda görülüyor.
   ipcMain.handle("skills:reinstall", (_event, projectDir: string, serviceUuid: string | null) => {
     const config = loadConfig();
+    if (!isPathAllowed(config, projectDir)) return { error: "yol-izinsiz" };
     installSkillsIntoProject(projectDir, {
       profile: config.skillProfile ?? undefined,
       tier: serviceUuid ? (config.systemTiers?.[serviceUuid] ?? null) : null
@@ -1138,14 +1125,18 @@ function registerIpc(): void {
   // Kurulan/kaldırılan yetenek ajanın gördüğü listeyi değiştiriyor. Sıcak oturum
   // yok (her tur yeni süreç); kurulan liste bir sonraki turda görülüyor.
   ipcMain.handle("catalogSkills:install", async (_event, projectDir: string, id: string) => {
-    const result = await installCatalogSkill(projectDir, id, loadConfig().skillProfile ?? DEFAULT_PROFILE);
+    const config = loadConfig();
+    if (!isPathAllowed(config, projectDir)) return { ok: false, error: "yol-izinsiz" };
+    const result = await installCatalogSkill(projectDir, id, config.skillProfile ?? DEFAULT_PROFILE);
     // Isıtılmış süreç (varsa) eski listeyle açıldı: bırakılıyor.
     dropAllPrewarmed();
     return result;
   });
 
   ipcMain.handle("catalogSkills:remove", async (_event, projectDir: string, name: string) => {
-    const result = await removeCatalogSkill(projectDir, name, loadConfig().skillProfile ?? DEFAULT_PROFILE);
+    const config = loadConfig();
+    if (!isPathAllowed(config, projectDir)) return { ok: false, error: "yol-izinsiz" };
+    const result = await removeCatalogSkill(projectDir, name, config.skillProfile ?? DEFAULT_PROFILE);
     dropAllPrewarmed();
     return result;
   });
@@ -1170,6 +1161,7 @@ function registerIpc(): void {
 
   ipcMain.handle("projectBrief:save", (_event, projectDir: string, brief: ProjectBrief): ProjectBrief => {
     if (!projectDir) return emptyBrief();
+    if (!isPathAllowed(loadConfig(), projectDir)) return emptyBrief();
     return writeProjectBrief(projectDir, brief);
   });
 
@@ -1219,16 +1211,17 @@ function registerIpc(): void {
     // kullanılmayan kesiliyor ve sonuçta adıyla söyleniyor.
     const targetDir = computeProjectDir(config, req.customerPath, req.service);
     const wasConnected = Boolean(getSystem(targetDir));
+    // Tahliye adayını ÖNCEDen belirle (slot sayısı henüz değişmedi),
+    // ama asıl tahliyeyi bağlantı BAŞARILIYSA yap — başarısız bağlantıda
+    // çalışan bir sistemi boşa kesmemek için.
     const evict = pickEviction(targetDir);
-    if (evict) {
-      appLog("sap.sinir", { kesilen: evict.systemId });
-      disconnectSystem(evict.projectDir);
-    }
     const result = await connectToSystem(config, req);
     // Başarısız İLK bağlantı kayıt ve süreç bırakmasın; zaten bağlı bir
     // sistemin yeniden bağlanması başarısızsa eski bağlantı olduğu gibi kalır.
     if (!result.ok && !wasConnected && getSystem(result.projectDir)) disconnectSystem(result.projectDir);
     if (evict && result.ok) {
+      appLog("sap.sinir", { kesilen: evict.systemId });
+      disconnectSystem(evict.projectDir);
       result.message = `${mt("multiSystem.evicted", { sid: evict.systemId, max: "4" })}
 
 ${result.message}`;
@@ -1344,7 +1337,7 @@ ${result.message}`;
       // SAP GUI logon ekranını açar (bkz. sapLogon.ts'teki canlı doğrulama
       // notu). Kullanıcı adı/şifre SAP GUI'nin kendi native davranışı
       // yüzünden otomatik dolmuyor (Eclipse'in kendisinde de aynı).
-      return openInSapLogon(service, config.sapShcutPathOverride);
+      return await openInSapLogon(service, config.sapShcutPathOverride);
     } catch (err) {
       return { ok: false, reason: "spawnError", detail: (err as Error).message };
     }
@@ -2561,6 +2554,7 @@ app.on("window-all-closed", () => {
   cancelAllChatMessages();
   cancelAllSapGuiAgentSteps();
   cancelAllConnectorTests();
+  closeSessionDbs();
   flowRuntime.stop().catch(() => {});
   if (process.platform !== "darwin") app.quit();
 });
@@ -2579,5 +2573,6 @@ app.on("before-quit", () => {
   stopPrewarming();
   cancelAllSapGuiAgentSteps();
   cancelAllConnectorTests();
+  closeSessionDbs();
   flowRuntime.stop().catch(() => {});
 });

@@ -916,9 +916,13 @@ export default function App() {
   // `autoCheckUpdates`) bildirim çıkarmıyor — kullanıcı Kaydet'e basmadı,
   // "Ayarlar kaydedildi" formdaki öteki düzenlemeleri de kaydedilmiş sandırırdı.
   const handleSaveConfig = async (partial: Partial<AppConfig>, options?: { silent?: boolean }) => {
-    const next = await window.api.saveConfig(partial);
-    setConfig(next);
-    if (!options?.silent) pushToast("success", t("app.settingsSaved"));
+    try {
+      const next = await window.api.saveConfig(partial);
+      setConfig(next);
+      if (!options?.silent) pushToast("success", t("app.settingsSaved"));
+    } catch (err) {
+      pushToast("error", t("app.settingsSaveFailed", { message: (err as Error).message }));
+    }
   };
 
   const handleDeleteManual = (service: SapService) => {

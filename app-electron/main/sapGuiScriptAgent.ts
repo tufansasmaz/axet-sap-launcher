@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { axetSpawnEnv } from "./axetSpawnEnv";
+import { killTreeDefault } from "./axetHeadless";
 import { mt } from "./i18n";
 
 // SAP GUI Scripting Agent — Faz 3. `axetFlowsAgent.ts`'in BİREBİR AYNI
@@ -83,7 +84,7 @@ export function runSapGuiAgentStep(
           if (settled) return;
           settled = true;
           running.delete(requestId);
-          child.kill();
+          killTreeDefault(child);
           reject(new Error(mt("axetCode.runTimeout")));
         }, AXETCODE_TIMEOUT_MS);
 
@@ -134,7 +135,7 @@ export function cancelSapGuiAgentStep(requestId: string): void {
   if (!proc) return;
   (proc as ChildProcess & { __markCancelled?: () => void }).__markCancelled?.();
   try {
-    proc.kill();
+    killTreeDefault(proc);
   } catch {
     // process zaten kapanmış olabilir
   }

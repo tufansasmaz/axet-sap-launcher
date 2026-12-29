@@ -21,6 +21,7 @@ import {
   type ApprovalOwnership,
 } from "./approvalEvents";
 import { appendDecisionLog, atcLogFields, factLogFields, resultLogFields } from "./log";
+import { appLog } from "../appLog";
 import {
   canSession,
   decide,
@@ -339,7 +340,7 @@ async function ensureServer(): Promise<void> {
   starting = new Promise<void>((resolve, reject) => {
     const srv = createServer((req, res) => {
       handle(req, res).catch((err) => {
-        console.warn(`[sap-yazma] onay ucu hatası: ${String(err)}`);
+        appLog("sapYazma.onayUcuHatasi", { hata: String(err) });
         if (!res.headersSent) send(res, 500, { hata: "ic_hata" });
       });
     });
@@ -390,14 +391,6 @@ export function closeWriteSession(projectDir: string): void {
     }
   }
   if (changed) notify();
-}
-
-export function closeAllWriteSessions(): void {
-  if (sessions.size === 0) return;
-  const closing = [...sessions.values()];
-  sessions.clear();
-  closing.forEach(emitClosed);
-  notify();
 }
 
 export function setWriteMode(sessionId: string, mode: WorkMode): boolean {

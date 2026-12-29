@@ -30,11 +30,6 @@ const MAX_NOTE = 4000;
 /** Sohbet metni üst sınırı; aşan kısım BAŞTAN kırpılıyor (son mesajlar kalsın). */
 export const MAX_CHAT_CHARS = 2 * 1024 * 1024;
 
-export interface SupportCreateRequest {
-  note: string;
-  chatMarkdown: string | null;
-}
-
 function normalize(raw: unknown): BundleRequest {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {

@@ -1,5 +1,5 @@
 import { shell } from "electron";
-import { promises as fs, watch as watchSync } from "node:fs";
+import { promises as fs, watch as watchSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { AppConfig, FsEntry, FsImportFilesResult, FsListDirResult, FsReadDocxResult, FsReadImageResult, FsReadTextResult, FsSearchFilesResult, FsWriteTextResult } from "../shared/types";
 import { mt } from "./i18n";
@@ -115,6 +115,19 @@ function looksBinary(buffer: Buffer): boolean {
   return false;
 }
 
+/**
+ * Tamponun geçerli UTF-8 olup olmadığını denetler.
+ * TextDecoder fatal:true ile geçersiz bayt dizisinde istisna fırlatır.
+ */
+function isValidUtf8(buffer: Buffer): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function readTextFile(filePath: string): Promise<FsReadTextResult> {
   try {
     const stat = await fs.stat(filePath);
@@ -127,6 +140,10 @@ export async function readTextFile(filePath: string): Promise<FsReadTextResult> 
       await fd.read(buffer, 0, readLength, 0);
       if (looksBinary(buffer)) {
         return { ok: false, error: mt("fsExplorer.notText") };
+      }
+      // UTF-8 olmayan dosyada düzenleme kapalı (salt okunur göster)
+      if (!isValidUtf8(buffer)) {
+        return { ok: true, content: buffer.toString("utf-8"), truncated, notUtf8: true };
       }
       return { ok: true, content: buffer.toString("utf-8"), truncated };
     } finally {
@@ -166,7 +183,21 @@ export async function writeTextFile(
       const parent = await fs.stat(path.dirname(filePath));
       if (!parent.isDirectory()) return { ok: false, error: mt("fsExplorer.parentMissing") };
     }
-    await fs.writeFile(filePath, content, "utf-8");
+    // Atomik yazma: önce geçici dosya, sonra rename.
+    // Yarım yazılan dosyanın (çökme, dolu disk) kaynak dosyayı bozmaması için.
+    const tmp = `${filePath}.${process.pid}.tmp`;
+    try {
+      await fs.writeFile(tmp, content, "utf-8");
+      renameSync(tmp, filePath);
+    } catch (err) {
+      try { rmSync(tmp, { force: true }); } catch { /* geçici */ }
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
+        await fs.writeFile(filePath, content, "utf-8");
+        return { ok: true };
+      }
+      throw err;
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: (err as Error).message };

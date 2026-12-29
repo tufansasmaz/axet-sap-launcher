@@ -113,10 +113,18 @@ export default function WriteHistory({ path, service }: { path: string[]; servic
 
   // Pencere tekrar odağa gelince geçmişi sessizce tazelemek: ajan çalışırken
   // pencerenin dışına çıkılmış olabilir; döndüğünde yeni kayıtlar görünsün.
+  // cleanup: birden fazla focus olayı üst üste gelirse önceki isteği iptal et.
   useEffect(() => {
-    const refresh = () => load(false);
+    let cancelPrev: (() => void) | undefined;
+    const refresh = () => {
+      cancelPrev?.();
+      cancelPrev = load(false);
+    };
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      cancelPrev?.();
+    };
   }, [load]);
 
   if (!history) return null;

@@ -5,7 +5,7 @@ mimariyi hızlıca kavraması için yazıldı. Kod okumadan önce burayı oku.
 
 ## Kullanıcı
 
-Bu projede benimle çalışan kullanıcının adı **Mehmet**.
+Bu projede benimle çalışan kullanıcının adı **[kullanıcı]**.
 
 ## Ne Bu Proje
 
