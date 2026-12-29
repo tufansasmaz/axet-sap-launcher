@@ -3,7 +3,7 @@
 // hepsi zaten renderer'da olan kaynaklar.
 import type { AgentEngineInfo, AgentStatus } from "../../app-electron/shared/agentTypes";
 import type { TerminalWorkspace } from "../stores/terminalTypes";
-import { agentPanes, decisionsOf } from "./agentView";
+import { agentPanes, decisionsOf, displayState } from "./agentView";
 import type { FlowEvent } from "./flowEvents";
 
 export interface Overview {
@@ -25,12 +25,12 @@ export function overviewOf(input: {
   const agents = { total: 0, running: 0, asking: 0, idle: 0, error: 0 };
   for (const pane of agentPanes(workspace)) {
     agents.total += 1;
-    const run = pane.run.state;
-    if (run === "failed" || run === "missingDir" || statuses[pane.id]?.state === "error") agents.error += 1;
-    else if (run !== "running") agents.idle += 1;
-    else if (statuses[pane.id]?.state === "running") agents.running += 1;
-    else if (statuses[pane.id]?.state === "asking") agents.asking += 1;
-    else agents.idle += 1;
+    // H12: displayState kullanılıyor; çıkmış bölmenin eski "error" statüsü sayılmıyor.
+    const ds = displayState(pane, statuses[pane.id]);
+    if (ds === "error") agents.error += 1;
+    else if (ds === "running") agents.running += 1;
+    else if (ds === "asking") agents.asking += 1;
+    else agents.idle += 1; // stopped / idle
   }
   const real = (engines ?? []).filter((e) => e.id !== "ozel");
   return {

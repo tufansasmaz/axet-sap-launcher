@@ -1,7 +1,7 @@
 // Tur 9: izleyicinin hata zinciri — otomatik yeniden deneme, iptal, el ile deneme,
 // tek bildirim. Okuyucu sahte; zamanlayıcı elle çalıştırılıyor.
 import { describe, expect, it, vi } from "vitest";
-import { PROMPT_ENTER_DELAY_MS, createAgentMonitor } from "../app-electron/main/agentMonitor";
+import { DISPATCH_GUARD_MS, PROMPT_ENTER_DELAY_MS, RETRY_GATE_MAX_MS, createAgentMonitor } from "../app-electron/main/agentMonitor";
 import type { AgentReader } from "../app-electron/main/agentGenericReader";
 import type { AgentRegistration, AgentStatus } from "../app-electron/shared/agentTypes";
 import { AXET_CONTINUE_PROMPT, type AgentErrorClass } from "../app-electron/shared/agentErrors";
@@ -204,6 +204,22 @@ describe("otomatik yeniden deneme", () => {
     expect(h.writes()[0]).toBe(AXET_CONTINUE_PROMPT);
   });
 
+  it("H5: kapı hiç açılmazsa RETRY_GATE_MAX_MS sonra blocked:gate olur, deneme hakkı yenmez", () => {
+    const h = harness({ gate: () => "cooldown" as const });
+    h.monitor.register(reg());
+    h.fail("rateLimit", 100);
+    // Kapı sürekli kapalı; RETRY_GATE_MAX_MS - 1 ms süresince hâlâ bekleme
+    h.advance(RETRY_GATE_MAX_MS - 1);
+    expect(h.writes()).toEqual([]);
+    expect(h.last().retry?.attempt).toBe(1); // hâlâ bekleme
+    expect(h.last().retryBlocked).toBeUndefined();
+    // RETRY_GATE_MAX_MS geçince kesinleşmeli
+    h.advance(2);
+    expect(h.writes()).toEqual([]);
+    expect(h.last()).toMatchObject({ retryBlocked: "gate" });
+    expect(h.deps.notify).toHaveBeenCalledTimes(1); // onFinalError → bildirim
+  });
+
   it("motor hata yazıp kapandı: deneme yok (kabuğa yazılmaz), bildirim bir kez", () => {
     const h = harness();
     h.monitor.register(reg());
@@ -248,5 +264,67 @@ describe("el ile yeniden dene", () => {
     h.monitor.tick();
     expect(h.monitor.retryNow("p1")).toBe("notError");
     expect(h.monitor.retryNow("yok")).toBe("noAgent");
+  });
+});
+
+describe("H3: hata zinciri anahtarı kararlı (lastActivity degisince yeni zincir acilmamali)", () => {
+  it("lastActivity terminal ciktisiyla degisince yeni zincir / bildirim olusmuyor", () => {
+    const h = harness({ auto: false });
+    h.monitor.register(reg());
+    // Hata durumu: lastActivity=100
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 100, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+    // lastActivity terminal ciktisiyla degisiyor (tus yankisi, hata mesaji eko vb.)
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 101, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 200, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    // Ayni hata sinifi, ayni state: yeni zincir / bildirim gelmemeli
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("hata sinifi degisince yeni zincir aciliyor (dogru davranis)", () => {
+    const h = harness({ auto: false });
+    h.monitor.register(reg());
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 100, error: { cls: "model", detail: "x", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+    h.readers.get("p1")!.current = { state: "idle", source: "exact", lastActivity: 110 };
+    h.monitor.tick();
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 120, error: { cls: "rateLimit", detail: "y", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("H7: cift gonderim onlemi", () => {
+  it("basarili gonderiden DISPATCH_GUARD_MS sonra ikinci gonderim bloklanir", () => {
+    const h = harness();
+    h.monitor.register(reg());
+    // Birinci gonderim
+    expect(h.monitor.sendPrompt("p1", "gorev 1")).toBe("ok");
+    // Enter atilmadan once promptInFlight hala kilitli
+    expect(h.monitor.sendPrompt("p1", "gorev 2")).toBe("busy");
+    // Enter atildi: dispatchedAt ayarlaniyor
+    h.advance(PROMPT_ENTER_DELAY_MS);
+    // DISPATCH_GUARD_MS icinde ikinci deneme bloklanmali
+    expect(h.monitor.sendPrompt("p1", "gorev 2")).toBe("busy");
+    // DISPATCH_GUARD_MS sonra serbest
+    h.advance(DISPATCH_GUARD_MS);
+    expect(h.monitor.sendPrompt("p1", "gorev 3")).toBe("ok");
+  });
+
+  it("retryNow dispatch guard suresi icinde de calisir", () => {
+    // sendPromptInner(retry=true) guard'dan muaf olmali
+    const h = harness();
+    h.monitor.register(reg());
+    // Normal gonderim yap: dispatchedAt ayarlansin
+    expect(h.monitor.sendPrompt("p1", "gorev")).toBe("ok");
+    h.advance(PROMPT_ENTER_DELAY_MS); // Enter atildi, dispatchedAt ayarlandi
+    // Hemen hata (guard suresi icinde)
+    h.fail("rateLimit", h.clock.ms);
+    // retryNow (retry=true) guard'dan muaf olmali: "ok" donmeli
+    expect(h.monitor.retryNow("p1")).toBe("ok");
   });
 });

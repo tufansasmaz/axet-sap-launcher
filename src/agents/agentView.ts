@@ -99,6 +99,27 @@ export function cardStatus(pane: TerminalPane, status: AgentStatus | undefined, 
   };
 }
 
+/**
+ * H12: Tutarlı görünüm durumu — tüm görünümler bu fonksiyondan beslenir.
+ *
+ * Bölme çalışmıyorsa (failed/missingDir/exited/queued/starting) izleyici durumu
+ * GÖRMEZDEN GELİNİR: çıkmış bölmenin eski "error" statüsü hâlâ hata gibi
+ * sayılmamalı. Durum: running | asking | idle | error | stopped.
+ */
+export type DisplayState = "running" | "asking" | "idle" | "error" | "stopped";
+
+export function displayState(pane: Pick<TerminalPane, "run">, status: AgentStatus | undefined): DisplayState {
+  const run = pane.run.state;
+  if (run === "failed" || run === "missingDir") return "error";
+  if (run !== "running") return "stopped"; // queued / starting / exited
+  // Bölme çalışıyor; izleyici durumuna bak.
+  if (!status) return "idle";
+  if (status.state === "error") return "error";
+  if (status.state === "running") return "running";
+  if (status.state === "asking") return "asking";
+  return "idle"; // idle / finished / unknown
+}
+
 export function agentPanes(workspace: TerminalWorkspace): TerminalPane[] {
   return workspace.panes.filter(isAgentPane);
 }

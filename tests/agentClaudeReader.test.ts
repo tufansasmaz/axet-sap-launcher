@@ -239,4 +239,26 @@ describe("ClaudeReader — ekrandaki seçim penceresi (soru/izin)", () => {
     h.reader.poll();
     expect(h.reader.status().state).toBe("running");
   });
+
+  it("H9: Esc ile kapanan secim penceresi zaman asiminda 'asking' kalmaz", () => {
+    // Hata: kullanici Esc ile secim/izin penceresini kapatinca ne WORK_MARK ne yeni
+    // doküm kaydı geliyor; selectOpen=true yapisiyor, ajan süresiz "asking" kalıyor.
+    // Kritik senaryo: selectSeenMs > lastEntryMs (yeni kayıt yok, selectOpen kapanmıyor).
+    const h = setup();
+    h.reader.submitLine("araç calistiran istem");
+    // Son doküm kaydı T(2)'de, bağlanıyoruz
+    h.port.put("s.jsonl", [user("araç calistiran istem", 1), asst([{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }], 2, "tool_use")], Date.parse(T(2)));
+    h.clock.ms = Date.parse(T(3));
+    h.reader.poll();
+    expect(h.reader.status().state).toBe("running");
+    // Secim penceresi T(3) sonrasında açıldı (saat T(3)): lastEntryMs = T(2) < selectSeenMs = T(3)
+    // Bu durumda "lastEntryMs > selectSeenMs" koşulu sağlanmıyor, selectOpen kapanmıyor
+    h.reader.feedOutput("❯ 1. Kabul et\r\n  2. Reddet\r\nEnter to select · Esc to cancel");
+    expect(h.reader.status().state).toBe("asking");
+    // Kullanici Esc yapti: yeni cikti yok, yeni doküm yok. Zaman geciyor.
+    h.clock.ms += 100_000;
+    h.reader.poll();
+    // Zaman asiminda "asking" kalmasin
+    expect(h.reader.status().state).not.toBe("asking");
+  });
 });

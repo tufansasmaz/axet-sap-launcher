@@ -151,6 +151,11 @@ export function deriveClaudeState(entries: readonly ClaudeEntry[]): DerivedClaud
 const SELECT_MARK = /Enter to select|Esc to cancel|Do you want to (?:proceed|make this edit|create)/i;
 // Çalışma altbilgisi: pencere kapandı, model çalışıyor.
 const WORK_MARK = /esc to interrupt/i;
+/**
+ * H9: Kullanıcı Esc ile seçim/izin penceresini kapattığında ne WORK_MARK ne yeni
+ * döküm kaydı geliyor. Bu kadar saniye sonra `selectOpen` otomatik kapanır.
+ */
+export const SELECT_TIMEOUT_MS = 90_000;
 const TRANSCRIPT_MAX = 4 * 1024 * 1024;
 /**
  * Tur 11 (ölçüldü): `claude --continue` aynı dökümü haftalarca büyütüyor (kullanıcıda 9,5 MB);
@@ -358,6 +363,11 @@ export class ClaudeReader implements AgentReader {
     }
     if (exact && this.derived) {
       const d = this.derived;
+      // H9: Kullanıcı Esc ile pencereyi kapattığında ne WORK_MARK ne yeni döküm kaydı
+      // geliyor; zaman aşımı geçince selectOpen otomatik kapanır.
+      if (this.selectOpen && this.opts.now() - this.selectSeenMs >= SELECT_TIMEOUT_MS) {
+        this.selectOpen = false;
+      }
       if (this.selectOpen) return { state: "asking", source: "exact", lastActivity: d.lastActivityMs };
       return {
         state: d.state,

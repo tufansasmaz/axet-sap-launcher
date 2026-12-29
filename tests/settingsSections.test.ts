@@ -30,7 +30,8 @@ describe("settingsSections", () => {
     const of = (id: string) => SETTINGS_SECTIONS.find((s) => s.id === id)?.fields ?? [];
     expect(of("general")).toEqual(["language", "projectsBaseDir", "sapConnectOpen", "systemIdleSleepMinutes", "chatNotifications", "agentNotifications"]); // browserAutoOpen kaldırıldı (tarayıcı özelliği silindi)
     expect(of("appearance")).toEqual(["palette", "theme", "chatFontSize", "chatDensity"]);
-    expect(of("terminal")).toEqual(["axetCommand", "terminal", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"]); // agentMemoryDigest+memoryAutoCapture kaldırıldı (bellek özelliği silindi)
+    expect(of("axetCode")).toEqual(["axetWorkspaceDir", "axetCommand"]); // M7: axetCommand terminal'den taşındı
+    expect(of("terminal")).toEqual(["terminal", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"]); // agentMemoryDigest+memoryAutoCapture kaldırıldı (bellek özelliği silindi)
     expect(of("advanced")).toEqual(["landscapePathOverride", "sapShcutPathOverride"]);
     expect(of("updates")).toEqual(["autoCheckUpdates", "supportEmail"]);
     expect(EDITED_FIELDS).not.toContain("chatDisplayName");
@@ -68,7 +69,7 @@ describe("settingsSections", () => {
 
   it("değişen alanın bölümü işaretleniyor", () => {
     const form = { ...base, theme: "light", axetCommand: "x" } as AppConfig;
-    expect([...dirtySections(form, base)].sort()).toEqual(["appearance", "terminal"]);
+    expect([...dirtySections(form, base)].sort()).toEqual(["appearance", "axetCode"]); // M7: axetCommand axetCode bölümüne taşındı
   });
 
   it("boş yol ('') null'dan farklı sayılıyor", () => {

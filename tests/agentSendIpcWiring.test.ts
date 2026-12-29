@@ -24,4 +24,14 @@ describe("agents:send", () => {
     expect(main).toMatch(/createAgentSender\(\{[\s\S]{0,600}sendPrompt: \(paneId, text, onSettled\) => agentMonitor\.sendPrompt\(paneId, text, onSettled\)/);
     expect(main).toMatch(/createAgentSender\(\{\s*workspace: \(id\) => loadConfig\(\)\.terminalWorkspaces\.some\(\(w\) => w\.id === id\)/);
   });
+
+  it("H11: kabukta başlatılan lider rolü de lider ipucu alıyor; takım sayısı shellAgent bölmeleri içeriyor", () => {
+    // Lider tespiti: pane.agent.role (ajan bölmesi) VEYA pane.shellAgent.role (kabuk bölmesi).
+    // Hata: yalnız pane?.agent kontrolü → kabukta başlatılan lider ipucu alamıyor.
+    // isLeadRole ve shellAgent agents:send bloğunun yakınında kullanılıyor.
+    expect(main).toMatch(/shellAgent[\s\S]{0,500}isLeadRole|isLeadRole[\s\S]{0,500}shellAgent/);
+    // Takım sayısı: kind==="agent" olan bölmeler VE shellAgent olan bölmeler.
+    // Hata: yalnız kind === "agent" sayılıyordu.
+    expect(main).toMatch(/shellAgent[\s\S]{0,200}filter[\s\S]{0,100}teamSize|teamSize[\s\S]{0,200}shellAgent/);
+  });
 });

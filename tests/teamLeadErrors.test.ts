@@ -1,7 +1,7 @@
 // Tur 9: lider görevlerinde hata — otomatik deneme sürerken bekleme, kesin hatada
 // lidere tek bildirim, takılma, kullanıcı işinde bilgi, yeniden atama sınırı, kapı.
 import { describe, expect, it, vi } from "vitest";
-import { createTeamLead, type LeadMember, type LeadRelay, type TeamLeadDeps } from "../app-electron/main/teamLead";
+import { TASK_MAX_MS, createTeamLead, type LeadMember, type LeadRelay, type TeamLeadDeps } from "../app-electron/main/teamLead";
 import type { AgentStatus } from "../app-electron/shared/agentTypes";
 import { leadHint, leadTaskPrompt, type LeadSpawnRequest } from "../app-electron/shared/leadCommands";
 
@@ -85,6 +85,25 @@ describe("otomatik deneme sürerken", () => {
     expect(w.status).toBe(202);
     expect(w.body).toMatchObject({ state: "retrying", errorClass: "rateLimit", attempt: 1, max: 3 });
     expect(h.toLeader()).toEqual([]);
+  });
+
+  it("H5: retrying sürerken TASK_MAX_MS geçerse görev düşer", async () => {
+    const h = harness();
+    const id = await assign(h);
+    h.statuses.D = { state: "running", source: "exact", lastActivity: h.now() };
+    await h.tick();
+    // Ajan retrying modunda: deneme devam ediyor, bitmemiş
+    h.statuses.D = failing(h, { attempts: 1, maxAttempts: 3, retry: { attempt: 2, max: 3, at: h.now() + 90_000 } });
+    await h.tick();
+    const before = await h.team.handle(caller, ["wait", id, "--sure", "1"]);
+    expect(before.body.state).toBe("retrying"); // henüz düşmedi
+    // TASK_MAX_MS kadar ilerle: görev düşmeli
+    h.advance(TASK_MAX_MS + 1_000);
+    await h.tick();
+    const tasks = h.team.tasks();
+    const t = tasks.find((x) => x.id === id);
+    expect(t?.state).toBe("failed");
+    expect(t?.note).toMatch(/60 dk/);
   });
 });
 

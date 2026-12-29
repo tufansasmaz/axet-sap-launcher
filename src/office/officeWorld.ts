@@ -133,7 +133,7 @@ place(F.poster("#4f8fe0", "#f0c44c"), 30, 26, { bg: true });
 place(F.windowPane(), 120, 22, { bg: true, kind: "window" });
 place(F.windowPane(), 340, 22, { bg: true, kind: "window" });
 place(F.whiteboard(), 560, 24, { bg: true });
-export const monWall = place(F.monitorWall(), 704, 18, { bg: true, dyn: "monwall" });
+place(F.monitorWall(), 704, 18, { bg: true, dyn: "monwall" });
 place(F.clock(), 925, 36, { bg: true });
 place(F.windowPane(), 1000, 22, { bg: true, kind: "window" });
 place(F.windowPane(), 1220, 22, { bg: true, kind: "window" });
@@ -301,11 +301,6 @@ items.forEach((it) => it.solid && blockRect(it.solid));
 
 export const cellFree = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < GW && cy < GH && !grid[cy * GW + cx];
 export const freeAt = (x: number, y: number) => cellFree(Math.floor(x / CELL), Math.floor(y / CELL));
-/** Ayak izi: ayak noktası çevresinde küçük bir kutu. */
-export function canStand(x: number, y: number): boolean {
-  return freeAt(x - 7, y - 4) && freeAt(x + 7, y - 4) && freeAt(x - 7, y) && freeAt(x + 7, y);
-}
-
 export interface Pt {
   x: number;
   y: number;

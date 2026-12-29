@@ -772,3 +772,61 @@ describe("update", () => {
     expect(h.monitor.update("yok", { role: "x" })).toBe(false);
   });
 });
+
+// Task 1: motor hazir olunca onEngineReady cagrilıyor (rol enjeksiyonu icin kanca).
+describe("onEngineReady", () => {
+  it("engineReady false→true gecisinde onEngineReady bir kez cagrilıyor", () => {
+    const onEngineReady = vi.fn();
+    const { deps, monitor, reader } = harness();
+    (deps as Record<string, unknown>).onEngineReady = onEngineReady;
+    monitor.register(reg());
+    reader().ready = false;
+    monitor.tick();
+    expect(onEngineReady).not.toHaveBeenCalled();
+    reader().ready = true;
+    monitor.tick();
+    expect(onEngineReady).toHaveBeenCalledTimes(1);
+    expect(onEngineReady).toHaveBeenCalledWith(expect.objectContaining({ paneId: "p1" }));
+    // Ikinci tick tekrar cagirmamali
+    monitor.tick();
+    expect(onEngineReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("kayit silinip yeniden eklenince sifirlanıyor", () => {
+    const onEngineReady = vi.fn();
+    const { deps, monitor, reader } = harness();
+    (deps as Record<string, unknown>).onEngineReady = onEngineReady;
+    monitor.register(reg());
+    reader().ready = true;
+    monitor.tick();
+    expect(onEngineReady).toHaveBeenCalledTimes(1);
+    monitor.unregister("p1");
+    monitor.register(reg());
+    reader().ready = false;
+    monitor.tick();
+    reader().ready = true;
+    monitor.tick();
+    expect(onEngineReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("ilk kayıtta zaten hazırsa ilk tick'te cagrilıyor", () => {
+    const onEngineReady = vi.fn();
+    const { deps, monitor, reader } = harness();
+    (deps as Record<string, unknown>).onEngineReady = onEngineReady;
+    monitor.register(reg());
+    reader().ready = true; // Kayıt geldiğinde zaten hazır
+    monitor.tick();
+    expect(onEngineReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("onEngineReady hata firlatirsada diger ajanlar etkilenmiyor", () => {
+    const { deps, monitor, readers } = harness();
+    (deps as Record<string, unknown>).onEngineReady = () => { throw new Error("kanca patladı"); };
+    monitor.register(reg());
+    monitor.register(reg({ paneId: "p2", ptyId: "t2" }));
+    readers.get("p1")!.ready = true;
+    readers.get("p2")!.ready = true;
+    expect(() => monitor.tick()).not.toThrow();
+    expect(deps.emit).toHaveBeenCalled(); // diger ajan da emit alıyor
+  });
+});

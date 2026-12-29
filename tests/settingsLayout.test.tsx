@@ -97,13 +97,14 @@ describe("Ayarlar — iki sütun", () => {
 
   it("bölüm geçişi formu sıfırlamıyor; değişen bölüm işaretli kalıyor", () => {
     setup();
-    goTo("Ajanlar ve terminal");
+    // M7: axetCommand axet.code bölümüne taşındı.
+    goTo("axet.code");
     fireEvent.change(screen.getByDisplayValue("axet"), { target: { value: "axet-yeni" } });
     goTo("Genel");
-    goTo("Ajanlar ve terminal");
+    goTo("axet.code");
     expect(screen.getByDisplayValue("axet-yeni")).toBeTruthy();
-    const terminalTab = screen.getByRole("tab", { name: "Ajanlar ve terminal" });
-    expect(terminalTab.querySelector("[data-dirty-dot]")).not.toBeNull();
+    const axetTab = screen.getByRole("tab", { name: "axet.code" });
+    expect(axetTab.querySelector("[data-dirty-dot]")).not.toBeNull();
     expect(screen.getByRole("tab", { name: "Genel" }).querySelector("[data-dirty-dot]")).toBeNull();
     expect(screen.getByText(UNSAVED)).toBeTruthy();
   });

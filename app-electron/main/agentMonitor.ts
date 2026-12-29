@@ -47,6 +47,14 @@ export type AgentRetryResult = AgentPromptResult | "notError" | "noPrompt";
 
 /** Kapı kapalıyken (429 beklemesi / eşzamanlılık) bekleyen deneme bu kadar sonra yeniden bakar. */
 export const RETRY_GATE_RECHECK_MS = 5_000;
+/** H5: Kapı bu kadar süre boyunca açılmazsa deneme kesinleşir (sınırsız erteleme önlenir). */
+export const RETRY_GATE_MAX_MS = 10 * 60_000;
+/**
+ * H7: Başarılı gönderimden sonra bu süre içinde gelen ikinci gönderim engellenir.
+ * promptInFlight yalnız 150ms (PROMPT_ENTER_DELAY_MS) korur; ajan istemi işleme
+ * alana kadar (~1–2 sn) ek koruma sağlar. Yeniden deneme (retry=true) muaf.
+ */
+export const DISPATCH_GUARD_MS = 3_000;
 
 /** Bildirime giden hata özeti. */
 export interface AgentErrorNotice {
@@ -100,6 +108,11 @@ export interface MonitorDeps {
   onRateLimit?(reg: AgentRegistration): void;
   /** Tur 9: hata kesinleşti (otomatik deneme yok/bitti); zincir başına bir kez. */
   onFinalError?(reg: AgentRegistration, status: AgentStatus): void;
+  /**
+   * Task 1 (rol enjeksiyonu): motor hazır olduğunda (engineReady false→true geçişi,
+   * kayıt başına bir kez). Çağıran taraf rolü bu kancada motora gönderir.
+   */
+  onEngineReady?(reg: AgentRegistration): void;
   /** Sapma için (test). */
   rand?(): number;
 }
@@ -177,11 +190,15 @@ interface Entry {
   notifiedQuestions: Set<string>;
   /** Pano istemi Enter bekliyor: ikinci sendPrompt reddedilsin. */
   promptInFlight: boolean;
+  /** H7: Son başarılı Enter anı (ms). DISPATCH_GUARD_MS içinde gelen yeni gönderim bloklanır. */
+  dispatchedAt: number;
   /** Tur 8: kullanıcının son tuşu (terminalin kendi cevapları hariç). */
   userInputAt: number;
   pilot: AxetSetupPilot | null;
   lastPrompt: string | null;
   chain: RetryChain | null;
+  /** Task 1 (rol enjeksiyonu): onEngineReady bu kayıt için zaten çağrıldı mı? */
+  engineReadySeen: boolean;
 }
 
 const SOURCE_LOG = { exact: "kesin", estimated: "tahmini" } as const;
@@ -231,7 +248,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     if (deps.schedule) deps.schedule(run, ms);
     else setTimeout(run, ms);
   };
-  const errorKey = (s: AgentStatus) => `${s.error?.cls}|${s.state}|${s.lastActivity ?? ""}`;
+  // H3: lastActivity yerine yalnız cls|state kullanılıyor.
+  // lastActivity her terminal çıktısıyla değişir; bu onu zincir anahtarına koyarsak
+  // aynı hatanın yeni bir zincir açmasına + bildirim patlamasına yol açar.
+  // "Yeni hata döngüsü" tespiti aşağıdaki retryRan bayrağıyla yapılıyor.
+  const errorKey = (s: AgentStatus) => `${s.error?.cls}|${s.state}`;
 
   function scheduleRetry(entry: Entry, chain: RetryChain, attempt: number, delay: number): void {
     const token = ++retryToken;
@@ -253,7 +274,10 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     const error = raw.error;
     const key = errorKey(raw);
     let chain = entry.chain;
-    if (!chain || chain.key !== key) {
+    // H3: Yeniden deneme gönderildi VE ajan o arada çalıştı/sordu → yeni hata döngüsü.
+    // Yalnız cls|state anahtar olduğundan aynı hatanın ek zincir açması bu bayrağa dayanıyor.
+    const retryRan = chain !== null && chain.sentAt !== null && (entry.last?.state === "running" || entry.last?.state === "asking");
+    if (!chain || chain.key !== key || retryRan) {
       const continuing = chain !== null && chain.sentAt !== null;
       let prefs = { auto: false, max: 0 };
       try {
@@ -326,6 +350,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
       gate = "ok";
     }
     if (gate !== "ok") {
+      // H5: Kapı çok uzun süredir kapalı: hakkı yemeden kesinleştir.
+      if (deps.now() - chain.errorAt >= RETRY_GATE_MAX_MS) {
+        blockRetry(entry, chain, "gate");
+        return;
+      }
       // Deneme hakkı yenmiyor; kapı açılınca gider.
       scheduleRetry(entry, chain, chain.pending.attempt, RETRY_GATE_RECHECK_MS);
       return;
@@ -438,10 +467,12 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
         listAnswered: new Set(),
         notifiedQuestions: new Set(),
         promptInFlight: false,
+        dispatchedAt: 0,
         userInputAt: 0,
         pilot: null,
         lastPrompt: null,
-        chain: null
+        chain: null,
+        engineReadySeen: false
       };
       entry.pilot = createPilot(entry);
       byPane.set(reg.paneId, entry);
@@ -579,6 +610,9 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     // Ba\u015ftaki `!` TUI'yi kabuk kipine al\u0131r (sat\u0131r modeli ve izni atlay\u0131p kabukta
     // \u00e7al\u0131\u015f\u0131r), `/` motor komutu \u00e7al\u0131\u015ft\u0131r\u0131r. Pano \u00f6nek ekliyor; bu savunma derinli\u011fi.
     if (/^[!/]/.test(text.trim())) return "invalid";
+    // H7: Başarılı Enter'dan kısa süre sonra gelen yeni gönderim engellenir (pano/lider çakışması).
+    // Yeniden deneme (retry=true) kendi kapı denetimini yapıyor; burada bloklanmaz.
+    if (!retry && entry.dispatchedAt > 0 && deps.now() - entry.dispatchedAt < DISPATCH_GUARD_MS) return "busy";
     if (entry.promptInFlight) return "busy";
     let sentAt = 0;
     try {
@@ -623,6 +657,8 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
           if (deps.write(entry.reg.ptyId, "\r")) {
             // Enter gitti: istem ajanda. Okuyucu hatası bunu "aborted"a çevirmemeli.
             settle("sent");
+            // H7: gönderim zamanını kaydet; DISPATCH_GUARD_MS içinde yeni gönderim bloklanır.
+            entry.dispatchedAt = deps.now();
             // Tur 9: yeniden denemenin kendi satırı "son istem" sayılmıyor.
             if (!retry) entry.lastPrompt = text;
             guard(() => entry.reader.submitLine(text));
@@ -691,6 +727,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     tick() {
       for (const entry of [...byPane.values()]) {
         guard(() => entry.reader.poll());
+        // Task 1 (rol enjeksiyonu): motor false→true geçişini yakala, kayıt başına bir kez çağır.
+        if (!entry.engineReadySeen && engineReady(entry)) {
+          entry.engineReadySeen = true;
+          guard(() => deps.onEngineReady?.(entry.reg));
+        }
         if (entry.pilot && !entry.pilot.finished) guard(() => entry.pilot?.tick());
         guard(() => evaluate(entry));
       }

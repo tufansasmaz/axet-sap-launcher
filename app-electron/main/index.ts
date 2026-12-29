@@ -32,7 +32,7 @@ import { mt, refreshMainLanguage } from "./i18n";
 import { decryptSecret } from "./secureStorage";
 import { loadManualSystems, addManualSystem, removeManualSystem, updateManualSystem, exportManualSystemsToFile, importManualSystemsFromFile } from "./manualSystems";
 import { mergeManualSystems } from "./manualMerge";
-import { createTerminal, writeTerminal, resizeTerminal, disposeTerminal, disposeAllTerminals, getTerminalBuffer, getTerminalPid, setTerminalTap, terminalCwds } from "./terminalManager";
+import { createTerminal, writeTerminal, resizeTerminal, disposeTerminal, disposeAllTerminals, getTerminalBuffer, getTerminalTail, getTerminalPid, setTerminalTap, terminalCwds } from "./terminalManager";
 import { createAgentMonitor, readAgentPatch, readAgentRegistration, type AgentErrorNotice } from "./agentMonitor";
 import { createShellAgentWatch } from "./shellAgentWatch";
 import { launcherName } from "../shared/agentEngines";
@@ -45,7 +45,7 @@ import { createAgentSender } from "./agentSend";
 import { createTeamBridge, startTeamBridgeServer, TEAM_CMD, TEAM_HINT, TEAM_PS1, TEAM_SH } from "./teamBridge";
 import { createTeamLead, type LeadApprovalRequest, type LeadSpawnRequest } from "./teamLead";
 import { createLeadTaskStore } from "./leadTaskStore";
-import { agentHintFor, isLeadRole, newLeadTaskId } from "../shared/leadCommands";
+import { agentHintFor, isLeadRole, leadHint, newLeadTaskId } from "../shared/leadCommands";
 import { clearFlowHistory, loadFlowHistory, readFlowRange, saveFlowHistory } from "./flowHistoryStore";
 import { AXET_SETUP_DETAIL, isAgentEngineId } from "../shared/agentTypes";
 import { axetAutoSetupPrefs, type AgentAutoSetupEvent } from "../shared/axetSetupPrefs";
@@ -388,8 +388,21 @@ const agentMonitor = createAgentMonitor({
     appLog("ajan.istekSiniri", { motor: reg.engine, beklemeSn: Math.round(waitMs / 1000) });
   },
   onFinalError: (reg, status) => teamLead.onAgentError(reg.workspaceId, reg.paneId, status),
+  // Task 1 (rol enjeksiyonu): motor hazır olduğunda rol metnini motora gönder.
+  // axet-code/axetAgent: CLI bayrakları zaten rol/sistem istemi içeriyor, geç.
+  // Lider (lead rol): ilk mesajda leadHint de eklenir; teamHinted işaretle (tekrar gitmesin).
+  onEngineReady: (reg) => {
+    if (reg.engine === "axet-code" && reg.roleKind === "axetAgent") return;
+    const role = reg.role?.trim() ?? "";
+    if (!role) return;
+    const cfg = loadConfig();
+    const hint = isLeadRole(role) ? leadHint(cfg.leadMaxAgents, cfg.leadTeam !== false) : "";
+    const msg = hint ? `${role}${hint}` : role;
+    const result = agentMonitor.sendPrompt(reg.paneId, msg);
+    if (result === "ok" && hint) teamHinted.add(reg.paneId);
+  },
   write: (ptyId, data) => writeTerminal(ptyId, data),
-  backlog: (ptyId) => getTerminalBuffer(ptyId).slice(-4_000),
+  backlog: (ptyId) => getTerminalTail(ptyId, 4_000),
   log: (tag, fields) => appLog(tag, fields),
   // Tur 8: açılış penceresinin otomatik seçimi (Ayarlar → Ajanlar ve terminal); kapalıyken null.
   axetAutoSetup: () => axetAutoSetupPrefs(loadConfig()),
@@ -408,13 +421,31 @@ function stopAgentMonitor(): void {
   agentMonitor.dispose();
 }
 
+/** H6: Lider zamanlayıcısını ve köprü sunucusunu temiz kapatır; bitmemiş görevleri kaydeder. */
+function stopTeamLead(): void {
+  if (teamLeadTimer) clearInterval(teamLeadTimer);
+  teamLeadTimer = null;
+  if (teamServer) {
+    try { teamServer.close(); } catch { /* ignore */ }
+    teamServer = null;
+  }
+  teamLead.dispose();
+}
+
 
 // Akış'taki mesaj kutusu (spec 2026-10-18 ajanlar-yeniden §2): alan YALNIZ
 // config'teki kayıttan, ajan izleyiciden; istem Görev Panosu'nun yolundan.
 const agentSender = createAgentSender({
   workspace: (id) => loadConfig().terminalWorkspaces.some((w) => w.id === id),
   sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
-  log: (tag, fields) => appLog(tag, fields)
+  log: (tag, fields) => appLog(tag, fields),
+  // H8: IPC yoluyla gelen gönderimler (Akış, ntt-team ask) kapıdan geçiyor.
+  // onEngineReady gibi doğrudan agentMonitor.sendPrompt çağrıları etkilenmiyor.
+  gate: (paneId) => {
+    const presence = agentMonitor.agents().find((a) => a.reg.paneId === paneId);
+    if (!presence) return "ok";
+    return engineGate.check(paneId, presence.reg.engine, gateAgents(), { lead: isLeadRole(presence.reg.role) });
+  }
 });
 
 // Akış geçmişi (Tur 4): userData/flow-history/<alan>.json, son 500 olay, gizli süzgeçli.
@@ -475,7 +506,7 @@ const teamLead = createTeamLead({
   send: (workspaceId, paneId, text) => agentSender.send(workspaceId, paneId, text),
   output: (paneId) => {
     const ptyId = agentMonitor.agents().find((a) => a.reg.paneId === paneId)?.reg.ptyId;
-    return ptyId ? getTerminalBuffer(ptyId).slice(-20_000) : "";
+    return ptyId ? getTerminalTail(ptyId, 20_000) : "";
   },
   openPane: async (req: LeadSpawnRequest) => {
     const value = await askRenderer<unknown>("team:spawn", { ...req }, 15_000, null);
@@ -1624,10 +1655,14 @@ ${result.message}`;
         const cfg = loadConfig();
         const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
         const pane = ws?.panes.find((p) => p.id === key);
+        // H11: kabuk bölmesinde başlatılan lider de lider ipucu almalı.
+        // pane.agent (ajan bölmesi) veya pane.shellAgent (kabukta başlatılan) kontrol edilir.
+        const paneRole = pane?.agent?.role ?? pane?.shellAgent?.role ?? "";
         const hint = agentHintFor({
-          lead: Boolean(pane?.agent && isLeadRole(pane.agent.role) && !pane.agent.spawnedBy),
+          lead: Boolean(paneRole && isLeadRole(paneRole) && !pane?.agent?.spawnedBy),
           first: !teamHinted.has(key),
-          teamSize: ws?.panes.filter((p) => p.kind === "agent").length ?? 0,
+          // H11: kabuk+shellAgent bölmeleri de takıma dahil.
+          teamSize: ws?.panes.filter((p) => p.kind === "agent" || p.shellAgent).length ?? 0,
           max: cfg.leadMaxAgents,
           canSpawn: cfg.leadTeam !== false,
           teamHint: TEAM_HINT
@@ -2393,6 +2428,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  stopTeamLead();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();
@@ -2409,6 +2445,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   if (systemSleepTimer) clearInterval(systemSleepTimer);
+  stopTeamLead();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();

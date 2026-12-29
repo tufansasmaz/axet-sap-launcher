@@ -5,6 +5,7 @@
 import type { AgentStatus } from "../../app-electron/shared/agentTypes";
 import type { TerminalPane } from "../stores/terminalTypes";
 import type { FlowEvent, FlowKind } from "./flowEvents";
+import { displayState } from "./agentView";
 
 export type RangeKey = "1h" | "24h" | "7d";
 export const RANGE_KEYS: readonly RangeKey[] = ["1h", "24h", "7d"];
@@ -125,7 +126,6 @@ export function seriesPerBucket<T extends { at: number }>(items: readonly T[], r
 // ── Ajan durum şeritleri ───────────────────────────────────────────────────
 
 export type LaneState = "running" | "asking" | "idle" | "error";
-export const LANE_STATES: readonly LaneState[] = ["running", "asking", "error", "idle"];
 
 const LANE: Partial<Record<FlowKind, LaneState>> = { started: "running", asked: "asking", finished: "idle", error: "error" };
 
@@ -217,14 +217,10 @@ export function agentRows(
   range: Pick<RangeSpec, "from" | "to">
 ): AgentRow[] {
   return panes.map((pane) => {
-    const run = pane.run.state;
     const status = statuses[pane.id];
-    let state: AgentRow["state"];
-    if (run === "failed" || run === "missingDir" || status?.state === "error") state = "error";
-    else if (run !== "running") state = "stopped";
-    else if (status?.state === "running") state = "running";
-    else if (status?.state === "asking") state = "asking";
-    else state = "idle";
+    // H12: displayState kullanılıyor; çıkmış bölmenin eski "error" statüsü sayılmıyor.
+    const ds = displayState(pane, status);
+    const state: AgentRow["state"] = ds === "stopped" ? "stopped" : ds;
     let lastAt = status?.lastActivity ?? null;
     let finished = 0;
     let asked = 0;

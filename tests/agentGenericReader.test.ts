@@ -1,6 +1,7 @@
 // Genel (tahmini) okuyucu: terminal hareketinden durum (spec 2026-10-17 ajan-alani §6.3).
 import { describe, expect, it } from "vitest";
 import {
+  DONE_MARK_QUIET_MS,
   GenericReader,
   IDLE_AFTER_MS,
   REPAINT_QUIET_MS,
@@ -283,6 +284,77 @@ describe("GenericReader — Tur 11: çalışıyor yalnız gerçek istemden sonra
     reader.feedOutput("✻ Thinking… · esc to interrupt");
     clock.ms += 2_500;
     expect(reader.status().state).toBe("running");
+  });
+});
+
+describe("H4: tur sonu yapisik — tus yankisi geri acmasin", () => {
+  it("done mark sonrasi tus yankisi turn.done=true'yu bozmasin", () => {
+    const { clock, reader } = setup("claude");
+    reader.feedOutput("C:\\p>claude\r\n Claude Code v2 \r\n");
+    reader.submitLine("rapor yaz");
+    clock.ms += 400;
+    reader.feedOutput("● Tamam. Raporunuz hazir.\r\n");
+    clock.ms += 200;
+    // Tur sonu isareti
+    reader.feedOutput("✻ Baked for 2s · done\r\n");
+    clock.ms += DONE_MARK_QUIET_MS; // Sessizlik yeterli: done=true
+    expect(reader.turn()?.done).toBe(true);
+    // DONE_MARK_QUIET_MS icinde yeni cikti (tus yankisi, satir yenileme vb.)
+    clock.ms -= DONE_MARK_QUIET_MS - 100; // gecmisi biraz geri al (sessizligi kir)
+    reader.feedOutput("yankı\r\n");
+    // Hala bitti olmali (yapistirici)
+    expect(reader.turn()?.done).toBe(true);
+  });
+
+  it("done mark once turn.marked korunuyor", () => {
+    const { clock, reader } = setup("claude");
+    reader.feedOutput("C:\\p>claude\r\n Claude Code v2 \r\n");
+    reader.submitLine("liste yaz");
+    clock.ms += 300;
+    reader.feedOutput("● - A\r\n✻ Baked for 1s · done\r\n");
+    clock.ms += DONE_MARK_QUIET_MS;
+    expect(reader.turn()?.marked).toBe(true);
+    // Yeni cikti sonra bile marked korunmali
+    clock.ms -= 100;
+    reader.feedOutput("x");
+    expect(reader.turn()?.marked).toBe(true);
+  });
+});
+
+describe("H2: isaretli biten turda cevap metni hata taraMASIN", () => {
+  // Hata: scanErrors=true ile cevap metnindeki "Connection error" veya
+  // "Request timed out" gibi ifadeler turu hata yapiyordu (yanlis pozitif).
+  it("tur sonu isareti varsa cevaptaki hata benzeri metin hata sayilmaz", () => {
+    const { clock } = setup("claude", undefined);
+    // scanErrors: true olmadan reader olusturulmaliyiz — GenericReader
+    // varsayilani scanErrors=false; test icin scanErrors=true ile kuralim
+    const scanReader = new GenericReader({ command: "claude", now: () => clock.ms, scanErrors: true });
+    scanReader.feedOutput("C:\\p>claude\r\n Claude Code v2 \r\n");
+    scanReader.submitLine("RFC hatasini duzelt");
+    clock.ms += 400;
+    // Cevap "Connection error" iceriyor ama bu tur hatalari anlatan bir cevap, hata degil
+    scanReader.feedOutput("● RFC sinifinda Connection error artik yakalanip handle ediliyor.\r\n");
+    scanReader.feedOutput("● Duzelttim: Request timed out durumunda retry yapiliyor.\r\n");
+    // Tur sonu isareti: temiz kapandi
+    scanReader.feedOutput("✻ Baked for 2s · done\r\n");
+    clock.ms += DONE_MARK_QUIET_MS;
+    const status = scanReader.status();
+    // Isaretli biten turda "error" olmamali
+    expect(status.state).not.toBe("error");
+    expect(status.state).toBe("idle");
+  });
+
+  it("isaretsiz biten turda (sessizlik) gercek hata tespiti hala calisiyor", () => {
+    const clock = { ms: 1_000_000 };
+    const scanReader = new GenericReader({ command: "codex", now: () => clock.ms, scanErrors: true });
+    scanReader.feedOutput("C:\\p>codex\r\n Codex \r\n");
+    scanReader.submitLine("test komutu");
+    clock.ms += 400;
+    scanReader.feedOutput("API Error: 500 {\"type\":\"error\"}\r\n");
+    clock.ms += IDLE_AFTER_MS;
+    const status = scanReader.status();
+    // Isaretlenmeden sessizlikle biten turda gercek hata bulunmali
+    expect(status.state).toBe("error");
   });
 });
 
