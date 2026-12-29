@@ -565,12 +565,6 @@ export interface SystemCredentials {
   language?: string;
 }
 
-export interface SapLogonOpenResult {
-  ok: boolean;
-  reason: "opened" | "missingHostOrPort" | "sapShcutNotFound" | "spawnError";
-  detail?: string;
-}
-
 export interface ConnectRequest {
   customerPath: string[];
   service: SapService;

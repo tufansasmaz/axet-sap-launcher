@@ -176,8 +176,6 @@ export const tr = {
   "systemPanel.unreachableWarning": "Bu sisteme ağ üzerinden erişilemiyor. VPN bağlantını kontrol et, sonra yeniden dene.",
   "systemPanel.prodWarning": "Bu bir PRODUCTION sistemi — dikkatli ol.",
   "systemPanel.openInAxet": "axet.code'da Aç",
-  "systemPanel.openInSapLogon": "SAP Logon'da Aç",
-  "systemPanel.openInSapLogonTitle": "Bu sistemi kurulu SAP GUI ile aç (SAP Logon'a kayıt gerektirmez)",
   "systemPanel.commentLabel": "Yorum / Not",
   "systemPanel.commentPlaceholder": "Bu sistem hakkında not ekle…",
   "systemPanel.commentFromSapLogon": "SAP Logon'dan",
@@ -191,11 +189,6 @@ export const tr = {
   "systemPanel.secretShow": "Göster",
   "systemPanel.secretHide": "Gizle",
   "systemPanel.secretSavedWarning": "Kaydedildi — ama not şifre içeriyor gibi. Notlar düz metin saklanır; şifreyi burada tutma.",
-
-  "sapLogon.opened": "SAP GUI açıldı",
-  "sapLogon.missingHostOrPort": "Bu sistem için host/port bilgisi yok",
-  "sapLogon.sapShcutNotFound": "sapshcut.exe bulunamadı. SAP GUI kurulu olduğundan emin ol veya Ayarlar'dan yolunu belirt.",
-  "sapLogon.spawnError": "SAP GUI açılamadı: {detail}",
 
   "shell.axetCode": "Axet Chat",
   // "aXet SAP Logon" (kullanıcı isteği, 2026-09-06). Bir ara sadece "SAP

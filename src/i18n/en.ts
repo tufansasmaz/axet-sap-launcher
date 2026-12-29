@@ -170,8 +170,6 @@ export const en: Record<TranslationKey, string> = {
   "systemPanel.unreachableWarning": "This system is not reachable over the network. Check your VPN connection, then try again.",
   "systemPanel.prodWarning": "This is a PRODUCTION system — be careful.",
   "systemPanel.openInAxet": "Open in axet.code",
-  "systemPanel.openInSapLogon": "Open in SAP Logon",
-  "systemPanel.openInSapLogonTitle": "Open this system with the installed SAP GUI (no SAP Logon registration needed)",
   "systemPanel.commentLabel": "Comment / Note",
   "systemPanel.commentPlaceholder": "Add a note about this system…",
   "systemPanel.commentFromSapLogon": "From SAP Logon",
@@ -184,11 +182,6 @@ export const en: Record<TranslationKey, string> = {
   "systemPanel.secretShow": "Show",
   "systemPanel.secretHide": "Hide",
   "systemPanel.secretSavedWarning": "Saved — but the note looks like it contains a password. Notes are stored as plain text; do not keep passwords here.",
-
-  "sapLogon.opened": "SAP GUI opened",
-  "sapLogon.missingHostOrPort": "This system has no host/port information",
-  "sapLogon.sapShcutNotFound": "sapshcut.exe not found. Make sure SAP GUI is installed or set its path in Settings.",
-  "sapLogon.spawnError": "Could not open SAP GUI: {detail}",
 
   "shell.axetCode": "Axet Chat",
   "shell.sapLauncher": "aXet SAP Logon",
