@@ -7,7 +7,8 @@
 // biçimde okunuyor. Metinler gizli süzgecinden (destek paketinin redact'ı)
 // geçerek yazılıyor. Yazım atomik (tmp + rename). Hiçbir yol fırlatmıyor:
 // okunamayan dosya boş geçmiş, yazılamayan false.
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import path from "node:path";
 import {
   FLOW_HISTORY_MAX,
@@ -104,18 +105,10 @@ export function saveFlowHistory(dir: string, workspaceId: unknown, events: unkno
   const merged = mergeStoredFlow(disk, incoming, { ...opts, max });
   const fitted = fitBytes(merged, opts.maxBytes ?? FLOW_STORE_BYTES);
   const capped = fitted.trimmed || merged.length >= max;
-  const tmp = `${file}.tmp`;
   try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(tmp, JSON.stringify({ version: 2, ...(capped ? { capped: true } : {}), events: fitted.events }), "utf-8");
-    renameSync(tmp, file);
+    atomicWriteUtf8(file, JSON.stringify({ version: 2, ...(capped ? { capped: true } : {}), events: fitted.events }), { mkdirp: true });
     return true;
   } catch {
-    try {
-      if (existsSync(tmp)) unlinkSync(tmp);
-    } catch {
-      // temizlik başarısız olsa da sonuç false
-    }
     return false;
   }
 }

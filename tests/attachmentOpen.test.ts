@@ -35,7 +35,8 @@ describe("attachmentOpenAction", () => {
   it("ek cipi bu kanali kullaniyor", () => {
     const chip = readFileSync(path.join(__dirname, "..", "src", "components", "AttachmentChip.tsx"), "utf8");
     expect(chip).toContain("window.api.openAttachment(");
-    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8");
-    expect(index).toContain('ipcMain.handle("chatAttachments:open"');
+    // Kanal Tur 12'de chatIpc.ts'e taşındı.
+    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "ipc", "chatIpc.ts"), "utf8");
+    expect(index).toContain('ipc.handle("chatAttachments:open"');
   });
 });

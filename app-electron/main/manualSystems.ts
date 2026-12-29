@@ -1,6 +1,7 @@
 import { app } from "electron";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import path from "node:path";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import { randomUUID } from "node:crypto";
 import type { AddManualSystemInput, ManualSystem } from "../shared/types";
 import { normalizeAdtBaseUrl } from "./adtDiscovery";
@@ -49,19 +50,7 @@ function saveManualSystems(systems: ManualSystem[]): void {
     backupCorruptFile(file);
   }
   const content = JSON.stringify(systems, null, 2);
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, content, "utf-8");
-    renameSync(tmp, file);
-  } catch (err) {
-    try { rmSync(tmp, { force: true }); } catch { /* geçici */ }
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
-      writeFileSync(file, content, "utf-8");
-      return;
-    }
-    throw err;
-  }
+  atomicWriteUtf8(file, content, { pid: true, epermFallback: true });
 }
 
 export function addManualSystem(input: AddManualSystemInput): ManualSystem {

@@ -1,5 +1,6 @@
 import { app } from "electron";
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync } from "node:fs";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import path from "node:path";
 import { isSafeArg } from "../shared/agentEngines";
 import type {
@@ -362,20 +363,13 @@ export function saveChatSessions(state: ChatSessionsState): { ok: boolean; error
     2
   );
 
-  // ATOMİK yazma (önce .tmp, sonra rename). Doğrudan `writeFileSync(file)`
+  // ATOMİK yazma (önce .tmp, sonra rename). Doğrudan writeFileSync(file)
   // yazarken uygulama kapanır/çökerse dosya yarım kalır ve TÜM sohbet
   // geçmişi okunamaz hâle gelir. rename aynı disk bölümünde atomiktir.
-  const tmp = `${file}.tmp`;
   try {
-    writeFileSync(tmp, payload, "utf-8");
-    renameSync(tmp, file);
+    atomicWriteUtf8(file, payload);
     return { ok: true };
   } catch (err) {
-    try {
-      if (existsSync(tmp)) unlinkSync(tmp);
-    } catch {
-      // temizlik başarısız olsa da asıl hatayı bildir
-    }
     return { ok: false, error: (err as Error).message };
   }
 }

@@ -1,5 +1,6 @@
 import { app } from "electron";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import path from "node:path";
 
 /**
@@ -94,20 +95,13 @@ function persist(map: Map<string, AxetSessionBinding>): void {
     for (const [chatId, binding] of kept) map.set(chatId, binding);
   }
   const file = storePath();
-  const tmp = `${file}.tmp`;
   const payload = JSON.stringify(
     { bindings: kept.map(([chatId, binding]) => ({ chatId, ...binding })) },
     null,
     2
   );
   try {
-    // Önce geçici dosya, sonra takas: yazma sırasında uygulama kapanırsa
-    // yarım bir JSON kalmıyor.
-    writeFileSync(tmp, payload, "utf8");
-    // Windows'ta renameSync hedefi atomik olarak değiştirir — önceden
-    // unlinkSync YAPMIYORUZ: unlink ile rename arasında çökme olursa dosya
-    // kaybolur. rename doğrudan üzerine yazar, bu atomik ve daha güvenli.
-    renameSync(tmp, file);
+    atomicWriteUtf8(file, payload);
   } catch {
     // Diske yazamamak bağı KAYBETTİRİR ama hiçbir şeyi bozmaz: bir sonraki
     // açılışta sohbet eski yoldan, geçmişi tohumlayarak devam eder.

@@ -1,53 +1,29 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, screen, session, Notification } from "electron";
-import { writeChatDocx } from "./chatDocxWriter";
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, screen, session, Notification } from "electron";
 import path from "node:path";
-import { promises as fs, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ensureToolDirsOnPath } from "./toolPath";
-import { detectClaudeLauncher } from "./claudeInstall";
 import { randomUUID } from "node:crypto";
-import { loadLandscape, getServiceCredentials, getServiceSapLogonNote } from "./sapLandscape";
-import { checkConnectivity } from "./connectivity";
-import { connectToSystem, computeProjectDir } from "./launcher";
-import { DEFAULT_PROFILE, planSkills } from "./skillProfiles";
-import { installMissingPackages, runDoctor } from "./doctor";
-import { emptyBrief, readProjectBrief, writeProjectBrief } from "./projectBrief";
-import { emptyPreview, readSapContext } from "./sapContextFile";
-import { readConnectorInventory } from "./connectorInventory";
-import { installCatalogSkill, listCatalogSkills, removeCatalogSkill } from "./catalogSkills";
-import {
-  getGlobalAxetRoot,
-  globalSkillCandidates,
-  installGlobalSkills,
-  installSkillsIntoProject,
-  isGlobalInstallHealthy,
-  isSkillUpdateAvailable,
-  listGlobalSkills,
-  listInstalledSkills,
-  readSkillVersionStamp,
-  readToolkitVersion
-} from "./sapToolkit";
-import { loadConfig, saveConfig, saveLastCredential, saveTrustedCertificates, pushConnectionHistory, saveSystemTier, saveSystemComment, saveSystemLanguage } from "./store";
-import { THEME_SURFACES, windowBackgroundChange } from "../shared/themeSurfaces";
-import { mt, refreshMainLanguage } from "./i18n";
-import { decryptSecret } from "./secureStorage";
-import { loadManualSystems, addManualSystem, removeManualSystem, updateManualSystem, exportManualSystemsToFile, importManualSystemsFromFile } from "./manualSystems";
+import { loadLandscape } from "./sapLandscape";
+import { installGlobalSkills, isGlobalInstallHealthy } from "./sapToolkit";
+import { loadConfig, saveConfig } from "./store";
+import { THEME_SURFACES } from "../shared/themeSurfaces";
+import { mt } from "./i18n";
+import { loadManualSystems } from "./manualSystems";
 import { mergeManualSystems } from "./manualMerge";
-import { createTerminal, writeTerminal, resizeTerminal, disposeTerminal, disposeAllTerminals, getTerminalBuffer, getTerminalTail, getTerminalPid, setTerminalTap, terminalCwds } from "./terminalManager";
-import { createAgentMonitor, readAgentPatch, readAgentRegistration, type AgentErrorNotice } from "./agentMonitor";
-import { createShellAgentWatch } from "./shellAgentWatch";
-import { launcherName } from "../shared/agentEngines";
+import { writeTerminal, disposeAllTerminals, getTerminalTail, getTerminalPid, terminalCwds } from "./terminalManager";
+import { createAgentMonitor, type AgentErrorNotice } from "./agentMonitor";
 import { agentNotificationFor, type AgentNotificationKind } from "./agentNotification";
 import { createEngineGate, type GateAgent } from "./agentGate";
 import { createAgentReader, liveAxetDbPort } from "./agentReaders";
 import { createSessionRegistry } from "./agentAxetReader";
-import { TERMINAL_MISSING_DIR, teamAgentPanes } from "../shared/terminalLayout";
+import { teamAgentPanes } from "../shared/terminalLayout";
 import { createAgentSender } from "./agentSend";
-import { createTeamBridge, startTeamBridgeServer, TEAM_CMD, TEAM_HINT, TEAM_PS1, TEAM_SH } from "./teamBridge";
+import { createTeamBridge, startTeamBridgeServer, TEAM_CMD, TEAM_PS1, TEAM_SH } from "./teamBridge";
 import { createTeamLead, type LeadApprovalRequest, type LeadSpawnRequest } from "./teamLead";
 import { createLeadTaskStore } from "./leadTaskStore";
-import { agentHintFor, isLeadRole, leadHint, newLeadTaskId } from "../shared/leadCommands";
-import { clearFlowHistory, loadFlowHistory, readFlowRange, saveFlowHistory } from "./flowHistoryStore";
+import { isLeadRole, leadHint, newLeadTaskId } from "../shared/leadCommands";
+import { loadFlowHistory } from "./flowHistoryStore";
 import { AXET_SETUP_DETAIL, isAgentEngineId } from "../shared/agentTypes";
 import { axetAutoSetupPrefs, type AgentAutoSetupEvent } from "../shared/axetSetupPrefs";
 import { stopAllRfcBridges, stopRfcBridge } from "./rfcBridgeManager";
@@ -57,74 +33,46 @@ import { anyCwdUnder, getSystemRestarter, setSystemRestarter, sleepIdleSystems }
 import { normalizeSystemSleepMinutes } from "../shared/systemSleep";
 import { disconnectActiveSap } from "./sapDisconnect";
 import { createProcessErrorReporter } from "./processErrors";
-import { attachmentOpenAction } from "./attachmentOpen";
 import { setApprovalCandidateProvider } from "./sapWrite/approvalEvents";
 import { createPaneApprovalRouter } from "./sapWrite/paneApprovals";
 import { registerSapWriteIpc } from "./sapWrite/ipc";
 import { registerWriteHistoryIpc } from "./sapWrite/history";
 import { registerSapReadIpc } from "./sapReadIpc";
-import { buildSummary, clearChatHistory, clearAppLog, revealData } from "./dataPrivacy";
+import { registerLandscapeIpc } from "./ipc/landscapeIpc";
+import { registerSkillsIpc } from "./ipc/skillsIpc";
+import { registerConnectionIpc } from "./ipc/connectionIpc";
+import { registerConfigIpc } from "./ipc/configIpc";
+import { registerWindowIpc } from "./ipc/windowIpc";
+import { registerTerminalIpc } from "./ipc/terminalIpc";
+import { registerAgentsIpc, getClaudeLauncherNameFromCache } from "./ipc/agentsIpc";
+import { registerFsIpc } from "./ipc/fsIpc";
+import { registerUpdatesIpc } from "./ipc/updatesIpc";
+import { registerChatIpc } from "./ipc/chatIpc";
+import { registerConnectorsIpc } from "./ipc/connectorsIpc";
+import { registerGuiScriptIpc } from "./ipc/guiScriptIpc";
 import { registerSupportIpc } from "./support/ipc";
 import { registerAppsIpc } from "./appsIpc";
 import { registerAppTemplatesIpc } from "./appTemplatesIpc";
 import { appLog, appLogPath } from "./appLog";
-import { isPathAllowed, listAllowedRoots, grantUserRoot, listDir, searchFiles, readTextFile, writeTextFile, readDocxFile, readImageDataUrl, openInExplorer, openExternal, importFiles, startWatch, stopWatch, stopAllWatches } from "./fsExplorer";
-import { getActiveContext, setActiveSap, setActiveGui, setActiveContextEmitter, removeActiveSap, focusActiveSap, findActiveSap, setActiveSapSleeping } from "./activeContext";
-import { focusSystem, getSystem, pickEviction, removeSystem, setSystemWakeHandler, touchSystem } from "./sapSystems";
+import { isPathAllowed, stopAllWatches } from "./fsExplorer";
+import { getActiveContext, setActiveContextEmitter, removeActiveSap, setActiveSapSleeping } from "./activeContext";
+import { focusSystem, getSystem, removeSystem, setSystemWakeHandler, touchSystem } from "./sapSystems";
 import { scrubInheritedAdtEnv } from "./adtHttpToken";
-import { readAdtCapabilities } from "./adtCapabilities";
-import { checkForUpdates, downloadUpdate, installUpdate, getLastUpdateStatus } from "./updater";
+import { checkForUpdates } from "./updater";
 
-import { listAxetModels, getAxetDefaultAgent, getAxetModelConfig, setAxetModel } from "./axetModels";
-import {
-  sendChatMessage,
-  answerChatQuestion,
-  releaseApprovalWait,
-  cancelChatMessage,
-  cancelAllChatMessages,
-  closeChatSession,
-  dropAllPrewarmed,
-  stopPrewarming,
-  prewarmChat,
-  resetChatHistory,
-  activeChatCwds
-} from "./axetChat";
-import { recoverAnswer } from "./axetChatRecovery";
-import { readBinding } from "./axetSessionBinding";
-import { axetBinaryMessage, axetBinaryStatus, axetUpdateAvailable, persistUpdateSeen } from "./axetCodeVersion";
-import { closeSessionDbs, sessionPeriodStats } from "./axetSessionDb";
-import { createAxetAgentsCache, detectEngines, engineDetails, runAxetCode, whereOnPath } from "./agentEngineProbe";
-import type { AgentEngineInfo } from "../shared/agentTypes";
-import { readAttachmentPreview, saveClipboardAttachment } from "./chatAttachments";
-import { loadChatSessions, saveChatSessions } from "./chatStore";
-import { getEmbeddedGuiScriptRuntime } from "./embeddedRuntime";
-import {
-  startGuiScriptBridge,
-  stopGuiScriptBridge,
-  isGuiScriptBridgeRunning,
-  getGuiScriptBridgePort,
-  getGuiScriptBridgeEndpoint,
-  type GuiScriptPrdSystem
-} from "./sapGuiScriptManager";
-import {
-  guiScriptListConnections,
-  guiScriptListSessions,
-  guiScriptGetNode,
-  guiScriptPerformAction,
-  guiScriptPreflight,
-  guiScriptGetScreen,
-  guiScriptScreenshot,
-  guiScriptSetPrdSystems
-} from "./sapGuiScriptClient";
+import { sendChatMessage, cancelAllChatMessages, dropAllPrewarmed, stopPrewarming, activeChatCwds } from "./axetChat";
+import { persistUpdateSeen } from "./axetCodeVersion";
+import { closeSessionDbs } from "./axetSessionDb";
+import { loadChatSessions } from "./chatStore";
+import { stopGuiScriptBridge, getGuiScriptBridgeEndpoint, type GuiScriptPrdSystem } from "./sapGuiScriptManager";
+import { guiScriptSetPrdSystems } from "./sapGuiScriptClient";
 import { collectPrdSystems } from "./guiScriptPrdSystems";
-import { runSapGuiAgentStep, cancelSapGuiAgentStep, cancelAllSapGuiAgentSteps } from "./sapGuiScriptAgent";
+import { cancelAllSapGuiAgentSteps } from "./sapGuiScriptAgent";
 import { installIpcSenderGuard, isMainWindowSenderUntrusted } from "./ipcSenderGuard";
-import { installWindowGuards, isAppUrl, isExternalOpenAllowed, type AppOrigin } from "./windowGuard";
-import { testConnector, cancelConnectorTest, cancelAllConnectorTests, mcpUrlFor } from "./agenticConnectors";
-import { shouldUseConnectors } from "./connectorPolicy";
-import { forgetConnectorHealth } from "./connectorHealth";
+import { installWindowGuards, isAppUrl, type AppOrigin } from "./windowGuard";
+import { cancelAllConnectorTests } from "./agenticConnectors";
 import { notificationFor } from "./chatNotification";
-import type { ActiveGuiContext, ActiveSapContext, AddManualSystemInput, AdoptWorkDirResult, AppConfig, ConnectRequest, SapService, CredentialDefaults, ProjectBrief, SapContextPreview, ConnectorInventory, SystemCommentDefaults, SystemTier, SkillProfile, TerminalMode, AxetModelKind, AxetModelEntry, AxetChatMessage, ChatSessionsState, GuiScriptActionPayload, GuiScriptScreenshotMethod, ConnectorProvider } from "../shared/types";
+import type { ActiveSapContext, AppConfig } from "../shared/types";
 
 // Çoklu sistem: ADT portu + jetonu sistem başına (sapSystems.ts). NTT
 // Studio'yu başlatan ortamdan miras kalan ADT değişkenleri hiçbir alt sürece
@@ -202,8 +150,6 @@ function startSystemSleepLoop(): void {
   }, 60_000);
   systemSleepTimer.unref?.();
 }
-
-const DEFAULT_GUI_SCRIPT_BRIDGE_PORT = 8790;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = !app.isPackaged;
@@ -629,10 +575,6 @@ async function startTeamBridge(): Promise<void> {
 }
 
 
-// Kullanıcı onayı bekleyen TLS sertifikaları: `host:port` → bağlanırken
-// ölçülen SHA-256 parmak izi (bkz. "system:connect" ve "certs:approve").
-const pendingCertPrompts = new Map<string, string>();
-
 // Ana pencerenin yüklediği sayfa — createWindow'daki loadURL/loadFile ile
 // AYNI karar. Navigasyon kilidi ve IPC bekçisi "uygulamanın kendi sayfası"nı
 // buna göre tanıyor (bkz. windowGuard.ts).
@@ -859,22 +801,6 @@ function createWindow(): void {
 // Hem "axet.code'da Aç" kimlik formu hem de "SAP Logon'da Aç" (client'ı
 // login ekranı başlığına önceden yerleştirmek için) aynı mantığı
 // paylaşıyor — iki yerde ayrı ayrı yaşamasın diye ortak fonksiyon.
-async function resolveCredentialDefaults(config: AppConfig, serviceUuid: string): Promise<CredentialDefaults> {
-  const memo = await getServiceCredentials(serviceUuid, config.landscapePathOverride);
-  const last = config.lastCredentials[serviceUuid];
-  // `last.password` diskte şifreli (`enc:v1:...`) tutuluyor (bkz.
-  // store.ts saveLastCredential/secureStorage.ts) — burada, kullanıcıya
-  // formu doldururken göstermeden ÖNCE çözülüyor. Eski/şifrelemeden ÖNCE
-  // kaydedilmiş düz metin kayıtlar için `decryptSecret` olduğu gibi geri
-  // döner (bkz. secureStorage.ts'teki geriye uyumluluk notu).
-  return {
-    username: last?.username ?? memo.username ?? "",
-    password: decryptSecret(last?.password ?? "") || memo.password || "",
-    client: last?.client ?? memo.client ?? "",
-    language: config.systemLanguages?.[serviceUuid] ?? last?.language ?? "EN"
-  };
-}
-
 // SAP GUI Scripting köprüsünün PRD listesi — kaynak `config.systemTiers` +
 // landscape (bkz. guiScriptPrdSystems.ts). `landscape:get` ile AYNI birleşim:
 // manuel eklenen bir sistem de PRD işaretlenebiliyor.
@@ -906,47 +832,6 @@ async function refreshGuiScriptPrdSystems(reason: string): Promise<void> {
   // Arada köprü yeniden başlatıldıysa yenisi zaten güncel listeyle doğdu;
   // onu durdurmak gereksiz olurdu.
   if (getGuiScriptBridgeEndpoint()?.token === bridge.token) stopGuiScriptBridge();
-}
-
-// Sohbeti PDF'e basar. HTML belgesi renderer'da üretiliyor (bkz.
-// src/lib/chatPrint.ts); burada yalnızca "belgeyi bir sayfaya yerleştir ve
-// kağıda dök" adımı var.
-//
-// AYRI, GİZLİ BİR PENCEREDE basılıyor — uygulamanın kendi penceresinde değil.
-// Sebep: `printToPDF` neyi görüyorsa onu basar, yani ana pencerede basmak
-// sohbetin ekrandaki hâlini (koyu tema, katlı araç dökümleri, yatay kaydırılan
-// kod, yan paneller) verirdi. Gizli pencere baskı için hazırlanmış belgeyi
-// yüklüyor ve iş biter bitmez yok ediliyor.
-//
-// `javascript: false`: belgenin içeriği sonuçta bir dil modelinin ürettiği
-// metin. Zaten kaçırılıyor (chatPrint `esc`), ama basılacak bir belgede
-// çalıştırılacak hiçbir şey yok — motoru tümden kapatmak kaçırma hatasını da
-// zararsız kılıyor.
-//
-// `data:` URL yerine GEÇİCİ DOSYA: uzun bir sohbetin belgesi megabaytlar
-// tutabiliyor ve Chromium çok uzun `data:` URL'lerini reddediyor. Dosya
-// `finally` içinde siliniyor — basım patlasa bile diskte kalmıyor.
-async function writeChatPdf(filePath: string, html: string): Promise<void> {
-  const tempPath = path.join(app.getPath("temp"), `axet-sohbet-${randomUUID()}.html`);
-  await fs.writeFile(tempPath, html, "utf-8");
-  const printWindow = new BrowserWindow({
-    show: false,
-    webPreferences: { javascript: false, nodeIntegration: false, contextIsolation: true }
-  });
-  try {
-    await printWindow.loadFile(tempPath);
-    const pdf = await printWindow.webContents.printToPDF({
-      pageSize: "A4",
-      printBackground: true,
-      // Inç. Kenar boşluğu belgede DEĞİL burada: `@page` marjinleri
-      // Chromium'un baskı yolunda güvenilir değil.
-      margins: { top: 0.6, bottom: 0.6, left: 0.55, right: 0.55 }
-    });
-    await fs.writeFile(filePath, pdf);
-  } finally {
-    printWindow.destroy();
-    await fs.unlink(tempPath).catch(() => undefined);
-  }
 }
 
 /**
@@ -981,950 +866,70 @@ function syncGlobalSkills(config: AppConfig): void {
   dropAllPrewarmed();
 }
 
+
 function registerIpc(): void {
-  ipcMain.handle("landscape:get", async () => {
-    const config = loadConfig();
-    const landscape = await loadLandscape(config.landscapePathOverride);
-    const manualSystems = loadManualSystems();
-    // SAP Logon'da bir girdinin SID'i değişmiş olabilir; köprünün PRD listesi
-    // landscape her okunduğunda tazeleniyor.
-    void refreshGuiScriptPrdSystems("landscape");
-    return mergeManualSystems(landscape, manualSystems, config.language);
+  // Alan tabanlı modüller: her modül kendi kanallarını ipcMain'e kayıt eder.
+  // ipcSenderGuard bu fonksiyon çağrılmadan ÖNCE kurulmuştur (app.whenReady içinde),
+  // dolayısıyla burada kayıt edilen HER kanal otomatik olarak korunur.
+
+  registerLandscapeIpc(ipcMain, {
+    onGuiScriptRefresh: refreshGuiScriptPrdSystems
   });
 
-  ipcMain.handle("manualSystems:add", (_event, input: AddManualSystemInput) => {
-    const result = addManualSystem(input);
-    void refreshGuiScriptPrdSystems("manualSystems:add");
-    return result;
+  registerSkillsIpc(ipcMain, {
+    syncGlobalSkills,
+    dropAllPrewarmed
   });
 
-  ipcMain.handle("manualSystems:remove", (_event, id: string) => {
-    const result = removeManualSystem(id);
-    void refreshGuiScriptPrdSystems("manualSystems:remove");
-    return result;
+  registerConnectionIpc(ipcMain, {
+    disconnectSystem,
+    dropAllPrewarmed
   });
 
-  ipcMain.handle("manualSystems:update", (_event, id: string, input: AddManualSystemInput) => {
-    const result = updateManualSystem(id, input);
-    void refreshGuiScriptPrdSystems("manualSystems:update");
-    return result;
+  registerConfigIpc(ipcMain, {
+    mainWindowFn: () => mainWindow,
+    syncGlobalSkills,
+    onGuiScriptRefresh: refreshGuiScriptPrdSystems
   });
 
-  ipcMain.handle("manualSystems:exportToFile", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showSaveDialog(win ?? (undefined as any), {
-      title: mt("dialog.exportManualSystems"),
-      defaultPath: "axet-manual-systems.json",
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (result.canceled || !result.filePath) {
-      return { ok: false, canceled: true };
-    }
-    try {
-      exportManualSystemsToFile(result.filePath);
-      return { ok: true, filePath: result.filePath };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
+  registerWindowIpc(ipcMain, {
+    mainWindowFn: () => mainWindow
   });
 
-  ipcMain.handle("manualSystems:importFromFile", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showOpenDialog(win ?? (undefined as any), {
-      title: mt("dialog.importManualSystems"),
-      properties: ["openFile"],
-      filters: [{ name: "JSON", extensions: ["json"] }]
-    });
-    if (result.canceled || result.filePaths.length === 0) {
-      return { ok: false, canceled: true };
-    }
-    try {
-      const summary = importManualSystemsFromFile(result.filePaths[0]);
-      void refreshGuiScriptPrdSystems("manualSystems:import");
-      return { ok: true, ...summary };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
+  // agentsIpc önce: terminalIpc'in getClaudeLauncherName lazy bağımlılığı için
+  // engineCache modül-düzeyi değişkenini başlatır.
+  registerAgentsIpc(ipcMain, {
+    mainWindowFn: () => mainWindow,
+    agentMonitor,
+    agentSender,
+    teamHinted,
+    teamServer,
+    teamLead,
+    rendererCalls
   });
 
-  ipcMain.handle("systemTiers:set", (_event, serviceUuid: string, tier: SystemTier | null) => {
-    const saved = saveSystemTier(serviceUuid, tier);
-    // Bir sistem PRD işaretlendiği (ya da işareti kalktığı) anda çalışan
-    // SAP GUI Scripting köprüsü de bilmeli — yeniden başlatılmasını beklemeden.
-    void refreshGuiScriptPrdSystems("systemTiers:set");
-    return saved;
+  registerTerminalIpc(ipcMain, {
+    mainWindowFn: () => mainWindow,
+    agentMonitor,
+    isTeamServerReady: () => teamServer !== null,
+    teamBridgeStart,
+    teamBridgeEnv,
+    getClaudeLauncherName: getClaudeLauncherNameFromCache
   });
 
-  // Rol seçim ekranının önizlemesi. Ekranda gösterilen liste ile diske yazılan
-  // liste AYNI koddan (`planSkills`) çıkıyor — önizlemenin kendi kopyası olsa
-  // ikisi zamanla ayrışır ve kullanıcı gördüğünden başkasını kurmuş olur.
-  ipcMain.handle("skills:plan", (_event, profile: SkillProfile, tier: SystemTier | null) => {
-    return planSkills(profile, tier);
-  });
-
-  // Global yetenek yönetimi. Rolün SAP'a yazmayan yetenekleri axet-code'un
-  // global klasörüne kuruluyor; bu iki uç o listeyi gösteriyor ve tek tek
-  // açıp kapatıyor.
-  ipcMain.handle("skills:global:list", () => {
-    const config = loadConfig();
-    return {
-      profile: config.skillProfile,
-      root: getGlobalAxetRoot(),
-      rows: listGlobalSkills(config.skillProfile ?? DEFAULT_PROFILE, config.globalSkillOverrides)
-    };
-  });
-
-  ipcMain.handle("skills:global:set", (_event, name: string, enabled: boolean) => {
-    const config = loadConfig();
-    const profile = config.skillProfile ?? DEFAULT_PROFILE;
-
-    // Rol dışındaki bir ad buradan AÇILAMAZ. Rol kalıcı ve yetenek setini o
-    // belirliyor; bu ekran rolün verdiğini kısabilir, genişletemez.
-    if (enabled && !globalSkillCandidates(profile).includes(name)) {
-      return {
-        profile,
-        root: getGlobalAxetRoot(),
-        rows: listGlobalSkills(profile, config.globalSkillOverrides)
-      };
-    }
-
-    const overrides = { ...config.globalSkillOverrides };
-    if (enabled) delete overrides[name];
-    else overrides[name] = false;
-    const saved = saveConfig({ globalSkillOverrides: overrides });
-
-    syncGlobalSkills(saved);
-    return {
-      profile,
-      root: getGlobalAxetRoot(),
-      rows: listGlobalSkills(profile, saved.globalSkillOverrides)
-    };
-  });
-
-  // Bir projede o an kurulu olan skill'ler + sürüm damgası + güncelleme durumu.
-  ipcMain.handle("skills:status", (_event, projectDir: string) => {
-    return {
-      skills: listInstalledSkills(projectDir),
-      stamp: readSkillVersionStamp(projectDir),
-      toolkit: readToolkitVersion(),
-      updateAvailable: isSkillUpdateAvailable(projectDir, loadConfig().skillProfile)
-    };
-  });
-
-  // "Bu projenin skill'lerini güncelle" düğmesi.
-  //
-  // Sıcak oturum yok (her tur yeni süreç); kurulan liste bir sonraki turda görülüyor.
-  ipcMain.handle("skills:reinstall", (_event, projectDir: string, serviceUuid: string | null) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, projectDir)) return { error: "yol-izinsiz" };
-    installSkillsIntoProject(projectDir, {
-      profile: config.skillProfile ?? undefined,
-      tier: serviceUuid ? (config.systemTiers?.[serviceUuid] ?? null) : null
-    });
-    // Isıtılmış süreçler yetenekleri açılışta okudu: eski listeyle kalmasınlar.
-    dropAllPrewarmed();
-    return {
-      skills: listInstalledSkills(projectDir),
-      stamp: readSkillVersionStamp(projectDir),
-      toolkit: readToolkitVersion(),
-      updateAvailable: isSkillUpdateAvailable(projectDir, config.skillProfile)
-    };
-  });
-
-  // Eşitlenmiş NTT kataloğu. Ağ isteği YOK: klasör OneDrive ile zaten diskte
-  // (bkz. catalogFolder.ts), kurulum da düz dosya kopyası.
-  //
-  // Rol HER ÜÇ uçta da veriliyor: katalog bizim paketimizden bağımsız bir
-  // kaynak ve rol kapısı (`planSkills`) oraya hiç bakmıyor. Rolsüz bırakılsaydı
-  // varsayılan modül danışmanı olurdu — güvenli yön, ama teknik danışmana da
-  // yanlış cevap verirdi.
-  ipcMain.handle("catalogSkills:list", (_event, projectDir: string) =>
-    listCatalogSkills(projectDir, loadConfig().skillProfile ?? DEFAULT_PROFILE)
-  );
-
-  // Kurulan/kaldırılan yetenek ajanın gördüğü listeyi değiştiriyor. Sıcak oturum
-  // yok (her tur yeni süreç); kurulan liste bir sonraki turda görülüyor.
-  ipcMain.handle("catalogSkills:install", async (_event, projectDir: string, id: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, projectDir)) return { ok: false, error: "yol-izinsiz" };
-    const result = await installCatalogSkill(projectDir, id, config.skillProfile ?? DEFAULT_PROFILE);
-    // Isıtılmış süreç (varsa) eski listeyle açıldı: bırakılıyor.
-    dropAllPrewarmed();
-    return result;
-  });
-
-  ipcMain.handle("catalogSkills:remove", async (_event, projectDir: string, name: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, projectDir)) return { ok: false, error: "yol-izinsiz" };
-    const result = await removeCatalogSkill(projectDir, name, config.skillProfile ?? DEFAULT_PROFILE);
-    dropAllPrewarmed();
-    return result;
-  });
-
-  // Ortam Hazırlık. Ölçüm her çağrıda yeniden yapılıyor — önbelleğe alınmış
-  // bir teşhis, kullanıcı eksiği giderdikten sonra da "eksik" demeye devam
-  // ederdi ki bu ekranın varlık sebebini yok eder.
-  ipcMain.handle("doctor:run", () => runDoctor());
-
-  ipcMain.handle("doctor:install", (_event, packages: string[]) => {
-    return installMissingPackages(Array.isArray(packages) ? packages : []);
-  });
-
-  // Proje reçetesi. Okuma bir dosya okuması kadar ucuz, kaydetme ise iki
-  // dosyaya birden yazıyor (reçetenin kendisi + sap-context.md'deki yansıma) —
-  // ikisi tek çağrıda, yoksa kaydedilmiş ama ajana hiç ulaşmamış bir reçete
-  // mümkün olurdu.
-  ipcMain.handle("projectBrief:get", (_event, projectDir: string): ProjectBrief => {
-    if (!projectDir) return emptyBrief();
-    return readProjectBrief(projectDir);
-  });
-
-  ipcMain.handle("projectBrief:save", (_event, projectDir: string, brief: ProjectBrief): ProjectBrief => {
-    if (!projectDir) return emptyBrief();
-    if (!isPathAllowed(loadConfig(), projectDir)) return emptyBrief();
-    return writeProjectBrief(projectDir, brief);
-  });
-
-  // Ajanın gördüğü bağlam dosyası. Yol renderer'dan GELMİYOR: proje klasörü +
-  // sabit dosya adı. Gezginin izinli-kök kontrolüne gerek kalmamasının sebebi
-  // bu — buradan başka bir dosya okunamaz.
-  ipcMain.handle("sapContext:get", (_event, projectDir: string): SapContextPreview => {
-    if (!projectDir) return emptyPreview("");
-    return readSapContext(projectDir);
-  });
-
-  // Bağlayıcıların tur başına bedeli. Portale HİÇ istek atmıyor: kaynak
-  // axet-code'un kendi günlüğü ve kendi durum dosyası (bkz. connectorInventory).
-  ipcMain.handle("connectors:inventory", (_event, projectDir: string): ConnectorInventory =>
-    readConnectorInventory(projectDir)
-  );
-
-  ipcMain.handle("systemComments:set", (_event, serviceUuid: string, comment: string) => {
-    return saveSystemComment(serviceUuid, comment);
-  });
-
-  ipcMain.handle("systemComment:getDefault", async (_event, serviceUuid: string): Promise<SystemCommentDefaults> => {
-    const config = loadConfig();
-    const saved = config.systemComments[serviceUuid];
-    if (saved) return { comment: saved, source: "saved" };
-    // Henüz uygulama içinde bir yorum kaydedilmemişse, SAP Logon'un kendi
-    // Memo alanındaki 3. satırdan itibaren varsa (kullanıcının SAP Logon'a
-    // kendi elle yazdığı not) burada gösterilir — "sistem bazlı ordaki
-    // veriler varsa getirsin" isteğinin karşılığı.
-    const sapLogonNote = await getServiceSapLogonNote(serviceUuid, config.landscapePathOverride);
-    if (sapLogonNote) return { comment: sapLogonNote, source: "sapLogon" };
-    return { comment: "", source: "none" };
-  });
-
-  ipcMain.handle("connectivity:check", (_event, service: SapService) => {
-    return checkConnectivity(service);
-  });
-
-  ipcMain.handle("credentials:getDefaults", async (_event, serviceUuid: string): Promise<CredentialDefaults> => {
-    const config = loadConfig();
-    return resolveCredentialDefaults(config, serviceUuid);
-  });
-
-  ipcMain.handle("system:connect", async (_event, req: ConnectRequest) => {
-    const config = loadConfig();
-    // Kaynak sınırı (en çok 4 sistem): yeni sistem gelince en uzun süredir
-    // kullanılmayan kesiliyor ve sonuçta adıyla söyleniyor.
-    const targetDir = computeProjectDir(config, req.customerPath, req.service);
-    const wasConnected = Boolean(getSystem(targetDir));
-    // Tahliye adayını ÖNCEDen belirle (slot sayısı henüz değişmedi),
-    // ama asıl tahliyeyi bağlantı BAŞARILIYSA yap — başarısız bağlantıda
-    // çalışan bir sistemi boşa kesmemek için.
-    const evict = pickEviction(targetDir);
-    // Dil form gönderilince hemen kaydediliyor — başarısız bağlantı ya da
-    // yalnızca SAP GUI açışından da dil hatırlanabilsin diye.
-    if (req.credentials.language) {
-      saveSystemLanguage(req.service.uuid, req.credentials.language);
-    }
-    const result = await connectToSystem(config, req);
-    // Başarısız İLK bağlantı kayıt ve süreç bırakmasın; zaten bağlı bir
-    // sistemin yeniden bağlanması başarısızsa eski bağlantı olduğu gibi kalır.
-    if (!result.ok && !wasConnected && getSystem(result.projectDir)) disconnectSystem(result.projectDir);
-    if (evict && result.ok) {
-      appLog("sap.sinir", { kesilen: evict.systemId });
-      disconnectSystem(evict.projectDir);
-      result.message = `${mt("multiSystem.evicted", { sid: evict.systemId, max: "4" })}
-
-${result.message}`;
-    }
-    dropAllPrewarmed();
-    if (result.trustedCertificates) {
-      saveTrustedCertificates(result.trustedCertificates);
-    }
-    if (result.certPrompt) {
-      // Onay bekleyen sertifika ANA süreçte tutuluyor: renderer'ın onaylayıp
-      // kaydettirebileceği tek parmak izi, bağlanma sırasında sunucudan
-      // gerçekten ölçülen bu. Bkz. "certs:approve".
-      pendingCertPrompts.set(result.certPrompt.key, result.certPrompt.fingerprint);
-    }
-    if (result.ok) {
-      // Şifre de kullanıcı adı/client gibi otomatik doldurulsun diye
-      // saklanıyor — bu, .conn_adt'ın kendisinin de aynı sistemde zaten düz
-      // metin şifre tuttuğu bilinen/kabul edilmiş bir tasarım kararıyla
-      // (bkz. PROJE-BILGI.md) aynı çizgide, ek bir güvenlik borcu değil.
-      saveLastCredential(req.service.uuid, {
-        username: req.credentials.username,
-        password: req.credentials.password,
-        client: result.effectiveClient ?? req.credentials.client,
-        language: req.credentials.language
-      });
-      // Dil systemLanguages'e de yazılıyor: başarısız bağlantıdan ya da
-      // yalnızca SAP GUI açışından da dil hatırlanabilsin diye.
-      if (req.credentials.language) {
-        saveSystemLanguage(req.service.uuid, req.credentials.language);
-      }
-      pushConnectionHistory(req.service.uuid);
-      // Aktif bağlamın SAP tarafının TEK yazarı burası (bkz.
-      // activeContext.ts). Şifre BİLEREK taşınmıyor — bu nesne hem ekranda
-      // gösteriliyor hem de ajanın prompt'una giriyor.
-      setActiveSap({
-        uuid: req.service.uuid,
-        systemId: req.service.systemId || req.service.name,
-        systemName: req.service.name,
-        customerPath: req.customerPath,
-        host: req.service.host,
-        client: result.effectiveClient ?? req.credentials.client,
-        username: req.credentials.username,
-        tier: config.systemTiers?.[req.service.uuid] ?? null,
-        projectDir: result.projectDir,
-        connectedAt: new Date().toISOString(),
-        verified: result.verified,
-        ...(getSystem(result.projectDir)?.adtPort ? { adtPort: getSystem(result.projectDir)!.adtPort! } : {}),
-        // 8787 açılmadıysa rozet "doğrulandı" demesin (kararlılık 3, 2026-11-12).
-        ...(result.agentAccess && !result.agentAccess.ok
-          ? { agentReady: false, agentIssue: (result.agentAccess.reason ?? "").slice(0, 300) }
-          : {})
-      });
-    }
-    return result;
-  });
-
-  // Kullanıcı sertifika onay penceresinde "Güven" dedi. Kaydedilen parmak
-  // izi renderer'dan gelen değer DEĞİL, ana sürecin bağlanırken ölçüp
-  // beklettiği değer; ikisi eşleşmezse (pencere eski bir ölçümü gösteriyorsa
-  // ya da renderer keyfi bir pin yazdırmaya çalışıyorsa) hiçbir şey
-  // kaydedilmiyor. trustedCertificates config:save'den de korunuyor
-  // (MAIN_OWNED), yani pin'in tek yazma yolu bu ve bağlanma akışı.
-  ipcMain.handle("certs:approve", (_event, key: string, fingerprint: string): boolean => {
-    const pending = typeof key === "string" ? pendingCertPrompts.get(key) : undefined;
-    if (!pending || typeof fingerprint !== "string" || pending !== fingerprint.toLowerCase()) {
-      return false;
-    }
-    pendingCertPrompts.delete(key);
-    saveTrustedCertificates({ [key]: pending });
-    appLog("tls:pin:onay", { anahtar: key, parmakIzi: pending });
-    return true;
-  });
-
-  // ---------------------------- Aktif Bağlam ----------------------------
-  ipcMain.handle("context:get", () => getActiveContext());
-
-  // "Ajan bu sistemde" öbeği: bağlı sistem için 8787'ye anahtarla sorulup
-  // araç listesinden kuruluyor (bkz. adtCapabilities.ts).
-  ipcMain.handle("adt:capabilities", (_event, uuid?: unknown) => {
-    const sap = typeof uuid === "string" ? findActiveSap(uuid) : getActiveContext().sap;
-    if (!sap) return null;
-    const rec = getSystem(sap.projectDir);
-    // Uyuyan sistem: ekran yoklaması sunucuyu uyandırmasın (odak/istek uyandırır).
-    if (rec?.sleeping) return null;
-    return readAdtCapabilities(rec?.adtPort ?? 8787, sap, loadConfig().skillProfile ?? null, rec?.token, sap.projectDir);
-  });
-
-  // Üst şeritteki çip: odağı o sisteme taşır (yeni sohbet/bölme orada açılır).
-  ipcMain.handle("context:focusSap", (_event, uuid: unknown) => {
-    if (typeof uuid === "string") {
-      const sap = findActiveSap(uuid);
-      if (sap && focusActiveSap(uuid)) focusSystem(sap.projectDir);
-    }
-    return getActiveContext();
-  });
-
-  // Temizleme yalnızca SAP tarafı için var ve kullanıcı eylemi (başlık
-  // çubuğundaki rozetin çarpısı). GUI tarafı kendi kendini yönetiyor:
-  // oturum kapanınca ekran zaten `null` yayınlıyor.
-  // Kesme GERÇEK: o sistemin köprüsü, 8787'deki ADT sunucusu ve onay oturumu
-  // da kapanıyor (bkz. sapDisconnect.ts). Eskiden yalnız rozet siliniyordu.
-  // Çoklu sistem: uuid verilirse YALNIZ o sistem kesilir; verilmezse odaktaki.
-  ipcMain.handle("context:clearSap", (_event, uuid?: unknown) => {
-    const sap = typeof uuid === "string" ? findActiveSap(uuid) : getActiveContext().sap;
-    if (sap) disconnectSystem(sap.projectDir);
-    return getActiveContext();
-  });
-
-  ipcMain.handle("context:setGui", (_event, gui: ActiveGuiContext | null) => {
-    setActiveGui(gui);
-    return getActiveContext();
-  });
-
-  ipcMain.handle("config:get", () => loadConfig());
-
-  // Ana sürecin ÖLÇEREK yazdığı alanlar. Renderer'dan gelen bir yamada
-  // görünürlerse yok sayılıyorlar: renderer'ın elindeki `config` bir anlık
-  // görüntü ve ölçüm bu arada değişmiş olabiliyor — geri yazmak, ölçümü
-  // sessizce eskiye döndürmek olurdu (bkz. SettingsModal `EDITED_FIELDS`).
-  const MAIN_OWNED: (keyof AppConfig)[] = [
-    "connectorIntegrations",
-    "connectorAutoDisabled",
-    "lastCredentials",
-    "trustedCertificates",
-    "samlIdpOrigins"
-  ];
-
-  ipcMain.handle("config:save", (_event, partial: Partial<AppConfig>) => {
-    const clean = { ...partial };
-    for (const key of MAIN_OWNED) {
-      if (!(key in clean)) continue;
-      delete clean[key];
-      console.warn("[config] renderer'dan gelen yamada ana sürece ait alan vardı, yok sayıldı", { alan: key });
-    }
-    const before = loadConfig();
-    const saved = saveConfig(clean);
-    // Pano burada SİLİNMEZ: "Boş başla" da alan listesini yeniden yazıyor ve
-    // önceki alanların görevlerini sorulmadan silerdi. Pano yalnız kullanıcının
-    // onaylı alan kapatmasında "board:dropWorkspace" ile silinir.
-    // Ana sürecin çeviri katmanı dili önbellekte tutuyor (her mesajda
-    // config.json okumamak için). Kullanıcı dili değiştirdiğinde tazelenmezse
-    // arayüz İngilizce'ye geçerken ana sürecin hata mesajları Türkçe kalırdı.
-    refreshMainLanguage(saved.language);
-
-    // Pencerenin arka plan rengi açılışta görünüme göre veriliyor (bkz.
-    // `createWindow`, `backgroundColor`). Görünüm değişince o da değişmeli:
-    // yoksa yeniden boyutlanma ve yeniden yükleme anlarında kenarlarda eski
-    // paletin/temanın rengi beliriyor.
-    const background = windowBackgroundChange(before, saved);
-    if (background && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(background);
-    }
-
-    // Rol ilk kez seçildiğinde (ya da değiştiğinde) global yetenekler HEMEN
-    // kuruluyor: kullanıcının beklentisi "kurulur kurulmaz aktif olsun".
-    // Sisteme bağlanmayı beklemek, düz sohbetlerde yeteneklerin hiç
-    // görünmemesi demekti.
-    if (saved.skillProfile && saved.skillProfile !== before.skillProfile) {
-      syncGlobalSkills(saved);
-    }
-    // Landscape dosyası değişince aynı uuid başka bir SID'e çıkabilir; köprünün
-    // PRD listesi eski dosyanın SID'lerinde kalmasın.
-    if (saved.landscapePathOverride !== before.landscapePathOverride) {
-      void refreshGuiScriptPrdSystems("config:landscapePath");
-    }
-    return saved;
-  });
-
-  // Ayarlardaki iki "gelişmiş" yol alanının (SAPUILandscape.xml ve
-  // sapshcut.exe) gerçekten var olup olmadığını söyler. Yanlış yazılmış bir
-  // yol bugüne kadar SESSİZCE yok sayılıyordu: uygulama varsayılana düşüyor,
-  // kullanıcı ayarı girdiğini sanıyor, sistem listesinin neden değişmediğini
-  // anlamıyordu.
-  //
-  // Bilerek GENEL bir "şu yol var mı" aracı DEĞİL: renderer'dan gelen rastgele
-  // bir yolu yoklamaya açmak istemiyoruz (bkz. `fs:*` kanallarındaki kök
-  // koruması). Sadece bu iki alanı alır, sadece iki boolean döner.
-  // null = alan boş, yani doğrulanacak bir şey yok.
-  ipcMain.handle(
-    "config:validateOverridePaths",
-    (_event, input: { landscapePath?: string | null; sapShcutPath?: string | null }) => {
-      const check = (value?: string | null): boolean | null => {
-        const trimmed = value?.trim();
-        if (!trimmed) return null;
-        return existsSync(trimmed);
-      };
-      return { landscape: check(input?.landscapePath), sapShcut: check(input?.sapShcutPath) };
-    }
-  );
-
-  ipcMain.handle("dialog:pickFolder", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showOpenDialog(win ?? undefined as any, {
-      properties: ["openDirectory", "createDirectory"]
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
-
-  ipcMain.handle("window:minimize", () => {
-    mainWindow?.minimize();
-  });
-
-  ipcMain.handle("window:toggleMaximize", () => {
-    if (!mainWindow) return false;
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-    } else {
-      mainWindow.maximize();
-    }
-    return mainWindow.isMaximized();
-  });
-
-  ipcMain.handle("window:close", () => {
-    mainWindow?.close();
-  });
-
-  ipcMain.handle("window:isMaximized", () => mainWindow?.isMaximized() ?? false);
-
-  ipcMain.handle(
-    "terminal:create",
-    async (
-      _event,
-      cwd: string,
-      cols: number,
-      rows: number,
-      shell: TerminalMode,
-      initialCommand?: string,
-      options?: { createDir?: boolean }
-    ) => {
-      if (!mainWindow) throw new Error(mt("app.windowNotReady"));
-      // Tur 10: köprü henüz açılmadıysa (açılış yarışı) en çok 3 sn beklenir.
-      if (!teamServer && teamBridgeStart) await Promise.race([teamBridgeStart, new Promise((r) => setTimeout(r, 3_000))]);
-      if (!mainWindow) throw new Error(mt("app.windowNotReady"));
-      const id = randomUUID();
-      // Klasör yoksa ve yaratılmaması istendiyse süreç açılmadı. Metin bir
-      // işaret: renderer `includes(TERMINAL_MISSING_DIR)` ile tanıyor.
-      // Renderer yalnız createDir verebilir; ortam (ekip köprüsü) ana süreçten.
-      const termOptions = { ...(options?.createDir === false ? { createDir: false } : {}), ...teamBridgeEnv(id) };
-      if (!createTerminal(mainWindow, id, cwd, cols, rows, shell, initialCommand, termOptions)) {
-        throw new Error(TERMINAL_MISSING_DIR);
-      }
-      return id;
-    }
-  );
-
-  // Renderer açılır açılmaz çağırıyor (spec §5.2): Ctrl+R sonrası öksüz
-  // kalan kabuklar kapanıyor. Sohbetin TUI'si ayrı yönetici, etkilenmiyor.
-  ipcMain.handle("terminal:disposeAll", () => {
-    disposeAllTerminals();
-  });
-
-  // Tur 12: kabukta elle başlatılan motor (ilk sözcük axet-code/claude/codex/
-  // gemini ya da Claude'un kurumsal başlatıcısı). Renderer bölmeyi ajan olarak
-  // kaydediyor; ajan bölmelerinde ya da zaten tanınmışsa yok sayıyor.
-  const shellAgentWatch = createShellAgentWatch({
-    extraNames: () => {
-      const launcher = engineCache?.value.find((e) => e.id === "claude")?.launcher;
-      const name = launcher ? launcherName(launcher.path || launcher.name) : "";
-      return name ? { [name]: "claude" as const } : {};
-    },
-    onLaunch: (ptyId, engine, command) => {
-      appLog("ajan.kabuktan", { motor: engine });
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("terminal:shellAgent", { ptyId, engine, command });
-    }
-  });
-
-  ipcMain.on("terminal:write", (_event, id: string, data: string) => {
-    // Kullanıcının tuşları ajan izleyicisine (istem eşleme, "yazıyor" kilidi);
-    // izleyicinin kendi yazdıkları (Kararlar cevabı) buradan geçmiyor.
-    agentMonitor.onInput(id, data);
-    shellAgentWatch.feed(id, data);
-    writeTerminal(id, data);
-  });
-
-  ipcMain.on("terminal:resize", (_event, id: string, cols: number, rows: number) => {
-    resizeTerminal(id, cols, rows);
-  });
-
-  ipcMain.handle("terminal:dispose", (_event, id: string) => {
-    disposeTerminal(id);
-  });
-
-  ipcMain.handle("terminal:getBuffer", (_event, id: string) => {
-    return getTerminalBuffer(id);
-  });
-
-  // Ajan Alanı (spec 2026-10-17 ajan-alani §3): kurulu motorlar. Sondaj
-  // `where` ve `axet-code --version` çağırıyor; 60 sn önbellek, `force` tazeler.
-  let engineCache: { at: number; value: AgentEngineInfo[] } | null = null;
-  ipcMain.handle("agents:engines", async (_event, force?: unknown) => {
-    const fresh = force === true;
-    if (!fresh && engineCache && Date.now() - engineCache.at < 60_000) return engineCache.value;
-    // Araçlar'dan yeni kurulan npm motoru / Node.js: klasörü PATH'te değilse eklenir (toolPath.ts).
-    ensureToolDirsOnPath();
-    try {
-      const value = await detectEngines({
-        where: whereOnPath,
-        axetStatus: () => axetBinaryStatus(fresh),
-        axetMessage: axetBinaryMessage,
-        details: engineDetails,
-        claudeLauncher: () => detectClaudeLauncher(),
-        launcherNote: (l) => mt("engines.claudeLauncher", { name: l.name, provider: l.provider === "foundry" ? "Azure/Foundry" : l.provider === "bedrock" ? "AWS Bedrock" : "Google Vertex" })
-      });
-      engineCache = { at: Date.now(), value };
-      return value;
-    } catch {
-      return [];
-    }
-  });
-
-  const cachedAxetAgents = createAxetAgentsCache();
-  ipcMain.handle("agents:axetAgents", (_event, cwd: unknown) => cachedAxetAgents(typeof cwd === "string" ? cwd : "", runAxetCode));
-
-  ipcMain.handle("agents:which", (_event, binary: unknown) => whereOnPath(typeof binary === "string" ? binary : ""));
-
-  setTerminalTap({
-    onOutput: (id, data) => {
-      agentMonitor.onOutput(id, data);
-      // Tur 13: ↑ ile geçmişten çağrılan motor; açılış imzası ikinci sinyal.
-      shellAgentWatch.output(id, data);
-    },
-    onExit: (id) => {
-      agentMonitor.onExit(id);
-      shellAgentWatch.forget(id);
-    },
-    onResize: (id, cols, rows) => agentMonitor.onResize(id, cols, rows)
-  });
+  // agentMonitor zamanlayıcısı registerIpc'e özgü değil — modül düzeyindeki
+  // stopAgentMonitor ile durdurulabilmesi için index.ts'te kalıyor.
   if (!agentMonitorTimer) {
     agentMonitorTimer = setInterval(() => agentMonitor.tick(), 1_000);
   }
 
-  ipcMain.handle("agents:register", (_event, raw: unknown) => {
-    const reg = readAgentRegistration(raw);
-    if (reg) {
-      agentMonitor.register(reg);
-      // Yeni süreç: ekip aracı ipucu yeniden verilsin.
-      teamHinted.delete(reg.paneId);
-    }
+  registerFsIpc(ipcMain);
+
+  registerUpdatesIpc(ipcMain, {
+    mainWindowFn: () => mainWindow
   });
 
-  // Tur 13: rol değişti / ekibe taşındı / kabuğa rol verildi. Lider olma durumu
-  // değiştiyse ekip rehberi yeniden verilsin; alan değiştiyse lider-açımı bağı bırakılsın.
-  ipcMain.handle("agents:update", (_event, paneId: unknown, raw: unknown) => {
-    const patch = readAgentPatch(raw);
-    if (typeof paneId !== "string" || !patch) return false;
-    const before = agentMonitor.agents().find((a) => a.reg.paneId === paneId)?.reg;
-    const ok = agentMonitor.update(paneId, patch);
-    if (ok && before && patch.role !== undefined && isLeadRole(before.role) !== isLeadRole(patch.role)) teamHinted.delete(paneId);
-    if (ok && before && patch.workspaceId && patch.workspaceId !== before.workspaceId) {
-      teamHinted.delete(paneId);
-      teamLead.forgetSpawn(paneId);
-    }
-    if (ok) appLog("ajan.guncellendi", { alan: Boolean(patch.workspaceId), rol: patch.role !== undefined });
-    return ok;
-  });
-
-  ipcMain.handle("agents:unregister", (_event, paneId: unknown) => {
-    if (typeof paneId === "string") agentMonitor.unregister(paneId);
-  });
-
-  ipcMain.handle("agents:answer", (_event, paneId: unknown, callId: unknown, index: unknown) =>
-    typeof paneId === "string" && typeof callId === "string" && typeof index === "number"
-      ? agentMonitor.answer(paneId, callId, index)
-      : { ok: false, reason: "notAnswerable" }
-  );
-
-  // Tur 7: Akış soru kartındaki "Kendi cevabını yaz" (serbest cevap; doğrulama izleyicide).
-  // Tur 9: Akış hata kartının "Yeniden dene" ve geri sayımın "İptal"i.
-  ipcMain.handle("agents:retry", (_event, paneId: unknown) => (typeof paneId === "string" ? agentMonitor.retryNow(paneId) : "noAgent"));
-  ipcMain.handle("agents:retryCancel", (_event, paneId: unknown) => (typeof paneId === "string" ? agentMonitor.cancelRetry(paneId) : false));
-  ipcMain.handle("agents:answerText", (_event, paneId: unknown, callId: unknown, text: unknown) =>
-    typeof paneId === "string" && typeof callId === "string" && typeof text === "string"
-      ? agentMonitor.answerText(paneId, callId, text)
-      : { ok: false, reason: "notAnswerable" }
-  );
-
-  ipcMain.handle("agents:snapshot", () => agentMonitor.snapshot());
-
-  // Akış mesaj kutusu (spec 2026-10-18 ajanlar-yeniden §2): yalnız ana pencereden.
-  ipcMain.handle("agents:send", async (event, workspaceId: unknown, paneId: unknown, text: unknown) => {
-    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
-      return { ok: false, reason: "invalid" };
-    }
-    try {
-      // Ekip aracı ipucu (Tur 4): ekipte 2+ ajan varsa bölmeye ilk Akış mesajında bir kez.
-      // Tur 7: Lider (kullanıcının açtığı) yöneticilik rehberini alır; ekip tek kişiyse de.
-      // Tur 10: lidere sonraki her mesajda kısa hatırlatma (ölçüm: rehber yalnız ilk mesajdaydı).
-      const key = typeof paneId === "string" ? paneId : "";
-      let line = text;
-      if (teamServer && key && typeof text === "string") {
-        const cfg = loadConfig();
-        const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
-        const pane = ws?.panes.find((p) => p.id === key);
-        // H11: kabuk bölmesinde başlatılan lider de lider ipucu almalı.
-        // pane.agent (ajan bölmesi) veya pane.shellAgent (kabukta başlatılan) kontrol edilir.
-        const paneRole = pane?.agent?.role ?? pane?.shellAgent?.role ?? "";
-        const hint = agentHintFor({
-          lead: Boolean(paneRole && isLeadRole(paneRole) && !pane?.agent?.spawnedBy),
-          first: !teamHinted.has(key),
-          // H11: kabuk+shellAgent bölmeleri de takıma dahil.
-          teamSize: ws?.panes.filter((p) => p.kind === "agent" || p.shellAgent).length ?? 0,
-          max: cfg.leadMaxAgents,
-          canSpawn: cfg.leadTeam !== false,
-          teamHint: TEAM_HINT
-        });
-        if (hint && text.length + hint.length <= 2000) line = `${text}${hint}`;
-      }
-      const result = await agentSender.send(workspaceId, paneId, line);
-      if (result.ok && line !== text) teamHinted.add(key);
-      return result;
-    } catch {
-      return { ok: false, reason: "writeFailed" };
-    }
-  });
-
-  // Lider ekip yönetimi (Tur 7): renderer'ın açtı/kapattı/onay cevabı (yalnız ana pencereden).
-  ipcMain.handle("team:reply", (event, requestId: unknown, value: unknown) => {
-    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || typeof requestId !== "string") return;
-    rendererCalls.get(requestId)?.(value);
-  });
-
-  // Akış geçmişi (Tur 4): yalnız ana pencereden.
-  const fromMain = (event: Electron.IpcMainInvokeEvent) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
-  ipcMain.handle("flow:load", (event, workspaceId: unknown) => (fromMain(event) ? loadFlowHistory(flowHistoryDir(), workspaceId) : []));
-  // 2026-10-21: kayıt zaman tabanlı (Ayarlar > Akış geçmişi süresi); Pano/Raporlar aralığı diskten.
-  ipcMain.handle("flow:save", (event, workspaceId: unknown, events: unknown) =>
-    fromMain(event) ? saveFlowHistory(flowHistoryDir(), workspaceId, events, { days: loadConfig().flowHistoryDays }) : false
-  );
-  ipcMain.handle("flow:range", (event, workspaceId: unknown, from: unknown, to: unknown) =>
-    fromMain(event) ? readFlowRange(flowHistoryDir(), workspaceId, from, to) : { events: [], total: 0, oldest: null, full: false }
-  );
-  ipcMain.handle("flow:clear", (event, workspaceId: unknown) => (fromMain(event) ? clearFlowHistory(flowHistoryDir(), workspaceId) : false));
-
-  // Ajanlar > Dosyalar: alan kökü. Alan kaydındaki root alanından okunur;
-  // yoksa null (Dosyalar ekranı "Kök klasör ayarlanmamış" gösterir).
-  ipcMain.handle("agents:filesRoot", (event, workspaceId: unknown): string | null => {
-    if (!fromMain(event)) return null;
-    if (typeof workspaceId !== "string") return null;
-    const cfg = loadConfig();
-    const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
-    const cwd = ws?.root?.trim() || "";
-    if (!cwd) return null;
-    return grantUserRoot(cwd);
-  });
-
-  // Ajanlar > Dosyalar: alan kökünü Gezgin'de aç.
-  ipcMain.handle("changes:openRoot", async (event, workspaceId: unknown) => {
-    if (!fromMain(event)) return false;
-    if (typeof workspaceId !== "string") return false;
-    const cfg = loadConfig();
-    const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
-    const cwd = ws?.root?.trim() || "";
-    if (!cwd) return false;
-    try {
-      return (await shell.openPath(cwd)) === "";
-    } catch {
-      return false;
-    }
-  });
-
-  ipcMain.handle("project:resolveDir", (_event, customerPath: string[], service: SapService) => {
-    const config = loadConfig();
-    return computeProjectDir(config, customerPath, service);
-  });
-
-  // Gezginin gezebileceği köklerin listesi. "Yukarı" tuşu buna bakarak
-  // duruyor — sınırı denemeden bilmek, kullanıcıya tıklayınca hata veren bir
-  // düğme göstermemek demek (bkz. fsExplorer `listAllowedRoots`).
-  ipcMain.handle("fs:allowedRoots", () => listAllowedRoots(loadConfig()));
-
-  // Gezgine YENİ bir kök ekler: klasörü işletim sisteminin kendi penceresi
-  // seçtiriyor, yani izni veren kullanıcının kendisi oluyor. Ayrı bir kanal,
-  // çünkü `dialog:pickFolder` (ayarlardaki klasör seçici) hiçbir erişim izni
-  // vermiyor ve vermemeli.
-  ipcMain.handle("dialog:pickExplorerRoot", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showOpenDialog(win ?? (undefined as any), {
-      properties: ["openDirectory"]
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return grantUserRoot(result.filePaths[0]);
-  });
-
-  // Seçilen klasörü ajanın ÇALIŞMA klasörü yapmadan önceki tek hazırlık:
-  // rol + tier'a göre paket yeteneklerini oraya kur. Kurulum olmadan taşımak,
-  // proje kapsamlı yeteneklerin (ADT üçlüsü, yazan paketler) sessizce
-  // kaybolması olurdu — ajan onları listesinde görmez, kullanıcı sebebini
-  // bilemez.
-  //
-  // `isPathAllowed` kapısı duruyor: buraya yalnızca kullanıcının işletim
-  // sistemi penceresinden kendi seçtiği bir kök gelebilir. Renderer'ın
-  // uydurduğu bir yola kurulum yapılmıyor — aksi hâlde bu kanal, izin
-  // listesinin etrafından dolanan bir yazma yolu olurdu.
-  ipcMain.handle(
-    "axet:adoptWorkDir",
-    (_event, dirPath: string, systemUuid: string | null): AdoptWorkDirResult => {
-      const config = loadConfig();
-      if (!isPathAllowed(config, dirPath)) {
-        return { ok: false, error: mt("explorer.folderAccessDenied") };
-      }
-      // Tier, bağlanılan SAP sisteminden geliyor — klasörden değil. Çalışma
-      // klasörünü değiştirmek hangi sisteme konuşulduğunu değiştirmiyor, o
-      // yüzden kapı da değişmemeli (launcher.ts ile aynı kaynak).
-      const tier = (systemUuid ? config.systemTiers?.[systemUuid] : null) ?? null;
-      try {
-        const install = installSkillsIntoProject(dirPath, {
-          profile: config.skillProfile ?? undefined,
-          tier
-        });
-        return {
-          ok: true,
-          dir: dirPath,
-          installed: install.installed.length,
-          blockedByTier: install.blockedByTier
-        };
-      } catch (err) {
-        return { ok: false, error: (err as Error).message };
-      }
-    }
-  );
-
-  ipcMain.handle("fs:listDir", async (_event, dirPath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, dirPath)) {
-      return { ok: false, error: mt("explorer.folderAccessDenied") };
-    }
-    return listDir(dirPath);
-  });
-
-  // `@` dosya bahsi. Aynı kök denetiminden geçiyor: arama, `listDir`'in
-  // izin vermediği bir yeri gezmek için bir arka kapı olmamalı.
-  ipcMain.handle("fs:searchFiles", async (_event, root: string, query: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, root)) {
-      return { ok: false, entries: [], error: mt("explorer.folderAccessDenied") };
-    }
-    return searchFiles(root, query);
-  });
-
-  ipcMain.handle("fs:readTextFile", async (_event, filePath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) {
-      return { ok: false, error: mt("explorer.fileAccessDenied") };
-    }
-    return readTextFile(filePath);
-  });
-
-  ipcMain.handle("fs:writeTextFile", async (_event, filePath: string, content: string, allowCreate?: boolean) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) {
-      return { ok: false, error: mt("explorer.fileAccessDenied") };
-    }
-    // `allowCreate` KONUM izni vermiyor: yol yine izinli köklerin altında olmak
-    // zorunda, yalnızca "var olmayan dosyaya yazma" kuralı gevşiyor.
-    return writeTextFile(filePath, content, allowCreate === true);
-  });
-
-  // Klasör izleme — ajan bir dosya yazdığında panel kendiliğinden tazelensin
-  // diye (bkz. fsExplorer startWatch). `id` renderer tarafından üretiliyor;
-  // her panel kendi izleyicisini açıp kapatıyor.
-  ipcMain.handle("fs:watchDir", async (event, id: string, dirPath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, dirPath)) {
-      return { ok: false, error: mt("explorer.folderAccessDenied") };
-    }
-    return startWatch(id, dirPath, () => {
-      // Pencere kapanmışsa gönderme — kapanan bir webContents'e mesaj yollamak
-      // yakalanmayan bir hata fırlatır.
-      if (event.sender.isDestroyed()) {
-        stopWatch(id);
-        return;
-      }
-      event.sender.send("fs:changed", id);
-    });
-  });
-
-  ipcMain.handle("fs:unwatchDir", async (_event, id: string) => {
-    stopWatch(id);
-    return { ok: true };
-  });
-
-  ipcMain.handle("fs:readDocx", async (_event, filePath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) {
-      return { ok: false, error: mt("explorer.fileAccessDenied") };
-    }
-    return readDocxFile(filePath);
-  });
-
-  ipcMain.handle("fs:readImageDataUrl", async (_event, filePath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) {
-      return { ok: false, error: mt("explorer.fileAccessDenied") };
-    }
-    return readImageDataUrl(filePath);
-  });
-
-  ipcMain.handle("fs:openInExplorer", async (_event, filePath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) return;
-    return openInExplorer(filePath);
-  });
-
-  ipcMain.handle("fs:openExternal", async (_event, filePath: string) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, filePath)) return;
-    return openExternal(filePath);
-  });
-
-  // axet.flows (Live) — kullanıcının gösterdiği harici bir Node-RED tabanlı
-  // Designer host'unu (örn. http://localhost:49275) sistem tarayıcısında
-  // açmak için. `fs:openExternal` (yukarıda) yalnızca whitelisted dosya
-  // yollarını açar (isPathAllowed) — bu KASITLI OLARAK farklı bir kanal:
-  // sadece http(s):// URL'lerine izin verir, dosya sistemi izin listesine
-  // hiç bakmaz (URL bir dosya yolu değil).
-  //
-  // `mailto:` da kabul ediliyor: DOCX önizlemesindeki e-posta bağlantıları bu
-  // kanaldan açılıyor. Şema kararı pencere korumalarıyla ortak
-  // (isExternalOpenAllowed) — iki ayrı liste zamanla birbirinden kopardı.
-  ipcMain.handle("shell:openUrl", async (_event, url: string) => {
-    if (!isExternalOpenAllowed(url)) {
-      return { ok: false, error: "Sadece http://, https:// veya mailto: URL'lerine izin verilir." };
-    }
-    await shell.openExternal(url);
-    return { ok: true };
-  });
-
-  // Panoya YAZMA — tarayıcı API'si düşerse kullanılan yedek yol
-  // (bkz. CopyButton.tsx). Yalnızca YAZIYOR: pano okuma bilinçli olarak
-  // burada yok, çünkü okuma kullanıcının başka uygulamalarda kopyaladığı
-  // her şeye (şifreler dahil) erişim demek ve renderer'ın buna ihtiyacı yok.
-  // Gömülü terminalin okuma ihtiyacı ayrı bir yoldan, tarayıcının kendi
-  // izin akışıyla karşılanıyor (bkz. EmbeddedTerminal.tsx).
-  // Electron 44'ten beri `clipboard.writeText` bir Promise döndürüyor;
-  // beklenmezse `ok: true` yazma bitmeden gidiyor ve hata hiç görülmüyor.
-  ipcMain.handle("clipboard:writeText", async (_event, text: string) => {
-    if (typeof text !== "string") return { ok: false, error: mt("app.clipboardNotAString") };
-    await clipboard.writeText(text);
-    return { ok: true };
-  });
-
-  ipcMain.handle("fs:importFiles", async (_event, destDir: string, sourcePaths: string[]) => {
-    const config = loadConfig();
-    if (!isPathAllowed(config, destDir)) {
-      return { ok: false, error: mt("explorer.folderAccessDenied") };
-    }
-    return importFiles(destDir, sourcePaths);
-  });
-
-  ipcMain.handle("dialog:pickFiles", async () => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showOpenDialog(win ?? (undefined as any), {
-      properties: ["openFile", "multiSelections"]
-    });
-    if (result.canceled || result.filePaths.length === 0) return [];
-    return result.filePaths;
-  });
-
-  ipcMain.handle("app:getVersion", () => app.getVersion());
-
-  ipcMain.handle("updates:check", async () => {
-    if (!mainWindow) return;
-    await checkForUpdates(mainWindow);
-  });
-
-  ipcMain.handle("updates:download", async () => {
-    await downloadUpdate();
-  });
-
-  ipcMain.handle("updates:install", async () => {
-    await installUpdate();
-  });
-
-  ipcMain.handle("updates:getLastStatus", () => getLastUpdateStatus());
-
-  // SAP DEV yazma onayı: mod seçimi ve bekleyen isteklerin cevabı. Onay ucunun
-  // kendisi (127.0.0.1, rastgele port) ilk DEV bağlantısında açılıyor.
+  // SAP DEV yazma onayı: mod seçimi ve bekleyen isteklerin cevabı.
   registerSapWriteIpc(ipcMain, () => mainWindow);
   registerSupportIpc(ipcMain);
   // Uygulamalar ekranı: sohbetle aynı başsız köprü, taslakta SAP erişimi kapalı.
@@ -1934,496 +939,17 @@ ${result.message}`;
   // Salt okunur SAP araçları: transport listesi ve kaynak karşılaştırması.
   registerSapReadIpc(ipcMain);
 
-  // Veri ve gizlilik (Is A — 2026-10-17)
-  ipcMain.handle("data:summary", () => {
-    try { return buildSummary(); }
-    catch { return null; }
-  });
-  ipcMain.handle("data:reveal", (_event, kind: "chat" | "log" | "sapWrite" | "axetDb") =>
-    revealData(kind).catch(() => {})
-  );
-  ipcMain.handle("data:clear", (_event, kind: "chat" | "log") => {
-    try {
-      if (kind === "chat") return clearChatHistory();
-      if (kind === "log") return clearAppLog();
-      return { ok: false, error: "veri.ipc.hatasi" };
-    } catch {
-      return { ok: false, error: "veri.ipc.hatasi" };
-    }
+  registerChatIpc(ipcMain, {
+    mainWindowFn: () => mainWindow,
+    showChatNotification
   });
 
-  ipcMain.handle("axetModels:list", () => listAxetModels());
-  ipcMain.handle("axetModels:getCurrent", () => getAxetModelConfig());
-  // Sohbet ajanı seçicisinin "axet varsayılanı (<ad>)" etiketi; yalnız okuma.
-  ipcMain.handle("axetChat:defaultAgent", () => getAxetDefaultAgent());
-  ipcMain.handle("axetModels:setCurrent", (_event, kind: AxetModelKind, entry: AxetModelEntry) => setAxetModel(kind, entry));
+  registerConnectorsIpc(ipcMain);
 
-  // Cevap ÜRETİLDİKÇE `axetChat:chunk` ile pencereye push ediliyor (flows
-  // runtime event'leriyle aynı desen). invoke cevabı yine de tam metni
-  // taşıyor — renderer akışı onunla sonlandırıyor, yani bir chunk kaybolsa
-  // bile son metin doğru olur.
-  ipcMain.handle(
-    "axetChat:send",
-    async (
-      _event,
-      requestId: string,
-      chatId: string,
-      cwd: string,
-      model: AxetModelEntry | null,
-      history: AxetChatMessage[],
-      message: string,
-      agent?: unknown
-    ) => {
-      // askUser bildirimi: tur başına en fazla bir bildirim (callId tekrarı yok).
-      const notifiedAskUserCallIds = new Set<string>();
-      const onActivity: Parameters<typeof sendChatMessage>[7] = (activity) => {
-        mainWindow?.webContents.send("axetChat:activity", requestId, activity);
-        if (activity.phase === "askUser") {
-          const callId = (activity as { callId?: string }).callId ?? "";
-          if (!notifiedAskUserCallIds.has(callId)) {
-            notifiedAskUserCallIds.add(callId);
-            showChatNotification(chatId, "askUser");
-          }
-        }
-      };
-
-      const result = await sendChatMessage(
-        requestId,
-        chatId,
-        cwd,
-        model,
-        history,
-        message,
-        (text) => mainWindow?.webContents.send("axetChat:chunk", requestId, text),
-        // Alt sürecin aşaması + araç çağrıları/sonuçları (bkz. AxetChatActivity).
-        // Eskiden cevap beklenirken arayüzde yalnızca yanıp sönen çubuklar
-        // vardı ve hiçbir şey söylemiyorlardı.
-        onActivity,
-        // Ajanın planı + bağlam doluluğu. Ayrı bir kanal: bunlar olay değil,
-        // her seferinde tam DURUM (bkz. AxetChatProgress).
-        (progress) => mainWindow?.webContents.send("axetChat:progress", requestId, progress),
-        // Sohbetin ajanı; axetChat safeAgentName ile süzüyor.
-        typeof agent === "string" ? agent : null
-      );
-
-      // Tur sonu bildirimi. İptal edilmişse ve askUser sonradan bitmişse bildirim yok.
-      const kind = result.cancelled ? "cancelled" : result.ok ? "answer" : "error";
-      showChatNotification(chatId, kind);
-
-      return result;
-    }
-  );
-  // Isıtma (bkz. axetPrewarm.ts): taslak yazılırken/sohbet açılınca istemsiz
-  // bir `run` süreci. Renderer geçmişin yalnız SON İKİ mesajını gönderiyor (kırpma
-  // orada, tek yerde): bağlayıcı kararı (`decideConnectors`) yalnız onlara bakıyor
-  // ve gönderimdeki kararla aynı olmalı. Ateşle-unut; prewarmChat atmıyor.
-  ipcMain.handle(
-    "axetChat:prewarm",
-    (_event, chatId: string, cwd: string, model: AxetModelEntry | null, draft: string, history: AxetChatMessage[], agent?: unknown) =>
-      prewarmChat(chatId, cwd, model, draft, Array.isArray(history) ? history : [], typeof agent === "string" ? agent : null)
-  );
-  ipcMain.handle("axetChat:cancel", (_event, requestId: string) => {
-    // Süreç ağacı öldürülüyor; "durdu mu" diye ayrı bir karar kanalı yok.
-    cancelChatMessage(requestId);
-  });
-  // Uygulama tur ortasında kapandıysa cevabı axet-code'un kendi veritabanından
-  // geri getirir (bkz. axetChatRecovery.ts). Açılışta, cevapsız kalmış her
-  // sohbet için bir kez çağrılıyor.
-  ipcMain.handle(
-    "axetChat:recoverAnswer",
-    (_event, cwd: string, prompt: string, promptAtMs: number, chatId?: string) => {
-      const binding = chatId ? readBinding(chatId) : null;
-      return recoverAnswer(cwd, prompt, promptAtMs, binding && binding.cwd === cwd ? binding.sessionId : null);
-    }
-  );
-  // Ajanın sorusunun cevabı: aynı oturuma yeni bir tur olarak gidiyor (bkz. axetChat.ts).
-  ipcMain.handle(
-    "axetChat:answerQuestion",
-    (_event, requestId: string, optionIndex: number | number[], customText?: string) =>
-      answerChatQuestion(requestId, optionIndex, customText)
-  );
-  // Kullanıcı SAP yazma onayı beklenirken yeni mesaj yazdı: otomatik devam yok (bkz. axetChat.ts).
-  ipcMain.handle("axetChat:releaseApprovalWait", (_event, requestId: string) =>
-    typeof requestId === "string" ? releaseApprovalWait(requestId) : false
-  );
-  // Sohbet silindi: bağlı oturum bırakılıyor (axet-code veritabanındaki kayda dokunulmuyor).
-  ipcMain.handle("axetChat:closeSession", (_event, chatId: string) => {
-    closeChatSession(chatId);
-  });
-  // Mesaj düzenlendiğinde/cevap yeniden üretildiğinde ajanın hafızasını da
-  // geri sar — yoksa dallandırma yalnızca ekranda olur.
-  ipcMain.handle("axetChat:resetHistory", (_event, chatId: string) => resetChatHistory(chatId));
-  // Duyuru her turun stderr'inden okunuyor ve kalıcı (bkz. axetCodeVersion.ts).
-  ipcMain.handle("axetChat:updateAvailable", () => axetUpdateAvailable());
-  ipcMain.handle("chatAttachments:save", (_event, fileName: string, base64Data: string) =>
-    saveClipboardAttachment(fileName, base64Data)
-  );
-  ipcMain.handle("chatAttachments:preview", (_event, filePath: string) => readAttachmentPreview(filePath));
-  // Ek çipinden "dışarıda aç" (bkz. attachmentOpen.ts): kök dışındaki belge/
-  // görsel açılıyor, başka her şey yalnız klasörde gösteriliyor.
-  ipcMain.handle("chatAttachments:open", async (_event, filePath: unknown): Promise<boolean> => {
-    const exists = typeof filePath === "string" && path.isAbsolute(filePath) && existsSync(filePath);
-    const action = attachmentOpenAction(filePath, exists && isPathAllowed(loadConfig(), filePath as string), exists);
-    if (action === "none") return false;
-    try {
-      if (action === "reveal") {
-        shell.showItemInFolder(filePath as string);
-        return true;
-      }
-      return (await shell.openPath(filePath as string)) === "";
-    } catch {
-      return false;
-    }
-  });
-
-  // Sohbet geçmişi kalıcılığı (Faz 2). Kaydetme senkron ve hızlı (tek JSON
-  // dosyası + rename); renderer zaten debounce ediyor, burada ayrıca kuyruk
-  // tutmaya gerek yok.
-  ipcMain.handle("chatSessions:load", () => loadChatSessions());
-  ipcMain.handle("chatSessions:save", (_event, state: ChatSessionsState) => saveChatSessions(state));
-
-  // Dashboard jeton istatistikleri: bugün ve son 7 gündeki oturumların
-  // toplam jeton / oturum sayısı ve ortalama süre. Config'teki çalışma
-  // klasöründe (ve altında) bulunan tüm axet-code DB'lerinden toplanıyor.
-  // DB yoksa ya da hiç kayıt yoksa null dönüyor (kart gizli).
-  ipcMain.handle("axet:sessionStats", () => {
-    const cfg = loadConfig();
-    const workspaceDir = cfg.axetWorkspaceDir;
-    if (!workspaceDir || !existsSync(workspaceDir)) return { today: null, week: null };
-    // Proje klasörlerini tara (maks 3 kat derinlik, node_modules atlanır).
-    const dbPaths: string[] = [];
-    const collectDbs = (dir: string, depth: number) => {
-      try {
-        const candidate = path.join(dir, ".axet-code", "axet-code.db");
-        if (existsSync(candidate)) dbPaths.push(candidate);
-        if (depth >= 3) return;
-        for (const child of readdirSync(dir)) {
-          if (child === "node_modules" || child.startsWith(".")) continue;
-          const full = path.join(dir, child);
-          try { if (statSync(full).isDirectory()) collectDbs(full, depth + 1); } catch { /* atla */ }
-        }
-      } catch { /* okuma hatası atla */ }
-    };
-    collectDbs(workspaceDir, 0);
-    if (dbPaths.length === 0) return { today: null, week: null };
-    const nowSec = Math.floor(Date.now() / 1000);
-    const todayStart = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
-    const weekStart = nowSec - 7 * 24 * 3600;
-    type PeriodAcc = { tokens: number; sessions: number; durationsSum: number; durationsCount: number };
-    const acc: { today: PeriodAcc; week: PeriodAcc } = {
-      today: { tokens: 0, sessions: 0, durationsSum: 0, durationsCount: 0 },
-      week: { tokens: 0, sessions: 0, durationsSum: 0, durationsCount: 0 }
-    };
-    for (const dbPath of dbPaths) {
-      const t = sessionPeriodStats(dbPath, todayStart, nowSec + 86400);
-      acc.today.tokens += t.tokens; acc.today.sessions += t.sessions;
-      if (t.avgDurationSec != null) { acc.today.durationsSum += t.avgDurationSec * t.sessions; acc.today.durationsCount += t.sessions; }
-      const w = sessionPeriodStats(dbPath, weekStart, nowSec + 86400);
-      acc.week.tokens += w.tokens; acc.week.sessions += w.sessions;
-      if (w.avgDurationSec != null) { acc.week.durationsSum += w.avgDurationSec * w.sessions; acc.week.durationsCount += w.sessions; }
-    }
-    const toResult = (a: PeriodAcc) =>
-      a.sessions === 0 ? null : {
-        tokens: a.tokens, sessions: a.sessions,
-        avgDurationSec: a.durationsCount > 0 ? Math.round(a.durationsSum / a.durationsCount) : null
-      };
-    return { today: toResult(acc.today), week: toResult(acc.week) };
-  });
-
-  // Sohbeti dosyaya aktar — PDF ya da Markdown. İÇERİĞİN KENDİSİ renderer'da
-  // üretiliyor (bkz. src/lib/chatExport.ts ve chatPrint.ts), çünkü mesaj/araç
-  // yapısını bilen taraf orası; burada yalnızca kaydetme diyaloğu ve yazma var.
-  //
-  // Biçim seçimi AYRI BİR DÜĞMEYLE DEĞİL, kaydetme kutusunun kendi "dosya
-  // türü" açılır listesiyle yapılıyor: işletim sisteminin bu iş için zaten bir
-  // yolu var, sohbet satırına ikinci bir ikon koymak o yoğun şeride gürültü
-  // eklerdi. Seçilen türü uzantıdan okuyoruz.
-  ipcMain.handle("chat:export", async (_event, suggestedName: string, payload: { title: string; markdown: string; html: string }) => {
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showSaveDialog(win ?? (undefined as any), {
-      title: mt("dialog.exportChat"),
-      defaultPath: suggestedName,
-      // PDF ÖNCE: liste ilk sırayı varsayılan sayıyor ve okunup paylaşılan
-      // biçim bu. Word doğrudan içerik belgesi, Markdown tam arşiv olarak
-      // bir tık ötede duruyor.
-      filters: [
-        { name: "PDF", extensions: ["pdf"] },
-        { name: mt("dialog.exportChatWord"), extensions: ["docx"] },
-        { name: "Markdown", extensions: ["md"] }
-      ]
-    });
-    if (result.canceled || !result.filePath) return { canceled: true };
-    try {
-      const fp = result.filePath.toLowerCase();
-      if (fp.endsWith(".pdf")) {
-        await writeChatPdf(result.filePath, payload.html);
-      } else if (fp.endsWith(".docx")) {
-        await writeChatDocx(payload.markdown, payload.title, result.filePath);
-      } else {
-        await fs.writeFile(result.filePath, payload.markdown, "utf-8");
-      }
-      // Başarılı kayıt sonrası klasörde göster
-      shell.showItemInFolder(result.filePath);
-      return { canceled: false, filePath: result.filePath };
-    } catch (err) {
-      // Hata KUTUYLA bildiriliyor: sohbet listesinde bu işlemin sonucunu
-      // gösterecek bir yer yok, sessizce dönseydi kullanıcı dosyanın
-      // yazıldığını sanırdı.
-      const message = err instanceof Error ? err.message : String(err);
-      dialog.showErrorBox(mt("dialog.exportChatFailed"), message);
-      return { canceled: false, error: message };
-    }
-  });
-
-  // ---------------------------- Uygulama Bağlantıları (Outlook/SharePoint connector'ları) ----------------------------
-  // Not: burada `mainWindow`'a push edilen bir device-code event'i YOK -
-  // önceki turdaki @azure/msal-node akışı tamamen kaldırıldı (bkz.
-  // agenticConnectors.ts'in başındaki not). Test isteği tek bir `axet-code
-  // run -q` çağrısı, sonucu doğrudan invoke cevabıyla dönüyor.
-  ipcMain.handle("connectors:test", async (_event, requestId: string, provider: ConnectorProvider) => {
-    const config = loadConfig();
-    // Testten ÖNCE unut: kullanıcı bu düğmeye basıyorsa portalde bir şey
-    // düzeltmiş olabilir ve bizim eski "bozuk" notumuz, testin de o
-    // entegrasyonu atlamasına yol açardı — yani düzeltme hiç görünmezdi.
-    forgetConnectorHealth(provider);
-    const result = await testConnector(requestId, provider, config.axetWorkspaceDir);
-    // İptal EDİLEN test bir sonuç değildir — saklanırsa kullanıcı bir dahaki
-    // açılışta hiç yaşamadığı bir "başarısız" görürdü.
-    if (!result.cancelled) {
-      const current = loadConfig();
-      saveConfig({
-        connectorLastResults: {
-          ...current.connectorLastResults,
-          [provider]: {
-            connected: result.connected,
-            detail: result.detail,
-            error: result.error,
-            missing: result.missing,
-            checkedAt: new Date().toISOString()
-          }
-        },
-        // DOĞRULAMA VE BAĞLANMA TEK ADIM. Ekranda tek bir düğme var
-        // ("Bağlan") ve doğrulanmamış bir "bağlı" hâli olamaz: sağlayıcı
-        // ancak gerçekten çalıştığı görüldüğünde açılıyor. Başarısızlık da
-        // yazılıyor — daha önce bağlıyken bozulmuşsa bağlı KALMAMALI, yoksa
-        // her çağrı boşuna 10 saniye ödeyip aracı bulamazdı.
-        connectorEnabled: { ...current.connectorEnabled, [provider]: result.connected }
-      });
-    }
-    return result;
-  });
-
-  // "Bağlantıyı Kes" — doğrulama YOK, ağ çağrısı YOK, anında. Kesmek için
-  // bir şeyin çalıştığını kanıtlamak gerekmiyor; zaten çalışmadığı için
-  // kesiliyor olabilir.
-  ipcMain.handle("connectors:setEnabled", (_event, provider: ConnectorProvider, enabled: boolean) => {
-    const current = loadConfig();
-    const config = saveConfig({ connectorEnabled: { ...current.connectorEnabled, [provider]: enabled } });
-    return { ok: true, config };
-  });
-  ipcMain.handle("connectors:cancelTest", (_event, requestId: string) => {
-    cancelConnectorTest(requestId);
-    return { ok: true };
-  });
-  ipcMain.handle("connectors:getMcpUrl", (_event, provider: ConnectorProvider) => mcpUrlFor(provider));
-
-  // Raporlar ekranı (2026-10-19): Markdown dışa aktarma, kaydet diyaloğuyla.
-  ipcMain.handle("reports:saveMarkdown", async (_event, text: unknown, suggestedName: unknown) => {
-    if (typeof text !== "string") return { canceled: true, error: "badInput" };
-    const name = typeof suggestedName === "string" && suggestedName.trim() ? path.basename(suggestedName) : "rapor.md";
-    const win = BrowserWindow.getFocusedWindow();
-    const result = await dialog.showSaveDialog(win ?? (undefined as any), {
-      title: mt("dialog.saveReport"),
-      defaultPath: name,
-      filters: [{ name: "Markdown", extensions: ["md"] }]
-    });
-    if (result.canceled || !result.filePath) return { canceled: true };
-    try {
-      await fs.writeFile(result.filePath, text, "utf-8");
-      return { canceled: false, filePath: result.filePath };
-    } catch (error) {
-      return { canceled: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  });
-
-  // ---------------------------- SAP GUI Scripting ----------------------------
-  // Bağımsız Activity (bkz. PROJE-BILGI.md "SAP GUI Scripting Ekranı") —
-  // `connectToSystem()`/.conn_adt akışına HİÇ bağlı değil, kullanıcının o an
-  // açık olan bir SAP Logon/SAP GUI penceresine `sap_gui_scripting_bridge.py`
-  // (gömülü Python+pywin32, bkz. embeddedRuntime.ts/sapGuiScriptManager.ts)
-  // üzerinden bağlanır. Bridge tek bir global process — proje/bağlantı
-  // kavramına ihtiyacı yok.
-  ipcMain.handle("sapGuiScript:start", async () => {
-    const runtime = getEmbeddedGuiScriptRuntime();
-    if (!runtime) {
-      return {
-        ok: false,
-        running: false,
-        port: null,
-        message: mt("guiScript.runtimeMissing")
-      };
-    }
-    // PRD listesi köprü AÇILIRKEN ortam değişkeniyle veriliyor: köprü ilk
-    // isteği aldığı anda kapı kurulu olmalı. Liste okunamıyorsa köprü hiç
-    // açılmıyor — boş listeyle açmak PRD'yi sessizce yazmaya açardı.
-    let prdSystems: GuiScriptPrdSystem[];
-    try {
-      prdSystems = await loadGuiScriptPrdSystems();
-    } catch (err) {
-      return {
-        ok: false,
-        running: false,
-        port: null,
-        message: mt("guiScript.prdListFailed", { detail: (err as Error).message })
-      };
-    }
-    const result = await startGuiScriptBridge({
-      pythonPath: runtime.pythonPath,
-      scriptPath: runtime.bridgeScriptPath,
-      port: DEFAULT_GUI_SCRIPT_BRIDGE_PORT,
-      prdSystems
-    });
-    // Liste okunduktan sonra, köprü ayağa kalkana kadar bir tier değişmiş
-    // olabilir (o sırada endpoint henüz yoktu, tazeleme boşa düştü). Bir kez
-    // daha gönderip bu pencereyi kapatıyoruz.
-    if (result.ok && !result.alreadyRunning) await refreshGuiScriptPrdSystems("start");
-    return { ok: result.ok, running: result.ok, port: result.ok ? result.port : null, message: result.message };
-  });
-
-  ipcMain.handle("sapGuiScript:stop", async () => {
-    stopGuiScriptBridge();
-    return { ok: true };
-  });
-
-  ipcMain.handle("sapGuiScript:status", async () => {
-    // `external` artık hep false: token'ı bilinmeyen köprü benimsenmiyor.
-    return { running: isGuiScriptBridgeRunning(), port: getGuiScriptBridgePort(), external: false };
-  });
-
-  // Teşhis — köprü ayaktaysa SAP GUI'nin gerçek durumunu ÖLÇER (Win32
-  // pencere sayısı vs. scripting oturum sayısı). Ekran, "scripting kapalı"
-  // ile "SAP açık değil" ayrımını buradan yapıyor.
-  ipcMain.handle("sapGuiScript:preflight", async () => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptPreflight(bridge);
-  });
-
-  ipcMain.handle("sapGuiScript:getScreen", async (_event, connIdx: number, sessIdx: number) => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptGetScreen(bridge, connIdx, sessIdx);
-  });
-
-  ipcMain.handle("sapGuiScript:screenshot", async (_event, connIdx: number | null, sessIdx: number | null, method: GuiScriptScreenshotMethod) => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptScreenshot(bridge, connIdx, sessIdx, method);
-  });
-
-  ipcMain.handle("sapGuiScript:listConnections", async () => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptListConnections(bridge);
-  });
-
-  ipcMain.handle("sapGuiScript:listSessions", async (_event, connIdx: number) => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptListSessions(bridge, connIdx);
-  });
-
-  ipcMain.handle("sapGuiScript:getNode", async (
-    _event,
-    connIdx: number,
-    sessIdx: number,
-    elementId: string | null,
-    window?: { rows?: number; rowOffset?: number }
-  ) => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptGetNode(bridge, connIdx, sessIdx, elementId, window);
-  });
-
-  ipcMain.handle("sapGuiScript:performAction", async (_event, connIdx: number, sessIdx: number, payload: GuiScriptActionPayload) => {
-    const bridge = getGuiScriptBridgeEndpoint();
-    if (!bridge) return { ok: false, error: mt("guiScript.bridgeNotRunning") };
-    return guiScriptPerformAction(bridge, connIdx, sessIdx, payload);
-  });
-
-  // Faz 2 — Kayıt + Tekrar Oynatma: script'i JSON olarak diske kaydet/aç.
-  // `flows:saveJson`/`flows:openJson` ile BİREBİR AYNI dialog-tabanlı desen
-  // (bkz. yukarıdaki handler'lar) — sadece dosya adı/başlık metni farklı.
-  // Tekrar oynatma (adımların sırayla `performAction`'a gönderilmesi) main
-  // process'te değil, renderer'da (`SapGuiScriptingHome.tsx`) yapılıyor —
-  // bu, her adımın sonucunu (başarılı/hatalı, hangi adımda durdu) UI'da
-  // canlı göstermeyi kolaylaştırıyor, ekstra bir IPC/stream mekanizması
-  // gerektirmiyor (mevcut `sapGuiScript:performAction` zaten tek-adımlık).
-  // Diyalog SAHİBİ pencere: odaklı pencere yoksa ilk pencere. Eskiden
-  // `undefined as any` geçiliyordu — o durumda diyalog sahipsiz açılıyor ve
-  // uygulamanın ARKASINDA kalabiliyor; kullanıcı donmuş bir pencere görüyor.
-  const dialogOwner = () =>
-    BrowserWindow.getFocusedWindow() ?? mainWindow ?? BrowserWindow.getAllWindows()[0] ?? null;
-
-  ipcMain.handle("sapGuiScript:saveScript", async (_event, jsonText: string, suggestedName?: string) => {
-    // DOSYA İŞLEMİ TRY İÇİNDE. `GuiScriptJsonFileResult.error` alanı en baştan
-    // vardı ve renderer onu okuyordu, ama buradan hiç doldurulmuyordu: yazma
-    // hatasında (salt-okunur klasör, kilitli dosya) handler'ın promise'i
-    // reddediyor, renderer'daki `await` yakalanmamış bir hataya dönüşüyor ve
-    // kullanıcı HİÇBİR ŞEY görmüyordu.
-    try {
-      const owner = dialogOwner();
-      const result = owner
-        ? await dialog.showSaveDialog(owner, {
-            title: mt("dialog.saveGuiScriptJson"),
-            defaultPath: suggestedName || "sap-gui-script.json",
-            filters: [{ name: "JSON", extensions: ["json"] }]
-          })
-        : await dialog.showSaveDialog({
-            title: mt("dialog.saveGuiScriptJson"),
-            defaultPath: suggestedName || "sap-gui-script.json",
-            filters: [{ name: "JSON", extensions: ["json"] }]
-          });
-      if (result.canceled || !result.filePath) return { canceled: true };
-      await fs.writeFile(result.filePath, jsonText, "utf-8");
-      return { canceled: false, filePath: result.filePath };
-    } catch (err) {
-      return { canceled: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("sapGuiScript:openScript", async () => {
-    try {
-      const owner = dialogOwner();
-      const options = {
-        title: mt("dialog.openGuiScriptJson"),
-        properties: ["openFile" as const],
-        filters: [{ name: "JSON", extensions: ["json"] }]
-      };
-      const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
-      if (result.canceled || result.filePaths.length === 0) return { canceled: true };
-      const content = await fs.readFile(result.filePaths[0], "utf-8");
-      return { canceled: false, filePath: result.filePaths[0], content };
-    } catch (err) {
-      return { canceled: false, error: (err as Error).message };
-    }
-  });
-
-  // Faz 3 — AI Agent ile doğal dil otomasyonu. `flows:agentStep` ile AYNI
-  // desen (bkz. axetFlowsAgent.ts) — bu handler sadece CLI'yi spawn eder,
-  // JSON ayrıştırması TAMAMEN renderer'da (src/lib/sapGuiAgent/agentRunner.ts).
-  ipcMain.handle("sapGuiScript:agentStep", async (_event, requestId: string, prompt: string, model: string | null, userText?: string) => {
-    try {
-      const result = await runSapGuiAgentStep(requestId, prompt, model, shouldUseConnectors([userText]));
-      return { ok: !result.cancelled, text: result.text, cancelled: result.cancelled };
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  });
-
-  ipcMain.handle("sapGuiScript:cancelAgentStep", async (_event, requestId: string) => {
-    cancelSapGuiAgentStep(requestId);
-    return { ok: true };
+  registerGuiScriptIpc(ipcMain, {
+    mainWindowFn: () => mainWindow,
+    loadGuiScriptPrdSystems,
+    refreshGuiScriptPrdSystems
   });
 }
 

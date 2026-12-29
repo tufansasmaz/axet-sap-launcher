@@ -63,10 +63,12 @@ describe("disconnectActiveSap", () => {
   });
 
   it("context:clearSap kanali bu yolu kullanir", () => {
-    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8");
-    const handler = index.slice(index.indexOf('ipcMain.handle("context:clearSap"'));
+    // Kanal Tur 12'de connectionIpc.ts'e tasindi; disconnectSystem index.ts'te kalmaya devam ediyor.
+    const connIpc = readFileSync(path.join(__dirname, "..", "app-electron", "main", "ipc", "connectionIpc.ts"), "utf8");
+    const handler = connIpc.slice(connIpc.indexOf('"context:clearSap"'));
     // Çoklu sistem: kanal yalnız seçilen sistemi kesen yardımcıyı çağırıyor, o da bu yolu.
     expect(handler.slice(0, 600)).toContain("disconnectSystem(");
+    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8");
     const helper = index.slice(index.indexOf("function disconnectSystem("));
     expect(helper.slice(0, 800)).toContain("disconnectActiveSap(");
   });
