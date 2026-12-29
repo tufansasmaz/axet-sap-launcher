@@ -20,7 +20,7 @@ describe("spawnAxetSafely çalışma klasörü", () => {
     const child = spawnAxetSafely(process.execPath, ["-e", "process.exit(0)"], { cwd, env: process.env });
     const result = await new Promise<string>((resolve) => {
       child.on("error", (e: Error) => resolve(`error:${e.message}`));
-      child.on("close", (code: number) => resolve(`exit:${code}`));
+      child.on("close", (code: number | null) => resolve(`exit:${code}`));
     });
     expect(result).toBe("exit:0");
     expect(existsSync(cwd)).toBe(true);
