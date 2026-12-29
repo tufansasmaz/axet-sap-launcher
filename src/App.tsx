@@ -25,6 +25,10 @@ import { SupportDialogHost, supportDoneMessage } from "./components/SupportDialo
 import AxetCodeHome, { type SapChatRequest, type WorkDirRequest } from "./components/AxetCodeHome";
 import ChatSidebar from "./components/ChatSidebar";
 import ChatModeBadge from "./components/ChatModeBadge";
+// Uygulamalar ekranı (2026-12-29): bkz. src/apps.
+import { AppsProvider } from "./apps/appsStore";
+import AppsScreen from "./apps/AppsScreen";
+import AppsSidebar from "./apps/AppsSidebar";
 // axet.flows ve axet.flows Live ekranları arayüzden ÇIKARILDI (kullanıcı
 // isteği, 2026-09-04): uygulama GitHub'a açılırken bu iki modül henüz hazır
 // değil ve akıbetleri sonra kararlaştırılacak. Kaynak dosyalar
@@ -1042,6 +1046,7 @@ export default function App() {
   return (
     <LanguageProvider language={language}>
       <ChatStoreProvider pushToast={pushToast}>
+      <AppsProvider>
       <ScriptStoreProvider>
       <TerminalStoreProvider
         config={config}
@@ -1128,6 +1133,8 @@ export default function App() {
                 onRefreshFromSapLogon={() => refreshWithToast("app.refreshedFromSapLogon")}
                 onReloadList={() => refreshWithToast("app.listReloaded")}
               />
+            ) : listMode === "apps" ? (
+              <AppsSidebar onShowCatalog={() => setActivity("apps")} />
             ) : listMode === "sapGuiScripting" ? (
               <ScriptSidebar />
             ) : (
@@ -1176,7 +1183,15 @@ export default function App() {
             }
           />
         </div>
-        {activity === "axetCode" || activity === "terminal" ? null : activity === "sapGuiScripting" ? (
+        {activity === "axetCode" || activity === "terminal" ? null : activity === "apps" ? (
+          <AppsScreen
+            active={activity === "apps"}
+            systems={activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])}
+            focusedSap={activeContext.sap}
+            workspaceDir={config?.axetWorkspaceDir ?? ""}
+            onOpenChat={() => setActivity("axetCode")}
+          />
+        ) : activity === "sapGuiScripting" ? (
           <SapGuiScriptingHome activeSap={activeContext.sap} />
         ) : activity === "readiness" ? (
           // Yetenek profili burada FORM DEĞİL, doğrudan kaydediliyor: bu ekranın
@@ -1420,6 +1435,7 @@ export default function App() {
         </AgentStatusProvider>
       </TerminalStoreProvider>
       </ScriptStoreProvider>
+      </AppsProvider>
       </ChatStoreProvider>
     </LanguageProvider>
   );

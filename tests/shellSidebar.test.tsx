@@ -72,6 +72,8 @@ describe("listModeOf", () => {
     expect(isSidebarMode("readiness")).toBe(false);
     expect(isSidebarMode("sapLauncher")).toBe(true);
     expect(isSidebarMode("terminal")).toBe(true);
+    expect(isSidebarMode("apps")).toBe(true);
+    expect(listModeOf("apps", "axetCode")).toBe("apps");
   });
 });
 
@@ -90,7 +92,7 @@ describe("Sidebar", () => {
     renderSidebar({ mode: "terminal", readinessOpen: true });
     const tabs = screen.getAllByRole("tab");
     expect(tabs.every((tab) => tab.getAttribute("aria-selected") === "false")).toBe(true);
-    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
     expect(screen.getByRole("button", { name: "Hazırlık" }).getAttribute("aria-current")).toBe("page");
   });
 
@@ -102,7 +104,7 @@ describe("Sidebar", () => {
     fireEvent.keyDown(tablist, { key: "ArrowRight" });
     expect(onModeChange).toHaveBeenLastCalledWith("axetCode");
     fireEvent.keyDown(tablist, { key: "ArrowLeft" });
-    expect(onModeChange).toHaveBeenLastCalledWith("terminal");
+    expect(onModeChange).toHaveBeenLastCalledWith("apps");
   });
 
   it("Hazırlık açıkken son modun listesine dokunmak o moda dönüyor", () => {
@@ -123,16 +125,18 @@ describe("Sidebar", () => {
     expect(onModeChange).not.toHaveBeenCalled();
   });
 
-  it("üç sekme: Script gizli, son sekme Ajanlar", () => {
+  it("dört sekme: Script gizli, Ajanlar'dan sonra Uygulamalar", () => {
     const { onModeChange } = renderSidebar({ mode: "axetCode" });
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Sohbet", "Logon", "Ajanlar"]);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Sohbet", "Logon", "Ajanlar", "Uygulamalar"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Uygulamalar" }));
+    expect(onModeChange).toHaveBeenCalledWith("apps");
     fireEvent.click(screen.getByRole("tab", { name: "Ajanlar" }));
     expect(onModeChange).toHaveBeenCalledWith("terminal");
   });
 
-  it("üç sekme tek satırda, üç sütun", () => {
+  it("dört sekme 2×2 ızgarada (tek satırda etiketler kesilirdi)", () => {
     renderSidebar({ mode: "axetCode" });
-    expect(screen.getByRole("tablist", { name: "Modlar" }).className).toContain("grid-cols-3");
+    expect(screen.getByRole("tablist", { name: "Modlar" }).className).toContain("grid-cols-2");
   });
 });
 

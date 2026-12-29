@@ -52,10 +52,10 @@ function setup(over: Partial<ShellShortcutOptions> = {}) {
 
 const search = () => screen.getByRole("textbox", { name: "Ara" });
 
-describe("Ctrl+1 / 2 / 3", () => {
-  it("sırayla Sohbet, Logon, Terminal", () => {
+describe("Ctrl+1 / 2 / 3 / 4", () => {
+  it("sırayla Sohbet, Logon, Ajanlar, Uygulamalar", () => {
     const { props } = setup();
-    const modes: SidebarMode[] = ["axetCode", "sapLauncher", "terminal"];
+    const modes: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
     modes.forEach((mode, i) => {
       expect(fireEvent.keyDown(document.body, { key: String(i + 1), ctrlKey: true })).toBe(false);
       expect(props.onModeChange).toHaveBeenLastCalledWith(mode);
@@ -80,9 +80,9 @@ describe("Ctrl+1 / 2 / 3", () => {
     const { props } = setup();
     fireEvent.keyDown(document.body, { key: "1", ctrlKey: true, shiftKey: true });
     fireEvent.keyDown(document.body, { key: "1", ctrlKey: true, altKey: true });
-    // Ctrl+4 eskiden Terminal'di; Script gizlenince boşta kaldı.
-    fireEvent.keyDown(document.body, { key: "4", ctrlKey: true });
+    // Ctrl+4 Uygulamalar (2026-12-29); 5 ve sonrası boş.
     fireEvent.keyDown(document.body, { key: "5", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "6", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "1" });
     expect(props.onModeChange).not.toHaveBeenCalled();
   });
