@@ -96,23 +96,8 @@
         ]
       },
       {
-        "from": "resources/rfc-runtime",
-        "to": "rfc-runtime",
-        "filter": [
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/site-packages/pip/**",
-          "!**/site-packages/pip-*/**",
-          "!**/NEWS.txt",
-          "!**/pythonwin/**",
-          "!**/*.chm",
-          "!**/test/**",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "resources/guiscript-runtime",
-        "to": "guiscript-runtime",
+        "from": "resources/python-runtime",
+        "to": "python-runtime",
         "filter": [
           "!**/__pycache__/**",
           "!**/*.pyc",
