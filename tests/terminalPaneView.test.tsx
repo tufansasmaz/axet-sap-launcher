@@ -55,10 +55,7 @@ function commandsMock(): TerminalCommands {
     setPaneColor: vi.fn(),
     setPaneFontSize: vi.fn(),
     addSetupPane: vi.fn(() => null),
-    setWorkspaceVerify: vi.fn(),
     setWorkspaceView: vi.fn(),
-    setWorkspaceBrowserUrl: vi.fn(),
-    enablePaneMemory: vi.fn(),
     setShellAgent: vi.fn(),
     setPaneRole: vi.fn(),
     movePaneToWorkspace: vi.fn()

@@ -63,9 +63,7 @@ export interface TerminalWorkspace {
   minimized?: MinimizedPane[];
   root?: string;
   sap?: SavedWorkspaceSap;
-  verify?: string[];
   view?: WorkspaceView;
-  browserUrl?: string;
 }
 
 // "AXET Projesi Seç"ten gelen, yer bekleyen bölme. Kimlikler baştan
@@ -121,8 +119,6 @@ export type TerminalAction =
       agent?: AgentSpec;
       title?: string;
       color?: TerminalPaneColor;
-      /** Kalıcı bellek açılsın mı (spec 2026-10-18 ajan-bellegi §4); anahtar indirgeyicide türetiliyor. */
-      memory?: boolean;
     }
   | {
       type: "addProjectPane";
@@ -136,7 +132,7 @@ export type TerminalAction =
     }
   | { type: "shellAgentStarted"; paneId: string; agent: AgentSpec }
   | { type: "shellAgentEnded"; paneId: string }
-  | { type: "setShellAgent"; paneId: string; role: string; memory: boolean }
+  | { type: "setShellAgent"; paneId: string; role: string }
   | { type: "movePaneToWorkspace"; paneId: string; workspaceId: string }
   | { type: "setPaneRole"; paneId: string; role: string }
   | { type: "closePane"; paneId: string }
@@ -157,7 +153,4 @@ export type TerminalAction =
   | { type: "setPaneColor"; paneId: string; color: TerminalPaneColor }
   | { type: "setPaneFontSize"; paneId: string; fontSize: number | null }
   | { type: "setWorkspaceRoot"; id: string; root: string | null; sap: SavedWorkspaceSap | null }
-  | { type: "setWorkspaceVerify"; id: string; verify: string[] }
-  | { type: "setWorkspaceView"; id: string; view: WorkspaceView }
-  | { type: "setWorkspaceBrowserUrl"; id: string; url: string }
-  | { type: "enablePaneMemory"; paneId: string };
+  | { type: "setWorkspaceView"; id: string; view: WorkspaceView };

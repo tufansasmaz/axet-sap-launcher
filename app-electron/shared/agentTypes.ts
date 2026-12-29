@@ -1,5 +1,4 @@
 // Ajan Alanı'nın ortak türleri (spec 2026-10-17 ajan-alani §3).
-import { isMemoryKey } from "./memoryLogic";
 import type { AgentErrorInfo, AgentRetryInfo, RetryBlock } from "./agentErrors";
 //
 // Ana süreç ve renderer aynı türleri kullanıyor; bu yüzden `shared` altında.
@@ -30,8 +29,6 @@ export interface AgentSpec {
   model?: string;
   /** Yalnız `ozel` motorda: kullanıcının yazdığı komut satırı. */
   command?: string;
-  /** Kalıcı bellek anahtarı (spec 2026-10-18 ajan-bellegi §2, §5); yoksa bellek kapalı. */
-  memory?: string;
   /** Tur 7: bu ajanı açan Lider bölmesi; yalnız o lider kapatabilir. Kullanıcının açtıklarında yok. */
   spawnedBy?: string;
 }
@@ -60,8 +57,6 @@ export function readAgentSpec(raw: unknown): AgentSpec | null {
   const spec: AgentSpec = { engine: record.engine, role, roleKind };
   const model = typeof record.model === "string" ? record.model.trim().slice(0, AGENT_MODEL_MAX) : "";
   if (model) spec.model = model;
-  // Geçersiz anahtar atılıyor (bellek kapalı sayılır); dosyaya dokunulmaz.
-  if (isMemoryKey(record.memory)) spec.memory = record.memory;
   if (typeof record.spawnedBy === "string" && PANE_REF.test(record.spawnedBy)) spec.spawnedBy = record.spawnedBy;
   if (record.engine === "ozel") {
     const command = typeof record.command === "string" ? record.command.trim().slice(0, AGENT_COMMAND_MAX) : "";

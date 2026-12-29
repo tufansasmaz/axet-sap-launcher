@@ -58,16 +58,12 @@ import Toast, { type ToastMsg } from "./components/Toast";
 import FlowSidebar from "./agents/FlowSidebar";
 import AgentsScreen from "./agents/AgentsScreen";
 import { FlowProvider } from "./agents/flowContext";
-import { LearnProvider } from "./agents/brain/learnContext";
 import { TerminalStoreProvider, type SapPaneRequest } from "./stores/terminalStore";
 import { AgentStatusProvider } from "./agents/agentStatusContext";
 import AgentOpenListener from "./agents/AgentOpenListener";
 import TeamLeadListener from "./agents/TeamLeadListener";
 import AgentNotifier from "./agents/AgentNotifier";
-import LocalUrlWatcher from "./browser/LocalUrlWatcher";
 import AgentsModeBadge from "./agents/AgentsModeBadge";
-import { BoardProvider } from "./board/boardContext";
-import BoardOpenListener from "./board/BoardOpenListener";
 import FileViewer from "./components/FileViewer";
 import { ChatStoreProvider } from "./stores/chatStore";
 import { flattenLandscape } from "./lib/landscape";
@@ -1050,10 +1046,8 @@ export default function App() {
         pushToast={pushToast}
         onConfigSaved={setConfig}
       >
-        <BoardProvider>
         <AgentStatusProvider>
-        <FlowProvider autoCapture={config?.memoryAutoCapture !== false}>
-        <LearnProvider>
+        <FlowProvider>
         <AgentOpenListener onShow={handleShowAgents} />
         <AgentNotifier
           enabled={config?.agentNotifications !== false}
@@ -1061,8 +1055,6 @@ export default function App() {
           pushToast={pushToast}
           onShow={handleShowAgents}
         />
-        <LocalUrlWatcher enabled={config?.browserAutoOpen !== false} />
-        <BoardOpenListener onShow={handleShowAgents} />
         <TeamLeadListener />
         <div className="flex h-screen flex-col overflow-hidden">
         <TitleBar context={activeContext} onShowSystem={handleShowActiveSystem} onClearSap={handleClearActiveSap} onFocusSap={handleFocusSap} />
@@ -1446,10 +1438,8 @@ export default function App() {
           ))}
         </div>
         </div>
-        </LearnProvider>
         </FlowProvider>
         </AgentStatusProvider>
-        </BoardProvider>
       </TerminalStoreProvider>
       </ScriptStoreProvider>
       </ChatStoreProvider>

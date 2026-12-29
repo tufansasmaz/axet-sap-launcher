@@ -346,25 +346,6 @@ describe("kalıcılık", () => {
     expect(api.saveConfig).not.toHaveBeenCalled();
   });
 
-  it("Boş başla hiçbir panoyu silmiyor; kullanıcı alanı kapatınca yalnız o alanın panosu siliniyor", async () => {
-    api.boardDropWorkspace = vi.fn(async () => {});
-    const saved = [
-      { id: "w1", name: "SAP", panes: [{ id: "p1", kind: "cmd" as const, cwd: "C:\\a" }] },
-      { id: "w2", name: "Web", panes: [] }
-    ];
-    await ready({ config: { ...baseConfig, terminalWorkspaces: saved, terminalActiveWorkspaceId: "w1" } as AppConfig });
-    expect(store.state.phase).toBe("restorePrompt");
-    act(() => store.commands.startFresh());
-    await flush();
-    expect(api.boardDropWorkspace).not.toHaveBeenCalled();
-    act(() => store.commands.addWorkspace());
-    await flush();
-    const closing = store.state.workspaces[0].id;
-    act(() => store.commands.closeWorkspace(closing));
-    await flush();
-    expect(api.boardDropWorkspace).toHaveBeenCalledTimes(1);
-    expect(api.boardDropWorkspace).toHaveBeenCalledWith(closing);
-  });
 });
 
 describe("proje bölmesi", () => {
@@ -573,13 +554,13 @@ describe("ajan bölmeleri (spec 2026-10-17 ajan-alani §5)", () => {
     expect(ws.focusedPaneId).toBe(first);
   });
 
-  it("revealPane: Pano görünümündeyken bölmeyi açıyor — görünüm Bölmeler'e dönüyor (kontrolcü kararı 2026-10-18)", async () => {
+  it("revealPane: Dosyalar görünümündeyken bölmeyi açıyor — görünüm Bölmeler'e dönüyor (kontrolcü kararı 2026-10-18)", async () => {
     await ready();
     act(() => store.commands.addPane("cmd", "C:\\a"));
     const paneId = panes()[0].id;
     const wsId = store.state.activeWorkspaceId!;
-    act(() => store.commands.setWorkspaceView(wsId, "board"));
-    expect(store.state.workspaces.find((w) => w.id === wsId)!.view).toBe("board");
+    act(() => store.commands.setWorkspaceView(wsId, "files"));
+    expect(store.state.workspaces.find((w) => w.id === wsId)!.view).toBe("files");
     act(() => store.commands.revealPane(paneId));
     expect(store.state.workspaces.find((w) => w.id === wsId)!.view).toBe("panes");
   });

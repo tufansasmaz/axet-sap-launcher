@@ -66,26 +66,11 @@ import type {
 import type { WriteCsvResult, WriteHistoryResult } from "../shared/sapWriteHistory";
 import type { Choice, SapWriteState, WorkMode } from "../shared/sapWriteTypes";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../shared/agentTypes";
-import type { Board } from "../shared/boardTypes";
-import type { BoardCommand, BoardCommandResult } from "../shared/boardCommands";
-import type {
-  ChangesCommandResult,
-  ChangesState,
-  DiffResult,
-  PrepareRevertResult,
-  RangeResult,
-  RevertResult,
-  SnapshotResult
-} from "../shared/changesTypes";
-import type { BrowserSendResult, BrowserShortcut } from "../shared/browserLogic";
 import type { AgentSendResult } from "../shared/agentMessage";
 import type { FlowRange, StoredFlowEvent, TeamRelayMessage } from "../shared/flowHistory";
 import type { AgentAutoSetupEvent } from "../shared/axetSetupPrefs";
 import type { ShellAgentLaunchEvent } from "../shared/agentTypes";
 import type { LeadApprovalRequest, LeadCloseRequest, LeadSpawnRequest, WithRequestId } from "../shared/leadCommands";
-import type { MemoryReadResult, MemoryWriteResult } from "../shared/memoryLogic";
-import type { MemoryNote, NoteInput, NotePatch, NoteResult } from "../shared/memoryNotes";
-import type { MemoryRules } from "../shared/memoryRules";
 
 const api = {
   getLandscape: () => ipcRenderer.invoke("landscape:get"),
@@ -207,37 +192,6 @@ const api = {
     ipcRenderer.on("agents:status", listener);
     return () => ipcRenderer.removeListener("agents:status", listener);
   },
-  boardGet: (workspaceId: string): Promise<Board | null> => ipcRenderer.invoke("board:get", workspaceId),
-  boardCommand: (workspaceId: string, command: BoardCommand): Promise<BoardCommandResult> =>
-    ipcRenderer.invoke("board:command", workspaceId, command),
-  // Yalnız kullanıcının alan kapatmasından: o alanın panosu silinir.
-  boardDropWorkspace: (workspaceId: string): Promise<void> => ipcRenderer.invoke("board:dropWorkspace", workspaceId),
-  onBoardChanged: (callback: (board: Board) => void) => {
-    const listener = (_event: unknown, board: Board) => callback(board);
-    ipcRenderer.on("board:changed", listener);
-    return () => ipcRenderer.removeListener("board:changed", listener);
-  },
-  // Pano bildirimine tıklanınca (spec 2026-10-18 gorev-panosu §8): o alanın panosu.
-  onBoardOpen: (callback: (workspaceId: string) => void) => {
-    const listener = (_event: unknown, workspaceId: string) => callback(workspaceId);
-    ipcRenderer.on("board:open", listener);
-    return () => ipcRenderer.removeListener("board:open", listener);
-  },
-  // Değişiklikler (spec 2026-10-18 degisiklikler §5): yol yalnız ana sürecin verdiği listeden.
-  changesState: (workspaceId: string): Promise<ChangesState | null> => ipcRenderer.invoke("changes:state", workspaceId),
-  changesLive: (workspaceId: string): Promise<RangeResult> => ipcRenderer.invoke("changes:live", workspaceId),
-  changesRange: (workspaceId: string, checkpointId: string): Promise<RangeResult> =>
-    ipcRenderer.invoke("changes:range", workspaceId, checkpointId),
-  changesDiff: (workspaceId: string, checkpointId: string, path: string): Promise<DiffResult> =>
-    ipcRenderer.invoke("changes:diff", workspaceId, checkpointId, path),
-  changesCheckpoint: (workspaceId: string): Promise<SnapshotResult> => ipcRenderer.invoke("changes:checkpoint", workspaceId),
-  changesAccept: (workspaceId: string, checkpointId: string): Promise<ChangesCommandResult> =>
-    ipcRenderer.invoke("changes:accept", workspaceId, checkpointId),
-  changesPrepareRevert: (workspaceId: string, checkpointId: string): Promise<PrepareRevertResult> =>
-    ipcRenderer.invoke("changes:prepareRevert", workspaceId, checkpointId),
-  changesRevert: (workspaceId: string, checkpointId: string, paths: string[]): Promise<RevertResult> =>
-    ipcRenderer.invoke("changes:revert", workspaceId, checkpointId, paths),
-  changesInitRepo: (workspaceId: string): Promise<ChangesCommandResult> => ipcRenderer.invoke("changes:initRepo", workspaceId),
   changesOpenRoot: (workspaceId: string): Promise<boolean> => ipcRenderer.invoke("changes:openRoot", workspaceId),
   agentsFilesRoot: (workspaceId: string): Promise<string | null> => ipcRenderer.invoke("agents:filesRoot", workspaceId),
   // Akış geçmişi ve ekip köprüsü (Tur 4).
@@ -245,18 +199,6 @@ const api = {
   flowSave: (workspaceId: string, events: StoredFlowEvent[]): Promise<boolean> => ipcRenderer.invoke("flow:save", workspaceId, events),
   flowRange: (workspaceId: string, from: number, to?: number): Promise<FlowRange> => ipcRenderer.invoke("flow:range", workspaceId, from, to),
   flowClear: (workspaceId: string): Promise<boolean> => ipcRenderer.invoke("flow:clear", workspaceId),
-  notesList: (workspaceId: string): Promise<MemoryNote[]> => ipcRenderer.invoke("notes:list", workspaceId),
-  notesAdd: (workspaceId: string, input: NoteInput): Promise<NoteResult> => ipcRenderer.invoke("notes:add", workspaceId, input),
-  notesUpdate: (workspaceId: string, id: string, patch: NotePatch, expectedUpdated?: number): Promise<NoteResult> =>
-    ipcRenderer.invoke("notes:update", workspaceId, id, patch, expectedUpdated),
-  notesRemove: (workspaceId: string, id: string): Promise<boolean> => ipcRenderer.invoke("notes:remove", workspaceId, id),
-  rulesGet: (workspaceId: string): Promise<MemoryRules> => ipcRenderer.invoke("rules:get", workspaceId),
-  rulesSet: (workspaceId: string, rules: MemoryRules): Promise<"ok" | "invalid" | "tooLarge" | "writeFailed"> => ipcRenderer.invoke("rules:set", workspaceId, rules),
-  onNotesChanged: (callback: (workspaceId: string) => void) => {
-    const listener = (_event: unknown, workspaceId: string) => callback(workspaceId);
-    ipcRenderer.on("notes:changed", listener);
-    return () => ipcRenderer.removeListener("notes:changed", listener);
-  },
   // Tur 8: axet-code açılış penceresi otomatik seçildi / seçilemedi.
   onAgentAutoSetup: (callback: (event: AgentAutoSetupEvent) => void) => {
     const listener = (_event: unknown, payload: AgentAutoSetupEvent) => callback(payload);
@@ -291,30 +233,6 @@ const api = {
     return () => ipcRenderer.removeListener("team:approval", listener);
   },
   teamReply: (requestId: string, value: unknown): Promise<void> => ipcRenderer.invoke("team:reply", requestId, value),
-  onChangesChanged: (callback: (state: ChangesState) => void) => {
-    const listener = (_event: unknown, state: ChangesState) => callback(state);
-    ipcRenderer.on("changes:changed", listener);
-    return () => ipcRenderer.removeListener("changes:changed", listener);
-  },
-  // Yerleşik tarayıcı (spec 2026-10-18 tarayici §3, §4.6): hedef webview
-  // kimliğiyle; ana süreç onu ana pencereye bağlı ve bizim bölümde mi diye doğruluyor.
-  browserSend: (workspaceId: string, paneId: string, webContentsId: number, withScreenshot: boolean): Promise<BrowserSendResult> =>
-    ipcRenderer.invoke("browser:send", workspaceId, paneId, webContentsId, withScreenshot),
-  onBrowserDownloadBlocked: (callback: (webContentsId: number | null) => void) => {
-    const listener = (_event: unknown, webContentsId: number | null) => callback(webContentsId);
-    ipcRenderer.on("browser:downloadBlocked", listener);
-    return () => ipcRenderer.removeListener("browser:downloadBlocked", listener);
-  },
-  onBrowserShortcut: (callback: (webContentsId: number, action: BrowserShortcut) => void) => {
-    const listener = (_event: unknown, webContentsId: number, action: BrowserShortcut) => callback(webContentsId, action);
-    ipcRenderer.on("browser:shortcut", listener);
-    return () => ipcRenderer.removeListener("browser:shortcut", listener);
-  },
-  memoryRead: (workspaceId: string, paneId: string): Promise<MemoryReadResult> => ipcRenderer.invoke("memory:read", workspaceId, paneId),
-  memoryWrite: (workspaceId: string, paneId: string, content: string, stamp: string): Promise<MemoryWriteResult> =>
-    ipcRenderer.invoke("memory:write", workspaceId, paneId, content, stamp),
-  memoryReveal: (workspaceId: string, paneId: string): Promise<boolean> => ipcRenderer.invoke("memory:reveal", workspaceId, paneId),
-  memoryRenotify: (workspaceId: string, paneId: string): Promise<boolean> => ipcRenderer.invoke("memory:renotify", workspaceId, paneId),
   // Ajan bildirimine tıklanınca (spec §9): Ajanlar ekranı ve o bölme.
   onAgentOpen: (callback: (paneId: string) => void) => {
     const listener = (_event: unknown, paneId: string) => callback(paneId);

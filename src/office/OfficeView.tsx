@@ -5,10 +5,9 @@
 //     gündüz/gece (officeScene); kişilerin davranışı officeSim (saf), dünya
 //     officeWorld (saf);
 //   - KESKİN HTML katmanı: kişi başına odaklanabilir düğme (kişiyi izliyor),
-//     ad etiketi, durum çipi, alt görev. jsdom'da ya da getContext null ise
+//     ad etiketi, durum çipi. jsdom'da ya da getContext null ise
 //     yalnız bu katman kalıyor.
-// Yeni bilgi yok: durum `useAgentStatuses`, alt görev `useBoards` +
-// `activeSubtaskOf`. Düz kabuk bölmeleri ajan değil; köşede sayıları.
+// Yeni bilgi yok: durum `useAgentStatuses`. Düz kabuk bölmeleri ajan değil; köşede sayıları.
 // Tıklama/Enter/Space -> revealPane. Lime yalnız seçim ve odak halkası.
 // Kamera: sürükle, tekerlek (imlecin altındaki nokta yerinde kalır), −/+ (orta
 // düğme sığdırır); yakınlık ve konum yumuşak geçişle (hareketi azaltta anında).
@@ -29,10 +28,8 @@ import { agentPanes, TONE_DOT, type StatusTone } from "../agents/agentView";
 import { agentName } from "../agents/agentLabels";
 import { phaseText } from "../agents/agentPhase";
 import type { AgentStatus } from "../../app-electron/shared/agentTypes";
-import { useBoards } from "../board/boardContext";
-import { activeSubtaskOf } from "../board/boardDisplay";
 import { OFFICE_TASK_MAX, clipText, officeSeat, type OfficeSeatView } from "./officeLayout";
-import { BEAM_MS, boardLeadActive, leaderPane, newAssignments } from "./officeMotion";
+import { BEAM_MS, leaderPane } from "./officeMotion";
 import { lookFor, type Look } from "./officeSprites";
 import { ENTRY, H, W, leadSeat, type Room } from "./officeWorld";
 import {
@@ -42,7 +39,6 @@ import {
 import { doorOpenness, drawFrame, headY, nightFactor, paintBackground } from "./officeScene";
 import { usePrefersReducedMotion } from "./reducedMotion";
 
-const NPC_LEAD = "__office-lead__";
 /** Kişinin tıklama kutusu (dünya pikseli): ayak noktasına göre. */
 const HIT_W = 32;
 const HIT_UP = 50;
@@ -222,7 +218,6 @@ export default function OfficeView({
   const t = useT();
   const { commands } = useTerminalStore();
   const { statuses, now } = useAgentStatuses();
-  const { boards } = useBoards();
   const reduced = usePrefersReducedMotion();
   const agents = agentPanes(workspace);
   const shells = workspace.panes.length - agents.length;
@@ -270,47 +265,18 @@ export default function OfficeView({
   };
 
   const leaderId = leaderPane(agents);
-  const npcLead = !leaderId && boardLeadActive(boards[workspace.id]);
   const seatOf = assignSeats(agents.map((p) => p.id), leaderId);
   const clock = now || Date.now();
   const seats = agents.map((pane) => ({
     pane,
     seat: seatOf.get(pane.id) ?? leadSeat,
-    view: officeSeat(pane, statuses[pane.id], clock),
-    job: activeSubtaskOf(boards, pane.id)
+    view: officeSeat(pane, statuses[pane.id], clock)
   }));
   const names = new Map(agents.map((p) => [p.id, agentName(p, t)]));
 
-  // Pano olayı: aktif alt görevi değişen bölmeye liderden (ya da girişten) ışın.
-  const assignKey = seats.map((s) => `${s.pane.id}=${s.job?.subtask.id ?? ""}`).join("|");
-  const prevAssign = useRef<Record<string, string | null> | null>(null);
   const beamSeq = useRef(0);
   const [beams, setBeams] = useState<Beam[]>([]);
-  useEffect(() => {
-    const next: Record<string, string | null> = {};
-    for (const part of assignKey ? assignKey.split("|") : []) {
-      const [id, subId] = part.split("=");
-      next[id] = subId || null;
-    }
-    const fresh = newAssignments(prevAssign.current, next);
-    prevAssign.current = next;
-    if (reduced || fresh.length === 0) return;
-    const start = Date.now();
-    const added = fresh.map((paneId) => ({ id: ++beamSeq.current, paneId, start }));
-    setBeams((b) => [...b, ...added]);
-    const lead = loop.current?.leaderId;
-    const targetId = fresh[fresh.length - 1];
-    const target = names.get(targetId);
-    if (lead && target && !fresh.includes(lead)) speak(lead, `→ ${clipText(target, 24)}`, 2400);
-    // Prototipteki gibi: görevi alan kısa bir "tamam" der.
-    for (const id of fresh) later(900, () => speak(id, t("office.say.onIt")));
-    const ids = new Set(added.map((b) => b.id));
-    const timer = setTimeout(() => setBeams((b) => b.filter((x) => !ids.has(x.id))), BEAM_MS);
-    return () => clearTimeout(timer);
-    // names her çizimde yeni; yalnız atama değişince
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignKey, reduced]);
-  // Tur 7: Lider ntt-team ile görev verdi (Akış "relay"/assign): aynı ışın, hedef ajana.
+  // Lider ntt-team ile görev verdi (Akış "relay"/assign): ışın, hedef ajana.
   const { events } = useFlow();
   const mountedAt = useRef(Date.now());
   const seenAssign = useRef(0);
@@ -377,9 +343,7 @@ export default function OfficeView({
   const shownBeams = reduced ? [] : beams;
 
   const inputs: ActorInput[] = seats.map((s) => ({ id: s.pane.id, pose: s.view.pose, motion: s.view.motion, seat: s.seat }));
-  if (npcLead) inputs.push({ id: NPC_LEAD, pose: "typing", motion: false, seat: leadSeat });
   const looks = new Map<string, Look>(agents.map((p) => [p.id, lookFor(p.id, p.color)]));
-  looks.set(NPC_LEAD, lookFor("lider", "violet"));
   const questions = new Map<string, string>();
   for (const s of seats) if (s.view.question) questions.set(s.pane.id, s.view.question);
 
@@ -394,7 +358,7 @@ export default function OfficeView({
     inputs,
     looks,
     questions,
-    leaderId: leaderId ?? (npcLead ? NPC_LEAD : null),
+    leaderId: leaderId,
     beams: shownBeams,
     reduced,
     live,
@@ -650,7 +614,7 @@ export default function OfficeView({
                   <OfficePerson
                     pane={s.pane}
                     view={s.view}
-                    job={s.job?.subtask.title ?? null}
+                    job={null}
                     selected={workspace.focusedPaneId === s.pane.id}
                     cardId={hovered === s.pane.id ? `office-card-${s.pane.id}` : undefined}
                     onOpen={() => open(s.pane.id)}
@@ -666,7 +630,7 @@ export default function OfficeView({
                       pane={s.pane}
                       view={s.view}
                       status={statuses[s.pane.id]}
-                      job={s.job?.subtask.title ?? null}
+                      job={null}
                       flip={box.left + box.width / 2 > area.w * 0.6}
                     />
                   )}

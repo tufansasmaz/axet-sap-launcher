@@ -11,7 +11,6 @@ import {
   type AppOrigin
 } from "../app-electron/main/windowGuard";
 import { relaxCspForDev } from "../app-electron/shared/devCsp";
-import { BROWSER_PARTITION } from "../app-electron/shared/browserLogic";
 
 // Pencere/navigasyon korumaları (Y2). Electron'u açmadan: URL kararları saf
 // fonksiyon olarak, `web-contents-created` kurulumu sahte app/webContents ile,
@@ -125,9 +124,6 @@ class FakeContents extends EventEmitter {
     this.emit(kind, event, url);
     return event.defaultPrevented;
   }
-  loadURL = vi.fn(async (_url: string) => undefined);
-  // installBrowserGuestRules guest'te bunu çağırıyor (WebRTC yerel IP).
-  setWebRTCIPHandlingPolicy = vi.fn();
   attachWebview(params: Record<string, unknown> = {}, prefs: Record<string, unknown> = {}): boolean {
     let prevented = false;
     this.emit("will-attach-webview", { preventDefault: () => (prevented = true) }, prefs, params);
@@ -135,49 +131,28 @@ class FakeContents extends EventEmitter {
   }
 }
 
-function setup(origin: AppOrigin = prod, opts: { browser?: boolean; isGuestAlways?: boolean } = {}) {
+function setup(origin: AppOrigin = prod) {
   const app = new EventEmitter();
   const openExternal = vi.fn().mockResolvedValue(undefined);
   const defaultSession = { getStoragePath: () => "C:\\Users\\x\\AppData\\Roaming\\NTT Studio" };
   const sandboxes = new Set<unknown>();
-  const mains = new Set<unknown>();
-  const guests = new Set<unknown>();
-  const browserLog = vi.fn();
-  const onShortcut = vi.fn();
   installWindowGuards({
     app: app as unknown as App,
     shell: { openExternal } as unknown as Shell,
     defaultSession: () => defaultSession as unknown as Session,
     origin,
-    isFlowSandbox: (contents) => sandboxes.has(contents),
-    ...(opts.browser
-      ? {
-          browser: {
-            isMainWindow: (contents: WebContents) => mains.has(contents),
-            // isGuestAlways: hatalı bir isGuest (her şeye true) windowGuard'ın kendi denetimini sınar.
-            isGuest: (contents: WebContents) => !!opts.isGuestAlways || guests.has(contents),
-            log: browserLog,
-            onShortcut
-          }
-        }
-      : {})
+    isFlowSandbox: (contents) => sandboxes.has(contents)
   });
   const create = (
     session: { getStoragePath: () => string | null } = defaultSession,
-    kind: "plain" | "main" | "guest" = "plain",
     prepare?: (contents: FakeContents) => void
   ) => {
     const contents = new FakeContents(session);
-    if (kind === "main") mains.add(contents);
-    if (kind === "guest") {
-      guests.add(contents);
-      contents.type = "webview";
-    }
     prepare?.(contents);
     app.emit("web-contents-created", {}, contents as unknown as WebContents);
     return contents;
   };
-  return { create, openExternal, sandboxes, mains, guests, browserLog, onShortcut };
+  return { create, openExternal, sandboxes };
 }
 
 describe("installWindowGuards", () => {
@@ -241,176 +216,8 @@ describe("installWindowGuards", () => {
   });
 });
 
-describe("installWindowGuards — yerleşik tarayıcı (spec 2026-10-18 tarayici §4)", () => {
-  const ok = { partition: BROWSER_PARTITION, src: "https://help.sap.com/" };
-  const guestSession = { getStoragePath: () => "C:\\Users\\x\\AppData\\Roaming\\NTT Studio\\Partitions\\ntt-tarayici" };
-
-  it("ana pencere yalnız bizim bölümdeki webview'ı takıyor ve ayarlarını zorluyor", () => {
-    const { create } = setup(prod, { browser: true });
-    const main = create(undefined, "main");
-    const prefs: Record<string, unknown> = { preload: "C:/x/preload.cjs", nodeIntegration: true, contextIsolation: false, sandbox: false, webSecurity: false };
-    expect(main.attachWebview(ok, prefs)).toBe(false);
-    expect("preload" in prefs).toBe(false);
-    expect(prefs).toMatchObject({ nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, plugins: false });
-    expect(main.attachWebview({ partition: BROWSER_PARTITION, src: "" })).toBe(false);
-    expect(main.attachWebview({ partition: "persist:saml-x", src: "https://a.com/" })).toBe(true);
-    expect(main.attachWebview({ partition: BROWSER_PARTITION, src: "file:///C:/x.html" })).toBe(true);
-    expect(main.attachWebview({ partition: BROWSER_PARTITION, src: "javascript:alert(1)" })).toBe(true);
-    expect(main.attachWebview()).toBe(true);
-    // Bölüm atlatma: webpreferences'taki başka bölüm reddediliyor.
-    expect(main.attachWebview(ok, { partition: "persist:saml-x" })).toBe(true);
-  });
-
-  it("ana pencere dışı: flow sandbox (isMainWindow yanlışlıkla true dese de), SAML, başka pencere reddediliyor", () => {
-    const { create, sandboxes, mains } = setup(prod, { browser: true });
-    const sandbox = create({ getStoragePath: () => null });
-    sandboxes.add(sandbox);
-    mains.add(sandbox);
-    expect(sandbox.attachWebview(ok)).toBe(true);
-    const saml = create({ getStoragePath: () => "C:\\Users\\x\\AppData\\Roaming\\NTT Studio\\Partitions\\saml-uuid-1" });
-    expect(saml.attachWebview(ok)).toBe(true);
-    expect(create().attachWebview(ok)).toBe(true);
-  });
-
-  it("tarayıcı bağımlılığı yoksa ana pencere de reddediyor (eski davranış)", () => {
-    const { create } = setup(prod);
-    expect(create().attachWebview(ok)).toBe(true);
-  });
-
-  it("guest: uygulamanın 'yalnız kendi sayfası' kuralı uygulanmıyor, tarayıcı kuralı uygulanıyor; bağlantı sistem tarayıcısına gitmiyor", () => {
-    const { create, openExternal, browserLog } = setup(prod, { browser: true });
-    const g = create(guestSession, "guest");
-    expect(g.navigate("will-navigate", "https://help.sap.com/docs")).toBe(false);
-    expect(g.navigate("will-navigate", "http://localhost:5173/")).toBe(false);
-    expect(g.navigate("will-navigate", "file:///C:/Users/x/evil.html")).toBe(true);
-    expect(g.navigate("will-redirect", "data:text/html,x")).toBe(true);
-    expect(g.openHandler!({ url: "https://a.com/yeni" })).toEqual({ action: "deny" });
-    expect(g.loadURL).toHaveBeenCalledWith("https://a.com/yeni");
-    expect(openExternal).not.toHaveBeenCalled();
-    expect(g.attachWebview(ok)).toBe(true);
-    expect(JSON.stringify(browserLog.mock.calls)).not.toContain("help.sap.com");
-  });
-
-  it("guest kısayolu ana pencereye, hangi sayfadan geldiğiyle iletiliyor", () => {
-    const { create, onShortcut } = setup(prod, { browser: true });
-    const g = create(guestSession, "guest");
-    let prevented = false;
-    g.emit("before-input-event", { preventDefault: () => (prevented = true) }, { type: "keyDown", key: "l", control: true, alt: false, shift: false, meta: false });
-    expect(prevented).toBe(true);
-    expect(onShortcut).toHaveBeenCalledWith(g, "focusAddress");
-  });
-
-  it("isGuest her şeye true dese de ana pencere guest kurallarını almıyor (yalnız kendi sayfası, sistem tarayıcısı)", () => {
-    const { create, openExternal } = setup(prod, { browser: true, isGuestAlways: true });
-    // Ana pencere webview tipinde görünse bile (hatalı yüklem + tuhaf tip) guest dalına girmiyor.
-    const main = create(undefined, "main", (c) => (c.type = "webview"));
-    expect(main.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(main.navigate("will-redirect", "https://saldirgan.example/")).toBe(true);
-    expect(main.navigate("will-navigate", `${base}/dist/index.html`)).toBe(false);
-    expect(main.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(main.loadURL).not.toHaveBeenCalled();
-    expect(openExternal).toHaveBeenCalledWith("https://a.com/");
-  });
-
-  it("getType() webview değilse isGuest true dese de guest kurallarını almıyor", () => {
-    const { create, openExternal } = setup(prod, { browser: true, isGuestAlways: true });
-    const plain = create();
-    expect(plain.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(plain.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(plain.loadURL).not.toHaveBeenCalled();
-    expect(openExternal).toHaveBeenCalledWith("https://a.com/");
-  });
-
-  it("isGuest true olan Flow sandbox guest kurallarını almıyor", () => {
-    const { create, openExternal, sandboxes } = setup(prod, { browser: true });
-    const sandbox = create({ getStoragePath: () => null }, "guest", (c) => sandboxes.add(c));
-    expect(sandbox.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(sandbox.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(sandbox.loadURL).not.toHaveBeenCalled();
-    expect(openExternal).not.toHaveBeenCalled();
-  });
-
-  it("tarayıcı bağımlılığı varken SAML penceresi IdP'ye gidebiliyor, webview takamıyor", () => {
-    const { create, openExternal } = setup(prod, { browser: true });
-    const saml = create({ getStoragePath: () => "C:\\Users\\x\\AppData\\Roaming\\NTT Studio\\Partitions\\saml-uuid-1" });
-    expect(saml.navigate("will-navigate", "https://idp.firma.example/saml2/sso")).toBe(false);
-    expect(saml.navigate("will-redirect", "https://login.microsoftonline.com/x")).toBe(false);
-    expect(saml.openHandler!({ url: "https://idp.firma.example/yardim" })).toEqual({ action: "deny" });
-    expect(openExternal).toHaveBeenCalledTimes(1);
-    expect(saml.attachWebview(ok)).toBe(true);
-  });
-
-  it("guest kuralları kurulamazsa sayfa gezinemiyor, pencere açamıyor; adres günlüğe girmiyor", () => {
-    const { create, openExternal, browserLog } = setup(prod, { browser: true });
-    let g!: FakeContents;
-    expect(() => {
-      g = create(guestSession, "guest", (c) => {
-        c.setWebRTCIPHandlingPolicy = vi.fn(() => {
-          throw new Error("yok");
-        });
-      });
-    }).not.toThrow();
-    expect(g.navigate("will-navigate", "https://help.sap.com/docs")).toBe(true);
-    expect(g.navigate("will-redirect", "https://help.sap.com/x")).toBe(true);
-    expect(g.openHandler!({ url: "https://a.com/yeni" })).toEqual({ action: "deny" });
-    expect(g.loadURL).not.toHaveBeenCalled();
-    expect(openExternal).not.toHaveBeenCalled();
-    expect(g.attachWebview(ok)).toBe(true);
-    expect(browserLog).toHaveBeenCalledWith("tarayici.kural-hatasi", { sonuc: "ret" });
-    const logged = JSON.stringify(browserLog.mock.calls);
-    expect(logged).not.toContain("help.sap.com");
-    expect(logged).not.toContain("a.com");
-  });
-
-  it("bizim bölümdeki webview isGuest'i karşılamazsa uygulama kurallarına düşmüyor, kilitleniyor", () => {
-    const { create, openExternal, browserLog } = setup(prod, { browser: true });
-    // guest kümesinde değil (ör. hostWebContents oluşturma anında boş): isGuest false.
-    const orphan = create(guestSession, "plain", (c) => (c.type = "webview"));
-    expect(orphan.navigate("will-navigate", "https://help.sap.com/docs")).toBe(true);
-    expect(orphan.navigate("will-redirect", "https://help.sap.com/x")).toBe(true);
-    expect(orphan.openHandler!({ url: "https://a.com/yeni" })).toEqual({ action: "deny" });
-    expect(openExternal).not.toHaveBeenCalled();
-    expect(orphan.loadURL).not.toHaveBeenCalled();
-    expect(orphan.attachWebview({ partition: BROWSER_PARTITION, src: "https://help.sap.com/" })).toBe(true);
-    expect(browserLog).toHaveBeenCalledWith("tarayici.kural-hatasi", { sonuc: "ret" });
-    const logged = JSON.stringify(browserLog.mock.calls);
-    expect(logged).not.toContain("help.sap.com");
-    expect(logged).not.toContain("a.com");
-  });
-
-  it("webview'ın oturumu okunamazsa kilitleniyor (sistem tarayıcısı açılmıyor)", () => {
-    const { create, openExternal, browserLog } = setup(prod, { browser: true });
-    const broken = create(
-      {
-        getStoragePath: () => {
-          throw new Error("yok");
-        }
-      },
-      "plain",
-      (c) => (c.type = "webview")
-    );
-    expect(broken.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(broken.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(openExternal).not.toHaveBeenCalled();
-    expect(browserLog).toHaveBeenCalledWith("tarayici.kural-hatasi", { sonuc: "ret" });
-  });
-
-  it("başka bölümdeki webview kilitlenmiyor: uygulamanın genel kuralları", () => {
-    const { create, openExternal, browserLog } = setup(prod, { browser: true });
-    const other = create(undefined, "plain", (c) => (c.type = "webview"));
-    expect(other.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(other.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(openExternal).toHaveBeenCalledWith("https://a.com/");
-    expect(browserLog).not.toHaveBeenCalled();
-  });
-
-  it("guest değilse (sıradan pencere) eski korumalar aynen", () => {
-    const { create, openExternal } = setup(prod, { browser: true });
-    const plain = create();
-    expect(plain.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(plain.openHandler!({ url: "https://a.com/" })).toEqual({ action: "deny" });
-    expect(openExternal).toHaveBeenCalledWith("https://a.com/");
-  });
+describe("installWindowGuards — yerleşik tarayıcı (spec 2026-10-18 tarayici §4 — KALDIRILDI)", () => {
+  it.skip("tarayıcı kaldırıldı: bu describe bloğu boş", () => undefined);
 });
 
 // --- Kaynak düzeyinde kilitler -------------------------------------------

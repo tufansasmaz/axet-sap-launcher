@@ -3,14 +3,23 @@
 // süzgeçten geçiyor, sınırlı (ekip başına LEAD_TASKS_PER_TEAM görev, alan
 // başına kırpma). Bozuk dosya/öğe sessizce atlanıyor; hiçbir yol fırlatmıyor.
 // Uygulama açılışında teamLead bitmemiş görevleri "yeniden başladı" diye düşürüyor.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isBoardId } from "../shared/boardCommands";
 import { isLeadTaskId } from "../shared/leadCommands";
 import { isAgentErrorClass } from "../shared/agentErrors";
 import { scrubFlowText } from "./flowHistoryStore";
-import { writeTextAtomic } from "./memoryNotesStore";
 import type { LeadTask, LeadTaskState } from "./teamLead";
+
+const VALID_WS_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
+const isValidId = (v: unknown): v is string => typeof v === "string" && VALID_WS_ID.test(v);
+
+function writeTextAtomic(filePath: string, text: string, maxBytes: number): void {
+  if (Buffer.byteLength(text, "utf-8") > maxBytes) return;
+  const tmp = `${filePath}.tmp`;
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(tmp, text, "utf-8");
+  renameSync(tmp, filePath);
+}
 
 export const LEAD_TASKS_PER_TEAM = 100;
 const FILE_MAX = 512 * 1024;
@@ -100,7 +109,7 @@ export function createLeadTaskStore(dir: () => string): LeadTaskStore {
         for (const name of readdirSync(root)) {
           if (!name.endsWith(".json")) continue;
           const workspaceId = name.slice(0, -5);
-          if (!isBoardId(workspaceId)) continue;
+          if (!isValidId(workspaceId)) continue;
           try {
             const file = path.join(root, name);
             if (statSync(file).size > FILE_MAX) continue;
@@ -120,7 +129,7 @@ export function createLeadTaskStore(dir: () => string): LeadTaskStore {
       return out;
     },
     save(workspaceId, tasks) {
-      if (!isBoardId(workspaceId)) return;
+      if (!isValidId(workspaceId)) return;
       try {
         const text = JSON.stringify({ version: 1, tasks: persistableTasks(tasks.filter((t) => t.workspaceId === workspaceId)) });
         writeTextAtomic(path.join(dir(), `${workspaceId}.json`), text, FILE_MAX);

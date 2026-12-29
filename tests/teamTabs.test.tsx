@@ -9,8 +9,6 @@ import type { PaneRun, TerminalState, TerminalWorkspace } from "../src/stores/te
 import { AgentStatusContext } from "../src/agents/agentStatusContext";
 import { LEGACY_AXET_AGENT, type AgentStatus } from "../app-electron/shared/agentTypes";
 import type { ActiveSapContext } from "../app-electron/shared/types";
-import { BoardContext } from "../src/board/boardContext";
-import type { Board } from "../app-electron/shared/boardTypes";
 
 afterEach(cleanup);
 
@@ -81,10 +79,7 @@ function commandsMock(): TerminalCommands {
     setPaneColor: vi.fn(),
     setPaneFontSize: vi.fn(),
     addSetupPane: vi.fn(() => null),
-    setWorkspaceVerify: vi.fn(),
     setWorkspaceView: vi.fn(),
-    setWorkspaceBrowserUrl: vi.fn(),
-    enablePaneMemory: vi.fn(),
     setShellAgent: vi.fn(),
     setPaneRole: vi.fn(),
     movePaneToWorkspace: vi.fn()
@@ -102,7 +97,7 @@ let lastRender: { rerender: (workspaces: TerminalWorkspace[], over?: Partial<Ter
 function renderSidebar(
   workspaces: TerminalWorkspace[],
   over: Partial<TerminalState> = {},
-  extra: { statuses?: Record<string, AgentStatus>; activeSap?: ActiveSapContext | null; boards?: Record<string, Board> } = {}
+  extra: { statuses?: Record<string, AgentStatus>; activeSap?: ActiveSapContext | null } = {}
 ) {
   const commands = commandsMock();
   const onSelected = vi.fn();
@@ -120,9 +115,7 @@ function renderSidebar(
       <LanguageProvider language="tr">
         <TerminalStoreContext.Provider value={value}>
           <AgentStatusContext.Provider value={{ statuses: extra.statuses ?? {}, engines: [], now: 1, answer: vi.fn(async () => ({ ok: true as const })) }}>
-            <BoardContext.Provider value={{ boards: extra.boards ?? {}, command: vi.fn(async () => ({ ok: true as const })) }}>
-              <TeamTabs activeSap={extra.activeSap ?? null} onSelected={onSelected} />
-            </BoardContext.Provider>
+            <TeamTabs activeSap={extra.activeSap ?? null} onSelected={onSelected} />
           </AgentStatusContext.Provider>
         </TerminalStoreContext.Provider>
       </LanguageProvider>
@@ -340,63 +333,4 @@ describe("TeamTabs", () => {
     expect(screen.queryByRole("menuitem", { name: /proje klasörü yap/ })).toBeNull();
   });
 
-  it("panoda başarısız alt görev varsa alan satırında tehlike rozeti", () => {
-    const board: Board = {
-      workspaceId: "a",
-      tasks: [
-        {
-          id: "t",
-          title: "T",
-          goal: "",
-          state: "stuck",
-          createdAt: 1,
-          approvedAt: 2,
-          subtasks: [
-            { id: "s1", title: "A", prompt: "p", roleHint: "", dependsOn: [], state: "failed", paneId: null, attempts: 1 },
-            { id: "s2", title: "B", prompt: "p", roleHint: "", dependsOn: [], state: "failed", paneId: null, attempts: 1 }
-          ]
-        }
-      ]
-    };
-    renderSidebar([ws("a", "API"), ws("b", "UI")], {}, { boards: { a: board } });
-    const badge = row("API").querySelector("[data-failed]") as HTMLElement;
-    expect(badge.textContent).toBe("2");
-    expect(badge.getAttribute("aria-label")).toBe("2 alt görev başarısız");
-    expect(row("UI").querySelector("[data-failed]")).toBeNull();
-  });
-
-  it("kapatma: süreç yok ama panoda görev varsa onay soruluyor ve görevlerin silineceği yazıyor", () => {
-    const board: Board = { workspaceId: "a", tasks: [{ id: "t", title: "T", goal: "", state: "draft", createdAt: 1, subtasks: [] }] };
-    const c = renderSidebar([ws("a", "API"), ws("b", "UI")], {}, { boards: { a: board } });
-    fireEvent.contextMenu(row("API"), { clientX: 10, clientY: 10 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Kapat" }));
-    expect(c.closeWorkspace).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog").textContent).toContain("Bu alanın panosundaki 1 görev de silinir.");
-    expect(screen.getByRole("dialog").textContent).not.toContain("terminal kapanacak");
-  });
-
-  it("pano yuklenmemis alan (board undefined, view:board) kapatılırken onay sorulur", () => {
-    const c = renderSidebar([ws("a", "API", [], { view: "board" }), ws("b", "UI")], {}, { boards: {} });
-    fireEvent.contextMenu(row("API"), { clientX: 10, clientY: 10 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Kapat" }));
-    expect(c.closeWorkspace).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-  });
-
-  it("menü: Doğrulama komutları… penceresi satırları alana kaydediyor; 5'i aşınca kaydetmiyor", () => {
-    const c = renderSidebar([ws("a", "API", [], { verify: ["npm test"] })]);
-    fireEvent.contextMenu(row("API"), { clientX: 10, clientY: 10 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Doğrulama komutları…" }));
-    const box = screen.getByRole("textbox", { name: "Komutlar (satır başına bir)" }) as HTMLTextAreaElement;
-    expect(box.value).toBe("npm test");
-    fireEvent.change(box, { target: { value: "1\n2\n3\n4\n5\n6" } });
-    expect(screen.getByRole("alert").textContent).toBe("En fazla 5 komut.");
-    expect((screen.getByRole("button", { name: "Kaydet" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(box, { target: { value: "  npm run lint \n\nnpm test" } });
-    const save = screen.getByRole("button", { name: "Kaydet" });
-    fireEvent.click(save);
-    fireEvent.click(save);
-    expect(c.setWorkspaceVerify).toHaveBeenCalledTimes(1);
-    expect(c.setWorkspaceVerify).toHaveBeenCalledWith("a", ["npm run lint", "npm test"]);
-  });
 });

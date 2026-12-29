@@ -8,12 +8,9 @@ import type { TerminalWorkspace } from "../stores/terminalTypes";
 import { selectedClass } from "../shell/SidebarFooter";
 import { GHOST_ICON_BUTTON, TOOL_BUTTON } from "../ui/buttons";
 import ConfirmDialog from "../components/ConfirmDialog";
-import VerifyCommandsDialog from "../board/VerifyCommandsDialog";
 import type { ActiveSapContext } from "../../app-electron/shared/types";
 import { useAgentStatuses } from "./agentStatusContext";
 import { agentPanes, askingCount } from "./agentView";
-import { useBoards } from "../board/boardContext";
-import { failedCount, taskCount } from "../board/boardDisplay";
 import NewTeamDialog from "./NewTeamDialog";
 import { templateAgents, type TeamTemplateId } from "./teamTemplates";
 import { onNewTeamRequest } from "./addAgentBus";
@@ -39,12 +36,10 @@ export default function TeamTabs({
   const t = useT();
   const { state, commands, agentCwd } = useTerminalStore();
   const { statuses } = useAgentStatuses();
-  const { boards } = useBoards();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [verifyId, setVerifyId] = useState<string | null>(null);
   const [newTeamOpen, setNewTeamOpen] = useState(false);
   // Şablon: alan indirgeyicide açılıp seçildikten SONRA ajanlar ekleniyor;
   // addAgent etkin alana ekliyor ve aynı turda etkin alan henüz eskisi.
@@ -92,7 +87,6 @@ export default function TeamTabs({
   // boş mu" sorusunu soruyor ve cevabı henüz yok.
   const canAdd = state.phase === "ready" && !full;
   const confirmTarget = state.workspaces.find((w) => w.id === confirmId) ?? null;
-  const verifyTarget = state.workspaces.find((w) => w.id === verifyId) ?? null;
 
   const startRename = (w: TerminalWorkspace) => {
     setMenu(null);
@@ -111,10 +105,7 @@ export default function TeamTabs({
 
   const requestClose = (w: TerminalWorkspace) => {
     setMenu(null);
-    // Pano henüz yüklenmemişse (boards[w.id] undefined) ama alan pano
-    // görünümündeyse görev olup olmadığı bilinmiyor: onay isteniyor.
-    const boardPending = boards[w.id] === undefined && w.view === "board";
-    if (liveCount(w) > 0 || taskCount(boards[w.id]) > 0 || boardPending) setConfirmId(w.id);
+    if (liveCount(w) > 0) setConfirmId(w.id);
     else commands.closeWorkspace(w.id);
   };
 
@@ -139,7 +130,7 @@ export default function TeamTabs({
   const menuTarget = state.workspaces.find((w) => w.id === menu?.id) ?? null;
 
   const canLinkSap = Boolean(activeSap && menuTarget && menuTarget.sap?.uuid !== activeSap.uuid);
-  const menuHeight = 8 + MENU_ITEM_H * (4 + (canLinkSap ? 1 : 0) + (menuTarget?.sap ? 1 : 0));
+  const menuHeight = 8 + MENU_ITEM_H * (3 + (canLinkSap ? 1 : 0) + (menuTarget?.sap ? 1 : 0));
 
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -174,7 +165,6 @@ export default function TeamTabs({
           const dot = workspaceDot(w);
           const agents = agentPanes(w).length;
           const asking = askingCount(w, statuses);
-          const failed = failedCount(boards[w.id]);
           return (
             <div key={w.id} className="flex shrink-0 items-center">
               <div
@@ -207,16 +197,6 @@ export default function TeamTabs({
                 </span>
                 <span className="min-w-0 truncate">{w.name}</span>
                 {w.sap && <span className="shrink-0 font-mono text-2xs text-slate-500">{w.sap.label}</span>}
-                {failed > 0 && (
-                  <span
-                    data-failed={failed}
-                    title={t("board.failedCount", { count: failed })}
-                    aria-label={t("board.failedCount", { count: failed })}
-                    className="shrink-0 rounded-full bg-[var(--status-danger-bg)] px-1.5 font-mono text-2xs tabular-nums text-[var(--status-danger-text)]"
-                  >
-                    {failed}
-                  </span>
-                )}
                 {asking > 0 && (
                   <span
                     data-asking={asking}
@@ -312,17 +292,6 @@ export default function TeamTabs({
             >
               {t("agents.menuRoot")}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(null);
-                setVerifyId(menuTarget.id);
-              }}
-              className="flex w-full cursor-pointer items-center rounded px-2 py-1.5 text-left text-xs text-slate-300 hover:bg-hover hover:text-slate-100"
-            >
-              {t("board.menuVerify")}
-            </button>
             {canLinkSap && activeSap && (
               <button
                 type="button"
@@ -358,16 +327,7 @@ export default function TeamTabs({
       <ConfirmDialog
         open={confirmTarget !== null}
         title={t("terminal.closeWorkspaceTitle")}
-        message={
-          confirmTarget
-            ? [
-                liveCount(confirmTarget) > 0 ? t("terminal.closeWorkspaceBody", { count: liveCount(confirmTarget) }) : "",
-                taskCount(boards[confirmTarget.id]) > 0 ? t("board.closeWorkspaceTasks", { count: taskCount(boards[confirmTarget.id]) }) : ""
-              ]
-                .filter(Boolean)
-                .join(" ")
-            : ""
-        }
+        message={confirmTarget && liveCount(confirmTarget) > 0 ? t("terminal.closeWorkspaceBody", { count: liveCount(confirmTarget) }) : ""}
         confirmLabel={t("terminal.closeWorkspaceConfirm")}
         onConfirm={() => {
           if (confirmTarget) commands.closeWorkspace(confirmTarget.id);
@@ -376,16 +336,6 @@ export default function TeamTabs({
         onCancel={() => setConfirmId(null)}
       />
       <NewTeamDialog open={newTeamOpen} onPick={createTeam} onCancel={() => setNewTeamOpen(false)} />
-      <VerifyCommandsDialog
-        open={verifyTarget !== null}
-        workspaceName={verifyTarget?.name ?? ""}
-        initial={verifyTarget?.verify ?? []}
-        onSave={(lines) => {
-          if (verifyTarget) commands.setWorkspaceVerify(verifyTarget.id, lines);
-          setVerifyId(null);
-        }}
-        onCancel={() => setVerifyId(null)}
-      />
     </div>
   );
 }

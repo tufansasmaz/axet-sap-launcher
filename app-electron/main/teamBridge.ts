@@ -8,7 +8,6 @@
 //   ntt-team list                 ekip üyeleri (ad, rol, durum)
 //   ntt-team ask <ajan> "<soru>"  hedefe Akış yoluyla iletir, sonraki cevabını döndürür
 //   ntt-team feed                 ekibin son Akış olayları
-//   ntt-team memory add|search|get|link|list   ekip ya da kendi belleği (Tur 5, memoryCommands.ts)
 //   ntt-team spawn|assign|wait|status|close     yalnız Lider: ekip kurar, görev verir (Tur 7, teamLead.ts)
 // Hedefe yazım Akış mesaj kutusunun kapılarından geçiyor (agentSender): meşgul,
 // soru bekleyen, açılış seçimindeki ajana yazılmıyor, sebebi dönüyor.
@@ -17,8 +16,6 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import type { AgentStatus } from "../shared/agentTypes";
 import type { StoredFlowEvent } from "../shared/flowHistory";
-import { runMemoryCommand, type MemoryCommandStore } from "../shared/memoryCommands";
-import { GENERAL_MEMORY_ID } from "../shared/memoryNotes";
 import type { LeadAct } from "../shared/leadCommands";
 
 export interface TeamMember {
@@ -58,10 +55,6 @@ export interface TeamBridgeDeps {
   now(): number;
   sleep(ms: number): Promise<void>;
   log(tag: string, fields: Record<string, string | number | boolean>): void;
-  /** Tur 5: ekibin bellek notları (yoksa memory komutu kapalı). */
-  memory?(workspaceId: string): MemoryCommandStore;
-  /** Bir ajan belleğe yazdı: Bellek ekranı yenilensin. */
-  memoryChanged?(workspaceId: string): void;
   /** Tur 7: lider komutları (yoksa kapalı). */
   lead?(caller: TeamCaller, args: unknown): Promise<TeamResponse>;
 }
@@ -183,21 +176,6 @@ export function createTeamBridge(deps: TeamBridgeDeps, secret: Buffer = randomBy
           return json(200, { ok: true, events: events.map((e) => ({ at: new Date(e.at).toISOString(), kind: e.kind, name: e.name, detail: e.reply ?? e.detail })) });
         }
         if (method === "POST" && path === "/ask") return await ask(caller, body);
-        if (method === "POST" && path === "/memory") {
-          if (!deps.memory) return json(404, { ok: false, error: "Bellek kapali." });
-          let args: unknown = [];
-          try {
-            args = (JSON.parse(body) as { args?: unknown }).args;
-          } catch {
-            return json(400, { ok: false, error: "Gövde JSON değil." });
-          }
-          const result = runMemoryCommand(args, { paneId: caller.paneId, name: caller.name }, deps.memory(caller.workspaceId));
-          if (result.changed) deps.memoryChanged?.(caller.workspaceId);
-          // Tur 13: ortak Genel bellek değişti; bütün ekiplerin Bellek ekranı yenilensin.
-          if (result.changedGeneral) deps.memoryChanged?.(GENERAL_MEMORY_ID);
-          deps.log("ekip.bellek", { sonuc: result.status, degisti: result.changed });
-          return json(result.status, { ok: result.status < 400, text: result.text, ...(result.status >= 400 ? { error: result.text } : {}) });
-        }
         if (method === "POST" && path === "/lead") {
           if (!deps.lead) return json(404, { ok: false, error: "Lider komutlari kapali." });
           let args: unknown = [];
@@ -306,16 +284,13 @@ export const TEAM_PS1 = [
   "    $body = @{ to = $To; message = $msg } | ConvertTo-Json -Compress",
   "    try { $r = Invoke-RestMethod -Method Post -Uri \"$base/ask\" -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 660 } catch { Fail $_ }",
   "    if ($r.reply) { Write-Output (\"{0} cevapladi:\" -f $r.from); Write-Output $r.reply } else { Write-Output $r.note } }",
-  "  'memory' { $all = @(); if ($To) { $all += $To }; if ($Rest) { $all += $Rest }; $body = @{ args = $all } | ConvertTo-Json -Compress",
-  "    try { $r = Invoke-RestMethod -Method Post -Uri \"$base/memory\" -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 30 } catch { Fail $_ }",
-  "    Write-Output $r.text }",
   "  { @('spawn','assign','wait','status','close') -contains $_ } { $body = @{ args = $argv } | ConvertTo-Json -Compress",
   "    try { $r = Invoke-RestMethod -Method Post -Uri \"$base/lead\" -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 660 } catch { Fail $_ }",
   "    if ($r.text) { Write-Output $r.text } else { Write-Output $r.error } }",
-  "  default { Write-Output 'ntt-team list | ntt-team ask <ajan> \"<soru>\" | ntt-team feed | ntt-team memory add|search|get|link|list | (Lider) ntt-team spawn|assign|wait|status|close' }",
+  "  default { Write-Output 'ntt-team list | ntt-team ask <ajan> \"<soru>\" | ntt-team feed | (Lider) ntt-team spawn|assign|wait|status|close' }",
   "}",
   ""
 ].join("\r\n");
 
 /** Ajana ilk Akış mesajında bir kez verilen ipucu (ekipte 2+ ajan varken). */
-export const TEAM_HINT = " (Ekip araci: `ntt-team list` uyeleri gosterir, `ntt-team ask <ajan> \"<soru>\"` ekip arkadasina sorar ve cevabini dondurur, `ntt-team feed` son olaylar; `ntt-team memory add|search|get|link` ekip bellegi.)";
+export const TEAM_HINT = " (Ekip araci: `ntt-team list` uyeleri gosterir, `ntt-team ask <ajan> \"<soru>\"` ekip arkadasina sorar ve cevabini dondurur, `ntt-team feed` son olaylar.)";

@@ -5,7 +5,7 @@
 // Eski ızgara/SVG testlerinden bilinçli çevrildi: satır kutuları yerine kat
 // planındaki masa konumları, SVG sınıfları yerine data-animated/data-beams.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { LanguageProvider } from "../src/i18n";
 import OfficeView, { ESTIMATED_SAY_GAP_MS, finishedSay, fitOf, nightOf, replyLine } from "../src/office/OfficeView";
 import { ZOOMS } from "../src/office/officeSim";
@@ -13,10 +13,7 @@ import { TerminalStoreContext, type TerminalCommands, type TerminalStoreValue } 
 import { initialTerminalState } from "../src/stores/terminalReducer";
 import type { TerminalPane, TerminalWorkspace } from "../src/stores/terminalTypes";
 import { AgentStatusContext, type AgentStatusValue } from "../src/agents/agentStatusContext";
-import { BoardContext, type BoardContextValue } from "../src/board/boardContext";
 import { AGENT_ENGINE_MISSING, type AgentQuestion, type AgentState, type AgentStatus } from "../app-electron/shared/agentTypes";
-import type { BoardCommandResult } from "../app-electron/shared/boardCommands";
-import type { Board, BoardTask, Subtask } from "../app-electron/shared/boardTypes";
 
 // Node 26 kendi localStorage'ını (dosyasız undefined) jsdom'unkinin üstüne koyuyor; bellekte basit depo.
 const lsStore = new Map<string, string>();
@@ -52,10 +49,7 @@ function commandsMock(): TerminalCommands {
     addAgentAt: vi.fn(),
     revealPane: vi.fn(),
     setWorkspaceRoot: vi.fn(),
-    setWorkspaceVerify: vi.fn(),
     setWorkspaceView: vi.fn(),
-    setWorkspaceBrowserUrl: vi.fn(),
-    enablePaneMemory: vi.fn(),
     setShellAgent: vi.fn(),
     setPaneRole: vi.fn(),
     movePaneToWorkspace: vi.fn(),
@@ -104,23 +98,10 @@ const st = (state: AgentState, source: "exact" | "estimated" = "exact", over: Pa
   ...over
 });
 const q = (question: string): AgentQuestion => ({ callId: "c1", question, header: "", options: ["Evet", "Hayır"], multiSelect: false, askedAt: 1 });
-const sub = (id: string, over: Partial<Subtask> = {}): Subtask => ({
-  id,
-  title: id,
-  prompt: `İstem ${id}`,
-  roleHint: "",
-  dependsOn: [],
-  state: "ready",
-  paneId: null,
-  attempts: 0,
-  ...over
-});
-const task = (id: string, subtasks: Subtask[]): BoardTask => ({ id, title: id, goal: "Hedef", state: "running", createdAt: 1, approvedAt: 2, subtasks });
 const LONG_QUESTION = "Bu tabloya yeni bir alan eklensin mi, yoksa mevcut yapı mıdır korunsun, karar ver lütfen";
 
 interface Opts {
   statuses?: Record<string, AgentStatus>;
-  board?: Board;
   language?: "tr" | "en";
   visible?: boolean;
 }
@@ -138,21 +119,15 @@ function setup(ws: TerminalWorkspace, opts: Opts = {}) {
       setupRuns: {}
     };
     const agents: AgentStatusValue = { statuses: o.statuses ?? {}, engines: [], now: NOW, answer: vi.fn(async () => ({ ok: true as const })) };
-    const boards: BoardContextValue = {
-      boards: o.board ? { [ws.id]: o.board } : {},
-      command: vi.fn(async (): Promise<BoardCommandResult> => ({ ok: true }))
-    };
     return (
       <LanguageProvider language={o.language ?? "tr"}>
         <TerminalStoreContext.Provider value={store}>
           <AgentStatusContext.Provider value={agents}>
-            <BoardContext.Provider value={boards}>
-              {o.visible === undefined ? (
-                <OfficeView workspace={ws} onAddAgent={onAddAgent} />
-              ) : (
-                <OfficeView workspace={ws} onAddAgent={onAddAgent} visible={o.visible} />
-              )}
-            </BoardContext.Provider>
+            {o.visible === undefined ? (
+              <OfficeView workspace={ws} onAddAgent={onAddAgent} />
+            ) : (
+              <OfficeView workspace={ws} onAddAgent={onAddAgent} visible={o.visible} />
+            )}
           </AgentStatusContext.Provider>
         </TerminalStoreContext.Provider>
       </LanguageProvider>
@@ -287,14 +262,11 @@ describe("OfficeView — etkileşim", () => {
     expect(document.activeElement).toBe(buttons[1]);
   });
 
-  it("aria-label: soru metni ve alt görev başlığını ekran okuyucuya ulaştırıyor", () => {
-    const title = "Siparis tablosuna alan ekle";
+  it("aria-label: soru metni ekran okuyucuya ulaştırıyor", () => {
     setup(workspace([agentPane("p1"), agentPane("p2")]), {
-      statuses: { p1: st("asking", "exact", { question: q("Devam edilsin mi?") }) },
-      board: { workspaceId: "a", tasks: [task("t", [sub("x", { title, state: "running", paneId: "p2" })])] }
+      statuses: { p1: st("asking", "exact", { question: q("Devam edilsin mi?") }) }
     });
     expect(seat("p1").getAttribute("aria-label")).toBe("Ajan p1, Soru soruyor, Devam edilsin mi?");
-    expect(seat("p2").getAttribute("aria-label")).toContain(title);
   });
 
   it("seçim: odaktaki ajanın etiketi lime çerçeveli, ötekinde yok; kırpılan adda title", () => {
@@ -338,16 +310,7 @@ describe("OfficeView — durum", () => {
     expect(seat("p2").querySelector("[data-office-chip]")?.getAttribute("title")).toBeNull();
   });
 
-  it("alt görev: en çok 40 karakter, title tam metin; görevsiz ajanda ve pano yokken satır yok", () => {
-    const title = "Sipariş tablosuna iade nedeni alanını ekle ve testleri yaz";
-    setup(workspace([agentPane("p1"), agentPane("p2")]), {
-      board: { workspaceId: "a", tasks: [task("t", [sub("x", { title, state: "running", paneId: "p1" })])] }
-    });
-    const row = seat("p1").querySelector("[data-office-task]") as HTMLElement;
-    expect(Array.from(row.textContent ?? "")).toHaveLength(40);
-    expect(row.getAttribute("title")).toBe(title);
-    expect(seat("p2").querySelector("[data-office-task]")).toBeNull();
-    cleanup();
+  it("pano kaldırıldı: data-office-task hiç gösterilmiyor", () => {
     setup(workspace([agentPane("p1")]));
     expect(document.querySelector("[data-office-task]")).toBeNull();
   });
@@ -385,27 +348,6 @@ describe("OfficeView — hareket", () => {
     expect(fitOf(100000, 100000)).toBe(ZOOMS[ZOOMS.length - 1]);
   });
 
-  it("ışın: alt görev yeni atanınca ~800 ms; açılışta ve hareketi azaltta yok", () => {
-    vi.useFakeTimers();
-    const board = (paneId: string | null): Board => ({ workspaceId: "a", tasks: [task("t", [sub("x", { state: "running", paneId })])] });
-    const panes = [agentPane("lead", { agent: { engine: "axet-code", role: "Lider", roleKind: "custom" } }), agentPane("p2")];
-    const { rerender } = setup(workspace(panes), { board: board("p2") });
-    expect(stage().getAttribute("data-beams")).toBe("0");
-    rerender({ board: board(null) });
-    expect(stage().getAttribute("data-beams")).toBe("0");
-    rerender({ board: board("p2") });
-    expect(stage().getAttribute("data-beams")).toBe("1");
-    expect(stage().getAttribute("data-animated")).toBe("true");
-    act(() => {
-      vi.advanceTimersByTime(900);
-    });
-    expect(stage().getAttribute("data-beams")).toBe("0");
-    cleanup();
-    reduceMotion();
-    const second = setup(workspace(panes), { board: board(null) });
-    second.rerender({ board: board("p2") });
-    expect(stage().getAttribute("data-beams")).toBe("0");
-  });
 });
 
 describe("OfficeView — İngilizce", () => {

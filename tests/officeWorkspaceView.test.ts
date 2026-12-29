@@ -11,7 +11,7 @@ const nameFor = (n: number) => `Alan ${n}`;
 
 describe("readWorkspaceView", () => {
   it("beş görünüm okunuyor; bilinmeyen ve dize olmayan atılıyor", () => {
-    expect(readWorkspaceView("board")).toBe("board");
+    expect(readWorkspaceView("files")).toBe("files");
     expect(readWorkspaceView("office")).toBe("office");
     expect(readWorkspaceView("panes")).toBe("panes");
     for (const raw of ["salon", "Office", "", 3, null, undefined, ["office"], { view: "office" }]) {
@@ -48,12 +48,12 @@ describe("indirgeyici: setWorkspaceView office", () => {
     expect(workspaceViewOf({ ...ready().workspaces[0], view: "panes" })).toBe("panes");
   });
 
-  it("office kaydediliyor ve toSaved'e giriyor; aynı değer aynı durum; board↔office; panes kaydediliyor", () => {
+  it("office kaydediliyor ve toSaved'e giriyor; aynı değer aynı durum; files↔office; panes kaydediliyor", () => {
     const s = terminalReducer(ready(), { type: "setWorkspaceView", id: "w1", view: "office" });
     expect(s.workspaces[0].view).toBe("office");
     expect(toSaved(s).workspaces[0].view).toBe("office");
     expect(terminalReducer(s, { type: "setWorkspaceView", id: "w1", view: "office" })).toBe(s);
-    expect(terminalReducer(s, { type: "setWorkspaceView", id: "w1", view: "board" }).workspaces[0].view).toBe("board");
+    expect(terminalReducer(s, { type: "setWorkspaceView", id: "w1", view: "files" }).workspaces[0].view).toBe("files");
     const panes = terminalReducer(s, { type: "setWorkspaceView", id: "w1", view: "panes" });
     expect(panes.workspaces[0].view).toBe("panes");
     expect(toSaved(panes).workspaces[0].view).toBe("panes");

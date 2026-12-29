@@ -25,7 +25,7 @@ describe("App — terminal modu bağlı", () => {
     expect(app).not.toContain("TerminalSidebar");
     expect(app).toMatch(/<AgentsScreen\s+chatActive=\{activity === "axetCode"\}/);
     expect(app).toMatch(/chat=\{\s*<AxetCodeHome/);
-    expect(app).toContain("<FlowProvider autoCapture=");
+    expect(app).toContain("<FlowProvider>");
   });
 
   it("Sohbet ve Ajanlar aynı kaba açılıyor; kap iki modda da takılı", () => {
@@ -44,10 +44,6 @@ describe("App — terminal modu bağlı", () => {
     expect(app).toContain("terminal: <AgentsModeBadge />");
   });
 
-  it("görev panosu sağlayıcısı ve bildirim dinleyicisi App'te", () => {
-    expect(app).toContain("<BoardProvider>");
-    expect(app).toMatch(/<BoardOpenListener onShow=\{[^}]*\}\s*\/>/);
-  });
 });
 
 describe("App — eski terminal paneli yok", () => {

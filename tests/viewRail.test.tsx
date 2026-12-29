@@ -36,10 +36,10 @@ function setup(view: TerminalWorkspace["view"], language: "tr" | "en" = "tr", co
 const rail = () => screen.getByRole("tablist", { name: "Görünüm" });
 
 describe("ViewRail", () => {
-  it("on bir sekme alt alta: Pano başta, Dosyalar Değişiklikler'in altında, Ofis Terminal'in altında, Bellek ve Araçlar sonda; dikey, içeriğin üstünde yüzüyor", () => {
+  it("beş sekme alt alta: Pano başta, Araçlar sonda; dikey, içeriğin üstünde yüzüyor", () => {
     setup("office");
     const labels = screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"));
-    expect(labels).toEqual(["Pano", "Raporlar", "Terminal", "Ofis", "Ajan yönetimi", "Görevler", "Değişiklikler", "Dosyalar", "Tarayıcı", "Bellek", "Araçlar"]);
+    expect(labels).toEqual(["Pano", "Terminal", "Ofis", "Dosyalar", "Araçlar"]);
     expect(rail().getAttribute("aria-orientation")).toBe("vertical");
     expect(rail().className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "absolute", "rounded-full", "hover:rounded-md"]));
     // Etiket ipucunda: her düğmenin title'ı var.
@@ -62,7 +62,7 @@ describe("ViewRail", () => {
     fireEvent.keyDown(rail(), { key: "ArrowDown" });
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "office"); // Ofis Terminal'in hemen altında (ajanlar-ofis turu)
     fireEvent.keyDown(rail(), { key: "ArrowUp" });
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "reports");
+    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "overview"); // Terminal'in bir öncesi Pano
     fireEvent.keyDown(rail(), { key: "End" });
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "tools");
     fireEvent.keyDown(rail(), { key: "Home" });
@@ -74,23 +74,14 @@ describe("ViewRail", () => {
 
   it("tık görünümü alana kaydediyor; İngilizce etiketler", () => {
     const commands = setup("panes", "en");
-    fireEvent.click(screen.getByRole("tab", { name: "Memory" }));
-    expect(commands.setWorkspaceView).toHaveBeenCalledWith("w1", "memory");
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(commands.setWorkspaceView).toHaveBeenCalledWith("w1", "files");
   });
 
   it("sayaç rozetleri: yalnız verisi olan sekmede; sayı etikette ve ipucunda; 99+ kırpma; lime değil", () => {
-    setup("office", "tr", { board: 3, changes: 120, office: 1 });
-    const board = screen.getByRole("tab", { name: "Görevler — 3 açık alt görev" });
-    expect(board.getAttribute("title")).toBe("Görevler — 3 açık alt görev");
-    expect(board.querySelector("[data-rail-count]")?.textContent).toBe("3");
-    expect(screen.getByRole("tab", { name: "Değişiklikler — 120 değişiklik incelenmeyi bekliyor" }).querySelector("[data-rail-count]")?.textContent).toBe("99+");
+    setup("office", "tr", { office: 1 });
     expect(screen.getByRole("tab", { name: "Ofis — 1 ajan soru soruyor" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Terminal" }).querySelector("[data-rail-count]")).toBeNull();
     for (const badge of document.querySelectorAll("[data-rail-count]")) expect(badge.className).not.toMatch(/accent|lime/);
-  });
-
-  it("sayaç İngilizce", () => {
-    setup("panes", "en", { board: 2 });
-    expect(screen.getByRole("tab", { name: "Tasks — 2 open subtasks" })).toBeTruthy();
   });
 });

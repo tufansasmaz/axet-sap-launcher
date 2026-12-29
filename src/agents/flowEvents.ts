@@ -1,12 +1,10 @@
 // Akış olayları (spec 2026-10-18 ajanlar-yeniden §2). Yeni arka uç yok:
-// olaylar mevcut kaynaklardan (ajan durumu, pano, Değişiklikler) iki anlık
-// görüntünün farkı olarak türetiliyor. İlk görüş TABAN sayılıyor: uygulama
-// açılırken ya da pano yüklenirken eski durumlar olay yağmuruna dönmesin.
+// olaylar mevcut kaynaklardan (ajan durumu) iki anlık görüntünün farkı olarak
+// türetiliyor. İlk görüş TABAN sayılıyor: uygulama açılırken eski durumlar
+// olay yağmuruna dönmesin.
 // Tur 4: çalışma alanı başına en çok FLOW_MAX olay, en yeni sonda; ana süreçte
 // kalıcı (flow-history), açılışta geri yükleniyor (mergeHistory).
 import type { AgentState, AgentStatus } from "../../app-electron/shared/agentTypes";
-import type { Board, SubtaskState } from "../../app-electron/shared/boardTypes";
-import type { ChangesState } from "../../app-electron/shared/changesTypes";
 
 import { FLOW_HISTORY_MAX, type FlowKind, type StoredFlowEvent } from "../../app-electron/shared/flowHistory";
 import type { LeadAct } from "../../app-electron/shared/leadCommands";
@@ -42,9 +40,6 @@ export interface FlowEvent {
   toPaneId?: string;
   /** Tur 9 ("error"): otomatik deneme bekliyor; bildirim yok (canlı, kalıcı kayda yazılmaz). */
   retrying?: boolean;
-  /** Tur 10 ("memory"): notun kimliği (geri al) ve güncelleme mi. */
-  noteId?: string;
-  updated?: boolean;
 }
 
 export type FlowInput = Omit<FlowEvent, "id">;
@@ -163,39 +158,6 @@ function foldTurns(list: FlowEvent[], inputs: readonly FlowInput[]): { list: Flo
   return { list: current, inputs: out };
 }
 
-const BOARD_KIND: Partial<Record<SubtaskState, FlowKind>> = { running: "assigned", done: "verified", failed: "failed" };
-
-export function boardEvents(prev: Board | undefined, next: Board, nameOf: (paneId: string | null) => string, at: number): FlowInput[] {
-  if (!prev) return [];
-  const before = new Map<string, SubtaskState>();
-  for (const task of prev.tasks) for (const s of task.subtasks) before.set(`${task.id}/${s.id}`, s.state);
-  const out: FlowInput[] = [];
-  for (const task of next.tasks) {
-    for (const s of task.subtasks) {
-      const was = before.get(`${task.id}/${s.id}`);
-      if (was === s.state) continue;
-      const kind = BOARD_KIND[s.state];
-      if (!kind) continue;
-      // Soru cevaplanınca iş yeniden "çalışıyor"a döner: bu yeni bir atama değil.
-      if (kind === "assigned" && (was === "asking" || was === "verifying")) continue;
-      out.push({ at, workspaceId: next.workspaceId, kind, paneId: s.paneId, name: nameOf(s.paneId), detail: s.title });
-    }
-  }
-  return out;
-}
-
-/**
- * Değişiklikler kaydı. İlk görülen durumda (önceki yok) yalnız `since`'ten
- * (oturum açılışı) sonra yazılmış kayıtlar olay: ana süreç durumu ancak
- * değişince yayınlıyor, taban için ayrıca git çalıştırılmıyor.
- */
-export function checkpointEvents(prev: ChangesState | undefined, next: ChangesState, at: number, since = Infinity): FlowInput[] {
-  const seen = new Set(prev?.checkpoints.map((c) => c.id) ?? []);
-  return next.checkpoints
-    .filter((c) => !seen.has(c.id) && (prev !== undefined || c.createdAt >= since))
-    .map((c) => ({ at, workspaceId: next.workspaceId, kind: "checkpoint" as const, paneId: c.paneId, name: c.agentName ?? "", detail: c.label }));
-}
-
 /** Alan başına en yeni FLOW_MAX olay kalır; sıra korunur. */
 function capPerWorkspace(list: FlowEvent[]): FlowEvent[] {
   const counts = new Map<string, number>();
@@ -253,8 +215,6 @@ export function toStored(list: readonly FlowEvent[], workspaceId: string): Store
       ...(e.reply ? { reply: e.reply } : {}),
       ...(typeof e.exact === "boolean" ? { exact: e.exact } : {}),
       ...(e.act ? { act: e.act } : {}),
-      ...(e.toPaneId ? { toPaneId: e.toPaneId } : {}),
-      ...(e.noteId ? { noteId: e.noteId } : {}),
-      ...(e.updated ? { updated: true } : {})
+      ...(e.toPaneId ? { toPaneId: e.toPaneId } : {})
     }));
 }

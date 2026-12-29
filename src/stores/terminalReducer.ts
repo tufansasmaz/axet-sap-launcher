@@ -11,13 +11,10 @@ import {
   cleanPaneTitle,
   firstFreeWorkspaceNumber,
   isTerminalPaneColor,
-  readVerifyCommands,
   readWorkspaceView
 } from "../../app-electron/shared/terminalLayout";
 import { AGENT_ROLE_MAX, LEGACY_AXET_AGENT } from "../../app-electron/shared/agentTypes";
 import type { ShellAgentRecord } from "../../app-electron/shared/types";
-import { readBrowserUrl } from "../../app-electron/shared/browserLogic";
-import { isMemoryKey, withMemoryKey } from "../../app-electron/shared/memoryLogic";
 import {
   equalizeSplit,
   fromLegacy,
@@ -256,14 +253,11 @@ function fromSaved(saved: SavedTerminalWorkspace): TerminalWorkspace {
   // Ağaçsız eski kayıt: normalizeLayout `fromLegacy`'ye düşüyor.
   const layout = normalizeLayout(saved.layout, ids.filter((id) => !hidden.has(id)));
   const view = readWorkspaceView(saved.view);
-  const browserUrl = readBrowserUrl(saved.browserUrl);
   return {
     ...emptyWorkspace(saved.id, saved.name),
     ...(saved.root ? { root: saved.root } : {}),
     ...(saved.sap ? { sap: saved.sap } : {}),
-    ...(saved.verify?.length ? { verify: [...saved.verify] } : {}),
     ...(view ? { view } : {}),
-    ...(browserUrl ? { browserUrl } : {}),
     panes: saved.panes.map((p) => ({
       id: p.id,
       kind: p.kind,
@@ -345,13 +339,7 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
       // Ajan bölmesi tanımsız eklenmiyor: hangi motorun başlayacağı belli değil.
       if (action.kind === "agent" && !action.agent) return state;
       const title = cleanPaneTitle(action.title);
-      // Kalıcı bellek (spec 2026-10-18 ajan-bellegi §2): anahtar addan, bütün alanlarda tekil.
-      const agent =
-        action.kind === "agent" && action.agent
-          ? action.memory === true
-            ? withMemoryKey(action.agent, title ?? action.agent.engine, state.workspaces)
-            : action.agent
-          : undefined;
+      const agent = action.kind === "agent" && action.agent ? action.agent : undefined;
       const pane: TerminalPane = {
         id: action.paneId,
         kind: action.kind,
@@ -378,26 +366,17 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
     case "shellAgentStarted": {
       const found = findPane(state, action.paneId);
       if (!found || found.pane.kind === "agent" || found.pane.launched || found.pane.run.state !== "running") return state;
-      // Tur 13: bölmenin kalıcı kaydı (Rol ver) varsa rol ve bellek ondan.
+      // Tur 13: bölmenin kalıcı kaydı (Rol ver) varsa rol ondan.
       const record = found.pane.shellAgent;
-      const agent = record
-        ? { ...action.agent, ...(record.role ? { role: record.role } : {}), ...(record.memory ? { memory: record.memory } : {}) }
-        : action.agent;
+      const agent = record?.role ? { ...action.agent, role: record.role } : action.agent;
       return replaceWorkspace(state, patchPane(found.workspace, action.paneId, { launched: true, agent }));
     }
     case "setShellAgent": {
-      // Tur 13: kabuk bölmesine rol/bellek. Anahtar bir kez türetiliyor; bellek
-      // kapatılınca kayıttan düşüyor (dosya diskte kalır). Boş rol + kapalı bellek → kayıt yok.
+      // Tur 13: kabuk bölmesine rol. Boş rol → kayıt yok.
       const found = findPane(state, action.paneId);
       if (!found || found.pane.kind === "agent") return state;
       const role = action.role.replace(/\s+/g, " ").trim().slice(0, AGENT_ROLE_MAX).trim();
-      const previous = found.pane.shellAgent?.memory ?? (found.pane.launched ? found.pane.agent?.memory : undefined);
-      const memory = action.memory
-        ? isMemoryKey(previous)
-          ? previous
-          : withMemoryKey({ engine: found.pane.agent?.engine ?? "axet-code", role: "", roleKind: "custom" }, found.pane.title ?? found.pane.kind, state.workspaces).memory
-        : undefined;
-      const record: ShellAgentRecord | undefined = role || memory ? { role, ...(memory ? { memory } : {}) } : undefined;
+      const record: ShellAgentRecord | undefined = role ? { role } : undefined;
       let next: TerminalWorkspace = {
         ...found.workspace,
         panes: found.workspace.panes.map((p) => {
@@ -407,8 +386,7 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
         })
       };
       if (found.pane.launched && found.pane.agent) {
-        const { memory: _m, ...base } = found.pane.agent;
-        next = updatePane(next, action.paneId, { agent: { ...base, role, ...(memory ? { memory } : {}) } });
+        next = updatePane(next, action.paneId, { agent: { ...found.pane.agent, role } });
       }
       return replaceWorkspace(state, next);
     }
@@ -585,15 +563,6 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
       delete next.sap;
       return replaceWorkspace(state, { ...next, ...(root ? { root } : {}), ...(sap ? { sap } : {}) });
     }
-    case "setWorkspaceVerify": {
-      const workspace = state.workspaces.find((w) => w.id === action.id);
-      if (!workspace) return state;
-      const verify = readVerifyCommands(action.verify);
-      if (JSON.stringify(workspace.verify ?? []) === JSON.stringify(verify)) return state;
-      const next = { ...workspace };
-      delete next.verify;
-      return replaceWorkspace(state, verify.length ? { ...next, verify } : next);
-    }
     case "setWorkspaceView": {
       const workspace = state.workspaces.find((w) => w.id === action.id);
       // Bilinmeyen değer: kayıtta görünüm yok, yani varsayılan Ofis (ajanlar-yeniden §2).
@@ -602,23 +571,6 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
       const next = { ...workspace };
       delete next.view;
       return replaceWorkspace(state, view ? { ...next, view } : next);
-    }
-    case "setWorkspaceBrowserUrl": {
-      const workspace = state.workspaces.find((w) => w.id === action.id);
-      // Son adres (spec 2026-10-18 tarayici §2, §5): yalniz http/https, ≤ 2048,
-      // kimlik bilgisi yok; degilse kayit degismiyor.
-      const url = readBrowserUrl(action.url);
-      if (!workspace || !url || workspace.browserUrl === url) return state;
-      return replaceWorkspace(state, { ...workspace, browserUrl: url });
-    }
-    case "enablePaneMemory": {
-      // Belleği etkinleştir (spec 2026-10-18 ajan-bellegi §4): anahtar bir kez
-      // türetiliyor; açıksa ya da ad sonradan değiştiyse dokunulmuyor (dosya aynı kalır).
-      const found = findPane(state, action.paneId);
-      const agent = found?.pane.kind === "agent" ? found.pane.agent : undefined;
-      if (!found || !agent || isMemoryKey(agent.memory)) return state;
-      const next = withMemoryKey(agent, found.pane.title ?? agent.engine, state.workspaces);
-      return replaceWorkspace(state, updatePane(found.workspace, action.paneId, { agent: next }));
     }
   }
 }
@@ -685,9 +637,7 @@ export function toSaved(state: TerminalState): { workspaces: SavedTerminalWorksp
       minimized: minimizedOf(w).map((m) => ({ paneId: m.paneId, home: m.home })),
       ...(w.root ? { root: w.root } : {}),
       ...(w.sap ? { sap: w.sap } : {}),
-      ...(w.verify?.length ? { verify: w.verify } : {}),
-      ...(w.view ? { view: w.view } : {}),
-      ...(w.browserUrl ? { browserUrl: w.browserUrl } : {})
+      ...(w.view ? { view: w.view } : {})
     })),
     activeId: state.activeWorkspaceId
   };

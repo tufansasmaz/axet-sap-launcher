@@ -58,28 +58,6 @@ describe("eklenen: sapConnectOpen (SAP bağlanınca nerede açılsın)", () => {
   });
 });
 
-describe("eklenen: agentMemoryDigest (ajan başlangıç bellek özeti)", () => {
-  it("varsayılan açık (bugünkü davranış)", async () => {
-    expect((await store(null)).loadConfig().agentMemoryDigest).toBe(true);
-    vi.resetModules();
-    expect((await store({ agentMemoryDigest: "hayır" })).loadConfig().agentMemoryDigest).toBe(true);
-  });
-  it("kapatılan değer korunuyor", async () => {
-    expect((await store({ agentMemoryDigest: false })).loadConfig().agentMemoryDigest).toBe(false);
-  });
-});
-
-describe("agentMemoryDigest bağlantısı (kaynak düzeyi)", () => {
-  // Tur 13: kullanıcının "Kimlik ve kurallar"ı önde ve ayardan bağımsız; not özeti yine ayara bağlı.
-  it("bildirimcinin özeti ayar kapalıyken boş dize", async () => {
-    const { readFileSync: read } = await import("node:fs");
-    const main = read(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8").replace(/\r\n/g, "\n");
-    expect(main).toMatch(/digest: \(workspaceId, paneId\) =>\s*\[rulesDigest\([^\]]*\), loadConfig\(\)\.agentMemoryDigest === false \? "" : memoryDigest\(/);
-    // kucukler-3: Genel notlar da aynı ayar kapsamında, aynı toplam sınırla.
-    expect(main).toContain("memoryDigest(notesStore.list(workspaceId), paneId, DIGEST_MAX, notesStore.list(GENERAL_MEMORY_ID))");
-  });
-});
-
 describe("eklenen (Tur 7): lider ekip ayarları", () => {
   it("varsayılan: ekip kurabilir, onay kapalı, sınır 4", async () => {
     const cfg = (await store(null)).loadConfig();
@@ -142,14 +120,6 @@ describe("eklenen (Tur 8): axet-code açılış seçimi", () => {
     const main = read(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8").replace(/\r\n/g, "\n");
     expect(main).toMatch(/axetAutoSetup: \(\) => axetAutoSetupPrefs\(loadConfig\(\)\)/);
     expect(main).toContain('mainWindow.webContents.send("agents:autoSetup"');
-  });
-});
-
-describe("Tur 10: memoryAutoCapture (konuşmadan belleğe otomatik not)", () => {
-  it("varsayılan açık; yalnız false kapatıyor", async () => {
-    expect((await store(null)).loadConfig().memoryAutoCapture).toBe(true);
-    expect((await store({ memoryAutoCapture: "hayır" })).loadConfig().memoryAutoCapture).toBe(true);
-    expect((await store({ memoryAutoCapture: false })).loadConfig().memoryAutoCapture).toBe(false);
   });
 });
 

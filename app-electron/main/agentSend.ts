@@ -3,16 +3,16 @@
 // girdi → alan → ajan uygun mu (tarayıcının kapısı) → istem → Enter sonucu.
 // Reddedilen istem yeniden denenmiyor; günlükte yalnız sonuç (içerik yok).
 import type { AgentPromptResult } from "./agentMonitor";
-import { isBoardId } from "../shared/boardCommands";
-import { browserAgentGate, type BrowserAgentPresence } from "../shared/browserLogic";
 import { agentMessagePrompt, type AgentSendFailure, type AgentSendResult } from "../shared/agentMessage";
+
+const VALID_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
+const isValidId = (v: unknown): v is string => typeof v === "string" && VALID_ID.test(v);
 
 /** Enter sonucunun en çok bekleneceği süre (bkz. browserSend PROMPT_SETTLE_TIMEOUT_MS). */
 export const AGENT_SEND_SETTLE_MS = 2_000;
 
 export interface AgentSenderDeps {
   workspace(id: string): boolean;
-  agent(workspaceId: string, paneId: string): BrowserAgentPresence | null;
   /** agentMonitor.sendPrompt sözleşmesi: "ok" ise onSettled tam bir kez gelir. */
   sendPrompt(paneId: string, text: string, onSettled: (outcome: "sent" | "aborted") => void): AgentPromptResult;
   log(tag: string, fields: Record<string, string | number | boolean>): void;
@@ -46,11 +46,9 @@ export function createAgentSender(deps: AgentSenderDeps): AgentSender {
   return {
     async send(workspaceId, paneId, text) {
       const line = agentMessagePrompt(text);
-      if (!isBoardId(workspaceId) || !isBoardId(paneId) || line === null) return fail("invalid");
+      if (!isValidId(workspaceId) || !isValidId(paneId) || line === null) return fail("invalid");
       try {
         if (!deps.workspace(workspaceId)) return fail("noWorkspace");
-        const gate = browserAgentGate(deps.agent(workspaceId, paneId));
-        if (gate) return fail(gate as AgentSendFailure);
         let settle: (outcome: "sent" | "aborted" | "timeout") => void = () => {};
         const settled = new Promise<"sent" | "aborted" | "timeout">((resolve) => {
           settle = resolve;

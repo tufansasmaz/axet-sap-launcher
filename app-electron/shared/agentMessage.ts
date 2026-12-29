@@ -3,14 +3,10 @@
 // ajana gider: ilk karakter hiçbir zaman `!` (kabuk kipi) ya da `/` (motor
 // komutu) olmaz. Gövde kendisi de `!` ile başlayamaz; denetim karakteri,
 // satır sonu ya da 2000'i aşan metin reddedilir (sessizce kırpılmaz).
-import type { BrowserSendFailure } from "./browserLogic";
-
 export const AGENT_MESSAGE_MAX = 2_000;
 
-export type AgentSendFailure = Extract<
-  BrowserSendFailure,
-  "invalid" | "noWorkspace" | "noAgent" | "notRunning" | "busy" | "asking" | "typing" | "writeFailed" | "notSubmitted"
->;
+export type AgentSendFailure =
+  | "invalid" | "noWorkspace" | "noAgent" | "notRunning" | "busy" | "asking" | "typing" | "writeFailed" | "notSubmitted";
 
 export type AgentSendResult = { ok: true } | { ok: false; reason: AgentSendFailure };
 

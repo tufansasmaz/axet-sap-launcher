@@ -1,7 +1,5 @@
 // Piksel ofisin zamanlaması (spec 2026-10-18 ajanlar-yeniden §2b, §3). SAF:
-// ~4 fps kare saati, pano dağıtımında liderden ajana ışın, liderin kısa
-// "konuşma" balonu, panonun lideri ofiste mi.
-import type { Board } from "../../app-electron/shared/boardTypes";
+// ~4 fps kare saati, liderden ajana ışın, liderin kısa "konuşma" balonu.
 import type { TerminalPane } from "../stores/terminalTypes";
 
 export const FRAME_MS = 250;
@@ -37,11 +35,6 @@ const LEADER = /(^|[^\p{L}])(lider|lideri|leader|lead)([^\p{L}]|$)/iu;
 /** Rolü lider olan ilk ajan; yoksa null. */
 export function leaderPane(panes: readonly TerminalPane[]): string | null {
   return panes.find((p) => LEADER.test(p.agent?.role ?? ""))?.id ?? null;
-}
-
-/** Panonun lideri iş başında mı: planlıyor, onay bekliyor ya da görev yürüyor. */
-export function boardLeadActive(board: Board | undefined): boolean {
-  return !!board?.tasks.some((t) => t.planning || t.state === "running" || t.state === "awaitingApproval");
 }
 
 /** Bresenham: uçlar dahil, aralıksız piksel dizisi. */
