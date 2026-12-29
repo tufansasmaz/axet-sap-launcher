@@ -289,6 +289,29 @@ describe("AddAgentDialog", () => {
     expect("memory" in onAdd.mock.calls[0][0]).toBe(false);
   });
 
+  it("M6 bug: rol adımında her zaman yalnız bir kart seçili (Lider + Kendin yaz eş zamanlı seçili görünmüyor)", async () => {
+    renderDialog();
+    await flush();
+    // step 1: Claude Code (non-axet-code motor seçimi)
+    fireEvent.click(within(engineGroup()).getByRole("radio", { name: "Claude Code" }));
+    // 1→2: rol kartları
+    await advanceStep();
+    const roleGroup = screen.getByRole("radiogroup", { name: "Rol" });
+    const cards = within(roleGroup).getAllByRole("radio");
+    // Başlangıçta yalnız "Kendin yaz" seçili olmalı (rolPick = CUSTOM_ROLE varsayılanı)
+    const checkedInit = cards.filter((c) => c.getAttribute("aria-checked") === "true");
+    expect(checkedInit).toHaveLength(1);
+    expect(checkedInit[0].textContent).toContain("Kendin yaz");
+    // Lider kartı seçili OLMAMALI (bg-[var(--status-warning-bg)] kaldırıldı, aria-checked false)
+    const leadCard = within(roleGroup).getByRole("radio", { name: /Lider/ });
+    expect(leadCard.getAttribute("aria-checked")).toBe("false");
+    // Lider kartına tıklayınca yalnız o seçili olmalı
+    fireEvent.click(leadCard);
+    const checkedAfter = within(roleGroup).getAllByRole("radio").filter((c) => c.getAttribute("aria-checked") === "true");
+    expect(checkedAfter).toHaveLength(1);
+    expect(checkedAfter[0].textContent).toContain("Lider");
+  });
+
 });
 
 // TDD: Çok adımlı sihirbaz — M6 (Ajan ekleme yeniden tasarımı).

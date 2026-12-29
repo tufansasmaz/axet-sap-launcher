@@ -574,7 +574,8 @@ export function createTeamLead(deps: TeamLeadDeps): TeamLead {
         roleKind: role.preset ? "preset" : "custom",
         leaderPaneId: caller.paneId,
         leaderEngine: me.engine,
-        engine: (cmd.engine as AgentEngineId | null) ?? null
+        engine: (cmd.engine as AgentEngineId | null) ?? null,
+        ...(cmd.model ? { model: cmd.model } : {})
       });
       if (!opened.ok) {
         deps.log("ekip.lider.ac", { sonuc: opened.reason });
@@ -582,7 +583,8 @@ export function createTeamLead(deps: TeamLeadDeps): TeamLead {
       }
       spawned.set(paneId, caller.paneId);
       const instead = prevFailed ? ` · ${prevFailed.id} yerine` : "";
-      deps.relay({ workspaceId: ws, paneId: caller.paneId, name: caller.name, detail: `${name} (${role.label})${instead}`, act: "spawn", toPaneId: paneId });
+      const modelTag = cmd.model ? `, ${cmd.model}` : "";
+      deps.relay({ workspaceId: ws, paneId: caller.paneId, name: caller.name, detail: `${name} (${role.label}${modelTag})${instead}`, act: "spawn", toPaneId: paneId });
       deps.log("ekip.lider.ac", { sonuc: "tamam", motor: opened.engine });
       // Kayıt (terminal açıldı, izleyici tanıdı) beklenir; gelmezse görev yine kuyrukta.
       const until = deps.now() + SPAWN_REGISTER_MS;
@@ -596,7 +598,7 @@ export function createTeamLead(deps: TeamLeadDeps): TeamLead {
       }
       const setup = ready?.detail === AXET_SETUP_DETAIL ? " Ajan acilista arac secimi bekliyor: kullanici terminalde secmeli." : "";
       const late = ready ? "" : " Ajan henuz hazir degil (terminal aciliyor).";
-      return json(200, { ok: true, text: `Ajan acildi: ${name} (${role.label}, ${opened.engine}).${late}${setup}${taskLine}`, name, engine: opened.engine });
+      return json(200, { ok: true, text: `Ajan acildi: ${name} (${role.label}, ${opened.engine}${modelTag}).${late}${setup}${taskLine}`, name, engine: opened.engine });
     } finally {
       const left = (pending.get(ws) ?? 1) - 1;
       if (left > 0) pending.set(ws, left);

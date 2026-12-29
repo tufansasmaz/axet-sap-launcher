@@ -32,6 +32,26 @@ describe("parseLeadArgs", () => {
     expect(r).toMatchObject({ cmd: "spawn", role: "test", task: "basit bir test yaz", engine: null, name: "" });
   });
 
+  it("spawn: --model geçerli değer eşlenmiş model olarak dönüyor", () => {
+    const r = parseLeadArgs(["spawn", "--rol", "Gelistirici", "--model", "claude-sonnet-4-6"]);
+    expect(r).toMatchObject({ cmd: "spawn", role: "developer", model: "claude-sonnet-4-6" });
+  });
+
+  it("spawn: --model güvensiz değer (boşluk/kabuk karakteri) yoksayılıyor", () => {
+    const r1 = parseLeadArgs(["spawn", "--rol", "Gelistirici", "--model", "my model"]);
+    expect(r1).toMatchObject({ cmd: "spawn", model: undefined });
+    const r2 = parseLeadArgs(["spawn", "--rol", "Gelistirici", "--model", "x;y"]);
+    expect(r2).toMatchObject({ cmd: "spawn", model: undefined });
+    // - ile başlayan değer isSafeArg kontrolünde reddedilir
+    const r3 = parseLeadArgs(["spawn", "--rol", "Gelistirici", "--model", "-y"]);
+    expect(r3).toMatchObject({ cmd: "spawn", model: undefined });
+  });
+
+  it("spawn: --model olmadığında model undefined", () => {
+    const r = parseLeadArgs(["spawn", "--rol", "Gelistirici"]);
+    expect(r).toMatchObject({ cmd: "spawn", model: undefined });
+  });
+
   it("spawn rolsüz: kullanım hatası", () => {
     expect(parseLeadArgs(["spawn", "--ad", "x"])).toHaveProperty("error");
   });
