@@ -1,6 +1,5 @@
 import { BrowserWindow, session as electronSession, type Cookie } from "electron";
 import { verifyWithCookies } from "./adtDiscovery";
-import { isFlowSandboxWindow } from "./flowSandbox";
 import { allowedAutofillOrigins, autofillDecision, firstHopOrigin, samlCertVerdict } from "./samlPolicy";
 
 // ============================================================================
@@ -393,7 +392,7 @@ export async function performSamlLogin(opts: SamlLoginOptions): Promise<SamlLogi
     show: false,
     // Gizli flow sandbox penceresi ebeveyn olamaz: giriş penceresi görünmez
     // bir pencereye bağlanırdı.
-    parent: BrowserWindow.getAllWindows().find((w) => !isFlowSandboxWindow(w)) ?? undefined,
+    parent: BrowserWindow.getAllWindows()[0] ?? undefined,
     autoHideMenuBar: true,
     title: "SAP SAML SSO",
     webPreferences: {

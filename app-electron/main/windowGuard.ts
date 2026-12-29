@@ -19,7 +19,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { App, Session, Shell, WebContents } from "electron";
+import type { App, Session, Shell } from "electron";
 
 export interface AppOrigin {
   // Paketlenmiş renderer'ın klasörü (dist). Ana sayfa bunun altındaki index.html.
@@ -100,9 +100,6 @@ export interface WindowGuardDeps {
   shell: Pick<Shell, "openExternal">;
   defaultSession: () => Session;
   origin: AppOrigin;
-  // Flow sandbox penceresi kendi korumalarını kuruyor (flowSandbox.ts);
-  // oradan gelen hiçbir URL sistem tarayıcısına da gitmemeli.
-  isFlowSandbox: (contents: WebContents) => boolean;
   log?: (event: string, detail: Record<string, string>) => void;
 }
 
@@ -114,11 +111,9 @@ export function installWindowGuards(deps: WindowGuardDeps): void {
     });
 
     // Her webContents için: yeni pencere HİÇBİR ZAMAN açılmıyor. http(s) ve
-    // mailto bağlantıları sistem tarayıcısına/posta istemcisine devrediliyor;
-    // böylece Node-RED'in "yeni sekmede aç"ı gibi meşru istekler de
-    // kaybolmuyor, ama preload'u devralan bir çocuk pencere asla doğmuyor.
+    // mailto bağlantıları sistem tarayıcısına/posta istemcisine devrediliyor.
     contents.setWindowOpenHandler(({ url }) => {
-      if (!deps.isFlowSandbox(contents) && isExternalOpenAllowed(url)) {
+      if (isExternalOpenAllowed(url)) {
         deps.shell.openExternal(url).catch(() => undefined);
       } else {
         deps.log?.("pencere-reddedildi", { url: url.slice(0, 200) });
