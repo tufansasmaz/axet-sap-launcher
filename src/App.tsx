@@ -14,6 +14,9 @@ import type {
   UpdateStatus
 } from "../app-electron/shared/types";
 import TitleBar from "./components/TitleBar";
+import DashboardScreen from "./dashboard/DashboardScreen";
+import NotificationPanel from "./notifications/NotificationPanel";
+import { pushNotification } from "./notifications/notificationCenter";
 import Sidebar from "./shell/Sidebar";
 import { listModeOf, isSidebarMode, type Activity, type SidebarMode } from "./shell/activity";
 import { useShellShortcuts } from "./shell/useShellShortcuts";
@@ -91,11 +94,36 @@ interface Selection {
 let toastSeq = 0;
 const CONNECTIVITY_SCAN_CONCURRENCY = 5;
 
+const ACTIVITY_STORAGE_KEY = "ntt-last-activity";
+
+/** localStorage'dan son aktiviteyi oku. İlk açılış (kayıt yok) → "dashboard". */
+function loadSavedActivity(): Activity {
+  try {
+    const saved = localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    if (!saved) return "dashboard"; // İlk açılış.
+    // Geçerli bir Activity değeri mi?
+    const VALID: Activity[] = ["dashboard", "axetCode", "sapLauncher", "terminal", "apps", "readiness", "sapGuiScripting", "axetFlows", "axetFlowsLive"];
+    return (VALID as string[]).includes(saved) ? (saved as Activity) : "dashboard";
+  } catch {
+    return "dashboard";
+  }
+}
+
 export default function App() {
-  const [activity, setActivity] = useState<Activity>("axetCode");
+  const [activity, setActivityState] = useState<Activity>(loadSavedActivity);
+
+  // localStorage'a yaz ve state'i güncelle.
+  const setActivity = useCallback((next: Activity) => {
+    setActivityState(next);
+    try { localStorage.setItem(ACTIVITY_STORAGE_KEY, next); } catch { /* ignore */ }
+  }, []);
+
   // Kenar çubuğunun ortasında duran liste. Hazırlık açılınca son modunki
   // kalıyor (spec §6.2), bu yüzden son mod ayrıca tutuluyor.
-  const [lastListMode, setLastListMode] = useState<SidebarMode>("axetCode");
+  const [lastListMode, setLastListMode] = useState<SidebarMode>(() => {
+    const a = loadSavedActivity();
+    return isSidebarMode(a) ? a : "axetCode";
+  });
   useEffect(() => {
     if (isSidebarMode(activity)) setLastListMode(activity);
   }, [activity]);
@@ -491,8 +519,19 @@ export default function App() {
   // Mount'ta bir kez çekiliyor — pencere açılmadan önce gelen istek kaybolmasın.
   useEffect(() => {
     window.api.getSapWriteState().then(setSapWriteState);
-    return window.api.onSapWriteChanged(setSapWriteState);
-  }, []);
+    return window.api.onSapWriteChanged((state) => {
+      setSapWriteState(state);
+      // Bildirim merkezi: bekleyen yazma isteği gelince bildir.
+      if (state.pending.length > 0) {
+        pushNotification(
+          "sapWritePending",
+          t("notifications.sapWritePending", { count: state.pending.length }),
+          "sapLauncher",
+          "sap-write-pending"
+        );
+      }
+    });
+  }, [t]);
 
   // `updateStatus.phase`'e göre modal modu türetiliyor — kullanıcı "Daha
   // Sonra" dediyse (`dismissedUpdateVersion`) AYNI sürüm için modal bir daha
@@ -1043,7 +1082,13 @@ export default function App() {
         />
         <TeamLeadListener />
         <div className="flex h-screen flex-col overflow-hidden">
-        <TitleBar context={activeContext} onShowSystem={handleShowActiveSystem} onClearSap={handleClearActiveSap} onFocusSap={handleFocusSap} />
+        <TitleBar
+          context={activeContext}
+          onShowSystem={handleShowActiveSystem}
+          onClearSap={handleClearActiveSap}
+          onFocusSap={handleFocusSap}
+          notificationBell={<NotificationPanel onNavigate={setActivity} />}
+        />
         <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
             mode={listMode}
@@ -1158,7 +1203,13 @@ export default function App() {
             }
           />
         </div>
-        {activity === "axetCode" || activity === "terminal" ? null : activity === "apps" ? (
+        {activity === "axetCode" || activity === "terminal" ? null : activity === "dashboard" ? (
+          <DashboardScreen
+            sapWriteState={sapWriteState}
+            activeSystems={activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])}
+            onGoToMode={setActivity}
+          />
+        ) : activity === "apps" ? (
           <AppsScreen
             active={activity === "apps"}
             systems={activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])}

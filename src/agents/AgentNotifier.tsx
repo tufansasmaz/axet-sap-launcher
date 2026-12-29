@@ -10,6 +10,7 @@ import { useTerminalStore } from "../stores/terminalStoreContext";
 import type { ToastMsg } from "../components/Toast";
 import { useFlow } from "./flowContext";
 import { noticePlan, noticeText, noticeTone } from "./agentNotices";
+import { pushNotification, type NotificationKind } from "../notifications/notificationCenter";
 
 export const NOTICE_SHORT_MS = 2_500;
 export const NOTICE_LONG_MS = 7_000;
@@ -48,6 +49,12 @@ export default function AgentNotifier({
           ctx.current.commands.revealPane(notice.paneId);
         }
       });
+      // Bildirim merkezi: kalıcı kayıt (toast geçici, bu kalıcı).
+      const kindMap: Record<string, NotificationKind> = { asked: "agentAsking", finished: "agentDone", error: "agentError" };
+      const nkind = kindMap[notice.kind];
+      if (nkind) {
+        pushNotification(nkind, noticeText(notice, c.t), "terminal", `${notice.paneId}:${notice.kind}`);
+      }
     }
     if (unread) addUnread(unread);
     dropNotices(notices.map((n) => n.key));
