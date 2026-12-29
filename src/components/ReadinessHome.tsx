@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, CheckCircle2, ChevronRight, ClipboardList, Eye, Loader2, Sparkles, Stethoscope } from "lucide-react";
 import type { AppConfig, DoctorReport, SkillProfile } from "../../app-electron/shared/types";
@@ -92,6 +92,18 @@ export default function ReadinessHome({
 
   const doctorIssues = localDoctorReport ? doctorIssueCount(localDoctorReport.rows) : null;
 
+  // Ayrıntılar bölümü açık/kapalı. Varsayılan: açık.
+  // Tüm adımlar ilk kez tamamlandığında otomatik kapanır — kullanıcı yeniden açabilir.
+  const [showDetails, setShowDetails] = useState(true);
+  const hasAutoCollapsedRef = useRef(false);
+  const allStepsDone = readinessSteps.length > 0 && readinessSteps.every((s) => s.done);
+  useEffect(() => {
+    if (allStepsDone && !hasAutoCollapsedRef.current) {
+      hasAutoCollapsedRef.current = true;
+      setShowDetails(false);
+    }
+  }, [allStepsDone]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Başlık şeridi SAP Launcher ekranıyla aynı deri (`bg-sidebar`, `py-2.5`,
@@ -137,11 +149,24 @@ export default function ReadinessHome({
             />
           )}
 
-          <h2 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          {/* Ayrıntılar geçiş düğmesi — adımlar tamam olunca otomatik kapanır;
+              kullanıcı her zaman tekrar açabilir. */}
+          <button
+            type="button"
+            aria-expanded={showDetails}
+            aria-controls="readiness-details"
+            onClick={() => setShowDetails((p) => !p)}
+            className="flex items-center gap-1.5 px-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-400"
+          >
+            <ChevronRight
+              size={12}
+              className={`transition-transform ${showDetails ? "rotate-90" : ""}`}
+              aria-hidden
+            />
             {t("readiness.sectionDetails")}
-          </h2>
+          </button>
 
-          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+          <div id="readiness-details" hidden={!showDetails} className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
               <Card
                 icon={Stethoscope}
