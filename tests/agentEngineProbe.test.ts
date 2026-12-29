@@ -81,31 +81,39 @@ describe("axet-code ajan listesi", () => {
 
   it("komut -c ile klasörde çalışıyor; okunamazsa yerleşik beş ajan", async () => {
     const run = vi.fn(async () => FIXTURE);
-    expect((await listAxetAgents("C:\\proje", run)).length).toBe(5);
+    expect((await listAxetAgents("C:\\proje", run, "1.6.1")).length).toBe(5);
     expect(run).toHaveBeenCalledWith(["agent", "list", "--json", "--trust-project", "-c", "C:\\proje"]);
-    expect(await listAxetAgents("", vi.fn(async () => null))).toEqual(BUILTIN_AXET_AGENTS);
+    expect(await listAxetAgents("", vi.fn(async () => null), "1.6.1")).toEqual(BUILTIN_AXET_AGENTS);
     const failing = vi.fn(async () => {
       throw new Error("x");
     });
-    expect(await listAxetAgents("C:\\p", failing)).toEqual(BUILTIN_AXET_AGENTS);
+    expect(await listAxetAgents("C:\\p", failing, "1.6.1")).toEqual(BUILTIN_AXET_AGENTS);
     expect(BUILTIN_AXET_AGENTS.map((a) => a.name)).toEqual(["coder", "task", "guide", "security", "agent-builder"]);
   });
 
   it("klasör boşsa -c verilmiyor", async () => {
     const run = vi.fn(async () => "[]");
-    await listAxetAgents("  ", run);
+    await listAxetAgents("  ", run, "1.6.1");
     expect(run).toHaveBeenCalledWith(["agent", "list", "--json"]);
   });
 
-  it("cwd varsa --trust-project agent list komutuna ekleniyor; boşta eklenmiyor (1.6.1)", async () => {
-    // RED: --trust-project henüz eklenmediği için bu test başarısız olmalı.
+  it("--trust-project yalnız 1.6.0+ sürümde ekleniyor; eski/bilinmeyen sürümde eklenmiyor", async () => {
+    // 1.6.1 ile cwd varsa --trust-project ekleniyor
     const run = vi.fn(async () => "[]");
-    await listAxetAgents("C:\\proje", run);
+    await listAxetAgents("C:\\proje", run, "1.6.1");
     expect(run).toHaveBeenCalledWith(expect.arrayContaining(["--trust-project"]));
-    // Boş cwd'de --trust-project yok
+    // 1.5.1 ile cwd varsa --trust-project EKLENMİYOR
     const run2 = vi.fn(async () => "[]");
-    await listAxetAgents("  ", run2);
-    expect(run2.mock.calls[0][0]).not.toContain("--trust-project");
+    await listAxetAgents("C:\\proje", run2, "1.5.1");
+    expect(run2).not.toHaveBeenCalledWith(expect.arrayContaining(["--trust-project"]));
+    // Sürüm null ise (bilinmiyor) --trust-project EKLENMİYOR
+    const run3 = vi.fn(async () => "[]");
+    await listAxetAgents("C:\\proje", run3, null);
+    expect(run3).not.toHaveBeenCalledWith(expect.arrayContaining(["--trust-project"]));
+    // Boş cwd'de --trust-project EKLENMİYOR (sürüm fark etmez)
+    const run4 = vi.fn(async () => "[]");
+    await listAxetAgents("  ", run4, "1.6.1");
+    expect(run4).not.toHaveBeenCalledWith(expect.arrayContaining(["--trust-project"]));
   });
 });
 

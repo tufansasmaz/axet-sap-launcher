@@ -74,7 +74,7 @@ describe("MCP erişimi tanım dosyasından (görev 5)", () => {
       "C:\\a\\restricted.md": "---\ntools: [view, grep, glob, ls]\n---\nbody",
       "C:\\a\\open.md": "---\nmode: primary\n---\nbody"
     };
-    const r = (p: string) => { if (!(p in files2)) throw new Error("ENOENT"); return files2[p]; };
+    const r = (p: string) => { if (!(p in files2)) throw new Error("ENOENT"); return (files2 as Record<string, string>)[p]; };
     const list = parseAxetAgentList(JSON.stringify([
       { name: "restricted", scope: "user", path: "C:\\a\\restricted.md", permissions: "", description: "" },
       { name: "open-agent", scope: "user", path: "C:\\a\\open.md", permissions: "", description: "" }

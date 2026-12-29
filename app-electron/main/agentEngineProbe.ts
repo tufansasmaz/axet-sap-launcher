@@ -10,7 +10,7 @@ import path from "node:path";
 import { AGENT_ENGINES } from "../shared/agentEngines";
 import { AGENT_ENGINE_IDS, type AgentEngineInfo, type AxetAgentEntry } from "../shared/agentTypes";
 import { axetSpawnEnv } from "./axetSpawnEnv";
-import type { AxetBinaryStatus } from "./axetCodeVersion";
+import { axetCodeVersion, compareVersions, type AxetBinaryStatus } from "./axetCodeVersion";
 import type { ClaudeLauncher } from "./claudeInstall";
 
 export interface EngineProbeDeps {
@@ -298,10 +298,13 @@ export function parseAxetAgentList(raw: string, read?: (p: string) => string): A
   return out;
 }
 
-export async function listAxetAgents(cwd: string, run: (args: string[]) => Promise<string | null>): Promise<AxetAgentEntry[]> {
+export async function listAxetAgents(cwd: string, run: (args: string[]) => Promise<string | null>, axetVersion?: string | null): Promise<AxetAgentEntry[]> {
   // --trust-project: proje deposunda kayıtlı ajanların (1.6.1) yüklenmesi için.
+  // 1.6.0 öncesi sürümlerde bilinmeyen bayrak hatası veriyordu — sürüm denetimi zorunlu.
+  const ver = axetVersion !== undefined ? axetVersion : axetCodeVersion();
+  const trustProject = ver != null && compareVersions(ver, "1.6.0") >= 0;
   const args = cwd.trim()
-    ? ["agent", "list", "--json", "--trust-project", "-c", cwd]
+    ? ["agent", "list", "--json", ...(trustProject ? ["--trust-project"] : []), "-c", cwd]
     : ["agent", "list", "--json"];
   let raw: string | null = null;
   try {
