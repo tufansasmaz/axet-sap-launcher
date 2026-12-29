@@ -264,8 +264,12 @@ export function splitOptionsBlock(text: string): { text: string; ask: AskUserReq
     .map((line) => line.replace(/^\s*[-*]\s*/, "").trim())
     .filter((line) => line.length > 0);
   if (options.length < 2) return { text: rest, ask: null };
+  // Son paragraf (çift satır sonu ile ayrılan) soruyu; tam metin asistan mesajına gidiyor.
+  // Böylece kart yalnız soruyu gösteriyor; önceki bağlam baloncukta kalıyor.
+  const paragraphs = rest.split(/\n\n+/);
+  const question = paragraphs[paragraphs.length - 1].trim();
   return {
     text: rest,
-    ask: { callId: "secenekler", question: rest, header: "", options, multiSelect: false }
+    ask: { callId: "secenekler", question, header: "", options, multiSelect: false }
   };
 }
