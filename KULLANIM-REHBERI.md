@@ -447,7 +447,11 @@ listesi ve bağlanılan sistemler var.
   yazar. Satıra tıklayarak aracın çıktısını açabilirsin.
 - **Sohbetler sisteme göre gruplanır** ve projelere ayrılabilir. Bir sohbet
   hangi bağlantıdan doğduysa o grupta kalır.
-- **Sohbeti PDF olarak dışa aktarabilirsin.**
+- **Sohbeti PDF, Word (.docx) veya Markdown olarak dışa aktarabilirsin.**
+  Kenar çubuğundaki indirme simgesi **tüm sohbeti**, her asistan cevabının
+  yanındaki "Belge olarak kaydet" simgesi ise **yalnızca o cevabı** dışa
+  aktarır. Kayıt sonrası klasör otomatik açılır. İçerik dışa aktarılmadan önce
+  olası şifreler ve tokenlar gizlilik süzgecinden geçirilir.
 - **Sohbetin yanında dosya paneli** açılır; ajanın dokunduğu dosyaları
   anında görür, istersen müdahale edersin. Panelin başlığındaki
   **Klasörü Gezgin'de aç** düğmesi sohbetin klasörünü Windows Gezgini'nde açar.
