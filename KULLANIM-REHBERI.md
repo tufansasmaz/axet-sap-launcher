@@ -1078,6 +1078,40 @@ arayabilirsin.
 - Karşılığı NTT Studio'da olmayan launcher uygulamaları en altta "Daha fazla
   uygulama" listesindedir; tıklayınca axet.flows varsayılan tarayıcıda açılır.
 
+## Proje Kartı
+
+Kenar çubuğundaki bir projeye gelince **kart ikonu** (kredi kartı simgesi)
+görünür. Tıklayınca o projeye ait bağlam kartı açılır.
+
+### Ne saklıyor?
+
+| Alan | Açıklama |
+|---|---|
+| Müşteri / proje adı | Yalnız **yerel** veridir; paylaşılmaz, dışa aktarılmaz. |
+| Bağlı SAP sistemleri | Mevcut sistem listesinden seçilir; SID + DEV/QA/PRD rolü. |
+| Varsayılan paket | **Kullanıcı yazar** — asistan **asla** tahmin etmez. Boşsa asistan sana sorar. |
+| Varsayılan transport | Aynı kural: boşsa asistan sorar, uygulama tahmin etmez. |
+| Proje kuralları / notlar | İsim standartları, kısıtlar, dikkat edilecekler. |
+| Belge dili | Türkçe / İngilizce / Belirtilmemiş. |
+
+### Nasıl kullanılıyor?
+
+- **Sohbet turlarında**: her mesajın başına kısa bir `[Proje kartı]` bloğu
+  eklenir — paket ve transport doldurulmuşsa değerleri, boşsa `[BİLİNMİYOR —
+  kullanıcıya sor]` satırı yazar. Asistan boş alanı tahmin etmek yerine sana
+  sorar.
+- **Uygulamalar formunda**: RAP Companion'da paket alanı, karttan otomatik
+  dolar (ama değiştirebilirsin). Transport onay penceresi yine çıkar — kart
+  bunu atlamaz.
+- **Sohbet başlığında**: kart dolu bir projede mesaj listesinin üstünde
+  küçük bir bant görünür; tıklayınca kartı yeniden düzenleyebilirsin.
+
+### Gizlilik
+
+Müşteri / proje adı **yalnızca senin bilgisayarında** saklanır (`chat-sessions.json`).
+Ajana gönderilen mesaj içinde kart bağlamı bulunur ama bu Anthropic'in normalde
+görüntülediği veriden farklı değildir; ek olarak dışarı iletilen bir kanal yoktur.
+
 ## Klavye Kısayolları
 
 **Ctrl+/** (veya **F1**) tuşlarına basarak Klavye Kısayolları penceresini

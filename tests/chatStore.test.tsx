@@ -146,7 +146,7 @@ describe("ChatStore", () => {
     let unregister = () => {};
     act(() => {
       unregister = store.registerChatCommands({
-        newSession, requestDelete, openProjectDialog: vi.fn(), openShortcuts: vi.fn()
+        newSession, requestDelete, openProjectDialog: vi.fn(), openProjectCardDialog: vi.fn(), openShortcuts: vi.fn()
       });
     });
     commands.newSession({ cwd: "C:\\x", label: "X" }, null, "p1");
@@ -163,7 +163,7 @@ describe("ChatStore", () => {
     renderStore();
     const a = vi.fn();
     const b = vi.fn();
-    const base = { requestDelete: vi.fn(), openProjectDialog: vi.fn(), openShortcuts: vi.fn() };
+    const base = { requestDelete: vi.fn(), openProjectDialog: vi.fn(), openProjectCardDialog: vi.fn(), openShortcuts: vi.fn() };
     let offA = () => {};
     act(() => {
       offA = store.registerChatCommands({ ...base, newSession: a });
