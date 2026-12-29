@@ -1092,9 +1092,11 @@ export default function App() {
         <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
             mode={listMode}
-            readinessOpen={activity === "readiness"}
+            readinessOpen={activity === "readiness" || activity === "dashboard"}
             onModeChange={setActivity}
             footer={{
+              dashboardOpen: activity === "dashboard",
+              onOpenDashboard: () => setActivity("dashboard"),
               readinessOpen: activity === "readiness",
               readinessFault,
               onOpenReadiness: () => setActivity("readiness"),

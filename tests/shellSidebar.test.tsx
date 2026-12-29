@@ -16,6 +16,8 @@ afterEach(cleanup);
 
 function footerProps(over: Partial<SidebarFooterProps> = {}): SidebarFooterProps {
   return {
+    dashboardOpen: false,
+    onOpenDashboard: vi.fn(),
     readinessOpen: false,
     readinessFault: false,
     onOpenReadiness: vi.fn(),
@@ -371,5 +373,15 @@ describe("mod rozeti", () => {
   it("daraltılmışken ikon düğmesinin içinde", () => {
     renderSidebar({ mode: "terminal", collapsed: true, modeBadges: { axetCode: badge } });
     expect(screen.getByRole("button", { name: "Axet Chat" }).contains(screen.getByTestId("rozet"))).toBe(true);
+  });
+});
+
+describe("Pano düğmesi (mod değil, 2026-12-29)", () => {
+  it("mod sekmelerinde Pano yok; alt paneldeki Pano düğmesi onOpenDashboard'u çağırıyor", () => {
+    const onOpenDashboard = vi.fn();
+    renderSidebar({ footer: { onOpenDashboard } });
+    expect(screen.queryByRole("tab", { name: /Pano/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pano" }));
+    expect(onOpenDashboard).toHaveBeenCalledTimes(1);
   });
 });

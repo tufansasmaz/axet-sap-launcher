@@ -12,25 +12,19 @@ elle tekrar tekrar yapmak zorunda kalmamak.
 
 ## Soldaki Ray — Modüller
 
-En soldaki ince dikey şeritten modüller arasında geçersin:
+Sol paneldeki mod seçiciden (2×2) modüller arasında geçersin:
 
-- **Pano** (ızgara ikonu, **Ctrl+1**) — Uygulama ilk açılışta buraya gelir ve
-  son kapandığında hangi ekrandaysan oraya döner. Tek bakışta dikkat gerektiren
-  öğeleri (bekleyen SAP yazma onayı, soru soran ve hatalı ajanlar), bağlı
-  sistemleri, son 5 sohbeti ve uygulama çıktısını, ajan özetini ve (varsa)
-  oturum jeton & süre bilgisini gösterir. Transportlarım kartı yakında
-  açılacak. Ayrıntı: "Pano Ekranı".
-- **Axet Chat** (kıvılcım ikonu, **Ctrl+2**) — Asıl çalışma ekranı. Bağlandığın
-  sistem bağlamında sohbet edersin. (Arkada çalışan komut satırı aracının adı
-  hâlâ `axet-code`; ekranın adı Axet Chat.)
-- **SAP Launcher** (sunucu ikonu, **Ctrl+3**) — Müşteri/sistem ağacı, bağlanma,
-  proje klasörü. Bu rehberin büyük kısmı bu modülü anlatıyor.
-- **Ajanlar** (robot ikonu, **Ctrl+4**) — Eski Terminal ekranının yerini aldı.
-  Birden çok yapay zekâ ajanını kendi terminallerinde yan yana çalıştırırsın.
-  Axet Chat ile aynı ekrandır (Sohbet onun bir sekmesi); ayrıntı aşağıda,
-  "Ajanlar Ekranı" bölümünde.
-- **Uygulamalar** (ızgara ikonu, **Ctrl+5**) — FS, BBP, test senaryosu, RAP gibi
-  hazır işler; arka planda axet.code'da çalışır. Ayrıntı: "Uygulamalar Ekranı".
+- **Sohbet** (**Ctrl+1**) — Asıl çalışma ekranı. Bağlandığın sistem bağlamında
+  sohbet edersin (arkada çalışan araç `axet-code`).
+- **Logon** (**Ctrl+2**) — Müşteri/sistem ağacı, bağlanma, proje klasörü.
+- **Ajanlar** (**Ctrl+3**) — Birden çok yapay zekâ ajanını kendi
+  terminallerinde yan yana çalıştırırsın; ayrıntı: "Ajanlar Ekranı".
+- **Uygulamalar** (**Ctrl+4**) — FS, BBP, test senaryosu, RAP gibi hazır işler;
+  arka planda axet.code'da çalışır. Ayrıntı: "Uygulamalar Ekranı".
+
+Sol panelin altında **Pano**, **Hazırlık** ve **Uygulama Bağlantıları**
+düğmeleri durur. Pano bir mod değildir: açıkken soldaki liste son modunda
+kalır. Ayrıntı: "Pano Ekranı".
 
 Rayın altında **Hazırlık** (stetoskop ikonu), hemen altında **Uygulama
 Bağlantıları** (fiş ikonu — Outlook/SharePoint gibi aXet bağlayıcıları),
@@ -1111,7 +1105,7 @@ görüntülediği veriden farklı değildir; ek olarak dışarı iletilen bir ka
 
 ## Pano Ekranı
 
-Raydaki **Pano** sekmesi (**Ctrl+1**) uygulama ilk açılışta gösterilir.
+Sol panelin altındaki **Pano** düğmesi açar; uygulama ilk açılışta da Pano ile başlar.
 
 - **Dikkat şeridi** (üstte, yalnız varsa görünür): bekleyen SAP yazma onayı,
   soru soran ajan sayısı, hata alan ajan sayısı. Her satır tıklanabilir;
@@ -1126,7 +1120,7 @@ Raydaki **Pano** sekmesi (**Ctrl+1**) uygulama ilk açılışta gösterilir.
 - **Jeton & Süre**: bugün ve son 7 günde axet-code oturumlarında kullanılan
   jeton ve tur sayısı (yalnız yerel veri). Veri yoksa kart görünmez, ağa
   bağlanmaz.
-- **Transportlarım**: yakında açılacak (yer tutucu).
+- **Transportlarım**: bağlı DEV sistemlerin açık transportları (salt okunur); DEV bağlı değilse ne yapacağını söyler.
 
 ## Bildirim Merkezi
 

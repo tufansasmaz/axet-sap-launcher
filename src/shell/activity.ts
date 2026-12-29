@@ -18,15 +18,15 @@ export type Activity =
 // tipi ve listesi duruyor, yalnız seçiciye ve Ctrl+N kısayoluna girmiyor.
 // Geri açmak için diziye Logon'dan sonra eklemek yetiyor.
 //
-// Pano (`dashboard`) ilk sıraya girdi: Ctrl+1 kısayolu; uygulama ilk açılışta
-// buradan başlar (2026-12-29).
-export type SidebarMode = "dashboard" | "axetCode" | "sapLauncher" | "sapGuiScripting" | "terminal" | "apps";
+// Pano (`dashboard`) bir mod DEĞİL (kullanıcı isteği 2026-12-29): Hazırlık gibi
+// sol panelin altındaki düğmeyle açılır; açıkken listede son mod kalır.
+export type SidebarMode = "axetCode" | "sapLauncher" | "sapGuiScripting" | "terminal" | "apps";
 
-// Pano Ctrl+1; Sohbet Ctrl+2; Logon Ctrl+3; Ajanlar Ctrl+4; Uygulamalar Ctrl+5.
-export const SIDEBAR_MODES: SidebarMode[] = ["dashboard", "axetCode", "sapLauncher", "terminal", "apps"];
+// Sohbet Ctrl+1; Logon Ctrl+2; Ajanlar Ctrl+3; Uygulamalar Ctrl+4.
+export const SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
 
 // Tip koruması gizli modu da tanıyor; yoksa `SidebarMode` tipiyle çelişirdi.
-const ALL_SIDEBAR_MODES: SidebarMode[] = ["dashboard", "axetCode", "sapLauncher", "sapGuiScripting", "terminal", "apps"];
+const ALL_SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "sapGuiScripting", "terminal", "apps"];
 
 export function isSidebarMode(activity: Activity): activity is SidebarMode {
   return (ALL_SIDEBAR_MODES as Activity[]).includes(activity);

@@ -53,9 +53,9 @@ function setup(over: Partial<ShellShortcutOptions> = {}) {
 const search = () => screen.getByRole("textbox", { name: "Ara" });
 
 describe("Ctrl+1 / 2 / 3 / 4", () => {
-  it("sırayla Pano, Sohbet, Logon, Ajanlar, Uygulamalar", () => {
+  it("sırayla Sohbet, Logon, Ajanlar, Uygulamalar (Pano mod değil)", () => {
     const { props } = setup();
-    const modes: SidebarMode[] = ["dashboard", "axetCode", "sapLauncher", "terminal", "apps"];
+    const modes: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
     modes.forEach((mode, i) => {
       expect(fireEvent.keyDown(document.body, { key: String(i + 1), ctrlKey: true })).toBe(false);
       expect(props.onModeChange).toHaveBeenLastCalledWith(mode);
@@ -64,7 +64,7 @@ describe("Ctrl+1 / 2 / 3 / 4", () => {
 
   it("sıradan bir yazı alanında da çalışıyor", () => {
     const { props } = setup();
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Mesaj" }), { key: "2", ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Mesaj" }), { key: "1", ctrlKey: true });
     expect(props.onModeChange).toHaveBeenCalledWith("axetCode");
   });
 
@@ -80,7 +80,8 @@ describe("Ctrl+1 / 2 / 3 / 4", () => {
     const { props } = setup();
     fireEvent.keyDown(document.body, { key: "1", ctrlKey: true, shiftKey: true });
     fireEvent.keyDown(document.body, { key: "1", ctrlKey: true, altKey: true });
-    // Ctrl+5 Uygulamalar (2026-12-29); 6 ve sonrası boş.
+    // Ctrl+4 Uygulamalar; 5 ve sonrası boş (Pano mod değil, 2026-12-29).
+    fireEvent.keyDown(document.body, { key: "5", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "6", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "7", ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "1" });

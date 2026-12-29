@@ -1,8 +1,11 @@
-import { Moon, Plug, Settings, Stethoscope, Sun } from "lucide-react";
+import { LayoutDashboard, Moon, Plug, Settings, Stethoscope, Sun } from "lucide-react";
 import type { AppTheme } from "../../app-electron/shared/types";
 import { useT } from "../i18n";
 
 export interface SidebarFooterProps {
+  // Pano bir mod değil (2026-12-29): Hazırlık gibi buradan açılıyor.
+  dashboardOpen: boolean;
+  onOpenDashboard: () => void;
   readinessOpen: boolean;
   readinessFault: boolean;
   onOpenReadiness: () => void;
@@ -45,6 +48,8 @@ export function ActiveLine() {
 }
 
 export default function SidebarFooter({
+  dashboardOpen,
+  onOpenDashboard,
   readinessOpen,
   readinessFault,
   onOpenReadiness,
@@ -71,6 +76,17 @@ export default function SidebarFooter({
   if (collapsed) {
     return (
       <div className="flex shrink-0 flex-col items-center gap-1 border-t border-line-subtle py-2">
+        <button
+          type="button"
+          onClick={onOpenDashboard}
+          aria-label={t("shell.dashboard")}
+          title={t("shell.dashboard")}
+          aria-current={dashboardOpen ? "page" : undefined}
+          className={`${STRIP_BTN} ${selectedClass(dashboardOpen)}`}
+        >
+          {dashboardOpen && <ActiveLine />}
+          <LayoutDashboard size={16} aria-hidden />
+        </button>
         <button
           type="button"
           onClick={onOpenReadiness}
@@ -112,6 +128,16 @@ export default function SidebarFooter({
 
   return (
     <div className="shrink-0 border-t border-line-subtle p-2">
+      <button
+        type="button"
+        onClick={onOpenDashboard}
+        aria-current={dashboardOpen ? "page" : undefined}
+        className={`${ROW} ${selectedClass(dashboardOpen)}`}
+      >
+        {dashboardOpen && <ActiveLine />}
+        <LayoutDashboard size={14} aria-hidden className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{t("shell.dashboard")}</span>
+      </button>
       <button
         type="button"
         onClick={onOpenReadiness}

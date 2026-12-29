@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Bot, LayoutDashboard, LayoutGrid, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, LayoutGrid, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_KEY_STEP,
@@ -33,7 +33,6 @@ export interface SidebarProps {
 }
 
 const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
-  dashboard: "shell.modeDashboard",
   axetCode: "shell.modeChat",
   sapLauncher: "shell.modeLogon",
   sapGuiScripting: "shell.modeScript",
@@ -44,7 +43,6 @@ const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
 // Daraltılmış şeritte sekme yok, ikon var; ipucu ve erişilebilir ad modun
 // uzun adı.
 const MODE_ICON: Record<SidebarMode, LucideIcon> = {
-  dashboard: LayoutDashboard,
   axetCode: Sparkles,
   sapLauncher: Server,
   sapGuiScripting: MousePointerClick,
@@ -52,7 +50,6 @@ const MODE_ICON: Record<SidebarMode, LucideIcon> = {
   apps: LayoutGrid
 };
 const MODE_NAME: Record<SidebarMode, TranslationKey> = {
-  dashboard: "shell.dashboard",
   axetCode: "shell.axetCode",
   sapLauncher: "shell.sapLauncher",
   sapGuiScripting: "shell.sapGuiScripting",
@@ -60,9 +57,7 @@ const MODE_NAME: Record<SidebarMode, TranslationKey> = {
   apps: "shell.apps"
 };
 
-// Pano tam genişlikte, diğer dört mod 2×2 ızgarada. Genişletilmiş
-// kenarda 5 öğeyi tek satırda 5 sekme yapmak ~33px'e iner ve
-// tüm etiketler kesilirdi; 2×2+1 yerleşim her etiketi tam okunur bırakır.
+// Dört mod 2×2 ızgarada: tek satırda dört sekme etiketleri kesiyordu.
 const GRID_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
 // Sekme düğmelerinde ortak stil (Tabs bileşeniyle aynı görsel dil).
 const TAB_BASE = "h-8 rounded-md text-sm font-medium transition min-w-0 truncate px-1.5";
@@ -227,34 +222,11 @@ export default function Sidebar({
       style={{ width: liveWidth }}
       className={`${CARD} relative`}
     >
-      {/* Mod seçici + daralt düğmesi. Pano tam genişlikte üstte; Sohbet/Logon/
-          Ajanlar/Uygulamalar 2×2 ızgarada altında. Tek satırda 5 sekme ~33px'e
-          iner ve etiketler kesilirdi; bu yerleşimde her etiket tam okunuyor
-          (2026-12-29). */}
+      {/* Mod seçici + daralt düğmesi: Sohbet/Logon/Ajanlar/Uygulamalar 2×2
+          ızgarada (tek satırda etiketler kesiliyordu). Pano mod değil; sol
+          panelin altındaki düğmeyle açılıyor (kullanıcı isteği, 2026-12-29). */}
       <div className="flex shrink-0 items-start gap-1 p-2">
         <nav aria-label={t("shell.modes")} className="min-w-0 flex-1 flex flex-col gap-1 rounded-lg border border-line bg-control p-1">
-          {/* Pano: tam genişlik, sekme değil — ızgaranın dışında */}
-          {(() => {
-            const active = !readinessOpen && mode === "dashboard";
-            const badge = modeBadges?.["dashboard"];
-            return (
-              <button
-                type="button"
-                onClick={() => onModeChange("dashboard")}
-                aria-current={active ? "page" : undefined}
-                className={`${TAB_BASE} w-full ${active ? TAB_ACTIVE : TAB_IDLE}`}
-              >
-                {badge ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    {t(MODE_LABEL.dashboard)}
-                    {badge}
-                  </span>
-                ) : (
-                  t(MODE_LABEL.dashboard)
-                )}
-              </button>
-            );
-          })()}
           {/* 2×2 ızgara: Sohbet / Logon / Ajanlar / Uygulamalar — ARIA tablist */}
           <div
             role="tablist"
