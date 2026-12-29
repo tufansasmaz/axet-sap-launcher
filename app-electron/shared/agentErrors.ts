@@ -30,7 +30,7 @@ export interface AgentErrorInfo {
 }
 
 /** Otomatik deneme neden yapılmadı / durdu. */
-export type RetryBlock = "permanent" | "exhausted" | "off" | "user" | "noPrompt" | "exited" | "cancelled" | "sendFailed";
+export type RetryBlock = "permanent" | "exhausted" | "off" | "user" | "noPrompt" | "exited" | "cancelled" | "sendFailed" | "gate";
 
 /** Bekleyen otomatik deneme: `at` denemenin anı (ms). */
 export interface AgentRetryInfo {

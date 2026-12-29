@@ -169,6 +169,11 @@ export interface TeamLead {
   onAgentError(workspaceId: string | undefined, paneId: string, status: AgentStatus): void;
   /** Tur 13: bölme başka ekibe taşındı: lider-açımı bağı (bu oturumun kaydı) bırakılıyor; açtıkları da. */
   forgetSpawn(paneId: string): void;
+  /**
+   * H6: Uygulama kapanıyor. Bitmemiş görevleri `restarted` işaretiyle kaydeder;
+   * yeniden açılışta lider "uygulama yeniden başladı" notiyle görür.
+   */
+  dispose(): void;
 }
 
 export function createTeamLead(deps: TeamLeadDeps): TeamLead {
@@ -447,6 +452,8 @@ export function createTeamLead(deps: TeamLeadDeps): TeamLead {
       const fresh = task.sawRunning === true || (status.lastActivity !== null && status.lastActivity >= sentAt);
       if (fresh && status.retry && status.error) {
         task.retrying = { cls: status.error.cls, attempt: status.retry.attempt, max: status.retry.max };
+        // H5: retrying sürerken de TASK_MAX_MS geçince görev düşer (sınırsız bekleme önlenir).
+        if (now - sentAt > TASK_MAX_MS) return finish(task, "failed", { note: "Sonuc 60 dk icinde gelmedi." });
         return;
       }
       if (fresh && (status.error || status.state === "error")) return failWithError(task, status);
@@ -723,6 +730,26 @@ export function createTeamLead(deps: TeamLeadDeps): TeamLead {
           persist();
         } catch {
           // kayıt hatası cevabı düşürmesin
+        }
+      }
+    },
+    dispose() {
+      // H6: Kapanışta bitmemiş görevleri "yeniden başlatıldı" işaretiyle yaz; lider
+      // açılışta LEAD_RESTART_NOTE ile görür. İzleyici dispose edildikten sonra gelen
+      // tick() çağrısı deps.status() = null döndüreceğinden "X kapandı" notunu yazardı —
+      // önceden yazarak bu yarış koşulunu ortadan kaldırıyoruz.
+      let changed = false;
+      for (const task of tasks.values()) {
+        if (task.state !== "done" && task.state !== "failed") {
+          Object.assign(task, { state: "failed" as const, restarted: true, note: LEAD_RESTART_NOTE });
+          changed = true;
+        }
+      }
+      if (changed) {
+        try {
+          persist();
+        } catch {
+          // yazılamadı: görevler bellekte kalır
         }
       }
     }

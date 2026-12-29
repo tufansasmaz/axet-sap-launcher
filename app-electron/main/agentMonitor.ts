@@ -47,6 +47,8 @@ export type AgentRetryResult = AgentPromptResult | "notError" | "noPrompt";
 
 /** Kapı kapalıyken (429 beklemesi / eşzamanlılık) bekleyen deneme bu kadar sonra yeniden bakar. */
 export const RETRY_GATE_RECHECK_MS = 5_000;
+/** H5: Kapı bu kadar süre boyunca açılmazsa deneme kesinleşir (sınırsız erteleme önlenir). */
+export const RETRY_GATE_MAX_MS = 10 * 60_000;
 
 /** Bildirime giden hata özeti. */
 export interface AgentErrorNotice {
@@ -340,6 +342,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
       gate = "ok";
     }
     if (gate !== "ok") {
+      // H5: Kapı çok uzun süredir kapalı: hakkı yemeden kesinleştir.
+      if (deps.now() - chain.errorAt >= RETRY_GATE_MAX_MS) {
+        blockRetry(entry, chain, "gate");
+        return;
+      }
       // Deneme hakkı yenmiyor; kapı açılınca gider.
       scheduleRetry(entry, chain, chain.pending.attempt, RETRY_GATE_RECHECK_MS);
       return;
