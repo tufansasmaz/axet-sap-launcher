@@ -15,7 +15,7 @@
 //   - Kapalı bir kayıt bedeli ÜRETMİYOR; listede görünüyor ama sayıya
 //     girmiyor, ve hangisinin kapalı olduğu ekranda yazıyor.
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorInventory, ConnectorRecord } from "../app-electron/shared/types";
 import AppConnectionsSection from "../src/components/AppConnectionsSection";
@@ -112,6 +112,9 @@ describe("Bagla yici maliyeti kutusu", () => {
   it("kayit satirinda o kaydin arac sayisi yazar", async () => {
     // Toplamin nereden geldigi ancak burada gorunuyor.
     mountWith(inventory({ records: [record({ tools: 25, measured: true })] }));
+    // Kayıtlar collapsible'ını aç (DetailsRow toggle — "Kayıtlar (N)")
+    const toggle = await screen.findByRole("button", { name: /Kayıtlar \(/ });
+    fireEvent.click(toggle);
     expect(await screen.findByText("25 araç")).toBeTruthy();
   });
 
@@ -130,8 +133,12 @@ describe("Bagla yici maliyeti kutusu", () => {
         activeCount: 1
       })
     );
+    // SharePoint sağlayıcı adı olarak üst listede görünür
     expect(await screen.findByText("SharePoint")).toBeTruthy();
-    expect(screen.getByText("kapalı")).toBeTruthy();
+    // Kayıtlar collapsible'ını aç: "kapalı" rozeti içeride
+    const toggle = screen.getByRole("button", { name: /Kayıtlar \(/ });
+    fireEvent.click(toggle);
+    expect(await screen.findByText("kapalı")).toBeTruthy();
   });
 
   it("kapali kayit acik sayisina GIRMEZ", async () => {
@@ -166,6 +173,9 @@ describe("Bagla yici maliyeti kutusu", () => {
   it("kaydin kimliginden ilk sekiz hane gosterilir", async () => {
     // Portalde ayni adi tasiyan iki kaydi ayirt etmenin tek yolu bu.
     mountWith(inventory());
+    // Kayıtlar collapsible'ını aç: UUID içeride
+    const toggle = await screen.findByRole("button", { name: /Kayıtlar \(/ });
+    fireEvent.click(toggle);
     expect(await screen.findByText("1a2b3c4d")).toBeTruthy();
   });
 });
