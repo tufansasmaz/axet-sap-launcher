@@ -1,7 +1,7 @@
 // Ajan izleyicisi: kayıt, girdi/çıktı, yoklama, Kararlar cevabı, bildirim ve
 // günlük (spec 2026-10-17 ajan-alani §6, §7, §9, §11). Okuyucular sahte.
 import { describe, expect, it, vi } from "vitest";
-import { PROMPT_ENTER_DELAY_MS, TYPING_GUARD_MS, createAgentMonitor, readAgentRegistration } from "../app-electron/main/agentMonitor";
+import { DISPATCH_GUARD_MS, PROMPT_ENTER_DELAY_MS, TYPING_GUARD_MS, createAgentMonitor, readAgentRegistration } from "../app-electron/main/agentMonitor";
 import type { AgentReader } from "../app-electron/main/agentGenericReader";
 import { LIST_ANSWER_ENABLED } from "../app-electron/shared/agentDecisions";
 import type { AgentQuestion, AgentRegistration, AgentStatus } from "../app-electron/shared/agentTypes";
@@ -555,6 +555,7 @@ describe("düzeltme turu 1: pano yüzü güvenlik ve sözleşme", () => {
     expect(h.monitor.sendPrompt("p1", "b")).toBe("busy");
     expect(h.write.mock.calls).toEqual([["t1", "a"]]);
     h.flushEnter();
+    h.clock.ms += DISPATCH_GUARD_MS;
     expect(h.monitor.sendPrompt("p1", "b")).toBe("ok");
   });
 
