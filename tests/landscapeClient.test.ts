@@ -68,7 +68,7 @@ testpass</Memo>
   it("resolveCredentialDefaults landscape client'i fallback olarak kullaniyor (kaynak metni denetimi)", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(
-      path.join(__dirname, "..", "app-electron", "main", "index.ts"),
+      path.join(__dirname, "..", "app-electron", "main", "ipc", "landscapeIpc.ts"),
       "utf-8"
     );
     // client: last?.client ?? memo.client ?? ""  veya benzeri bir patern

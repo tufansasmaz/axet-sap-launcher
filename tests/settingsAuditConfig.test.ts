@@ -72,7 +72,11 @@ describe("eklenen (Tur 7): lider ekip ayarları", () => {
   });
   it("ana süreç: Lider'e yöneticilik rehberi, öteki ekip üyelerine ekip ipucu (kaynak düzeyi)", async () => {
     const { readFileSync: read } = await import("node:fs");
-    const main = read(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8").replace(/\r\n/g, "\n");
+    // agents:send kodu Tur 12'de agentsIpc.ts'e taşındı; createAgentMonitor bağlamı index.ts'te kaldı.
+    const main = (
+      read(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8") +
+      read(path.join(__dirname, "..", "app-electron", "main", "ipc", "agentsIpc.ts"), "utf8")
+    ).replace(/\r\n/g, "\n");
     // Tur 10: karar saf agentHintFor'da (tests/leadTur10.test.ts); her lider mesajında.
     expect(main).toContain("lead: Boolean(paneRole && isLeadRole(paneRole) && !pane?.agent?.spawnedBy)");
     expect(main).toMatch(/first: !teamHinted\.has\(key\)/);
@@ -133,8 +137,8 @@ describe("eklenen (2026-10-21): flowHistoryDays (Akış geçmişi süresi)", () 
   });
   it("ana süreç kaydederken ayardaki günü kullanıyor; Pano aralığı flow:range (kaynak düzeyi)", async () => {
     const { readFileSync: read } = await import("node:fs");
-    const main = read(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8");
+    const main = read(path.join(__dirname, "..", "app-electron", "main", "ipc", "agentsIpc.ts"), "utf8");
     expect(main).toContain("saveFlowHistory(flowHistoryDir(), workspaceId, events, { days: loadConfig().flowHistoryDays })");
-    expect(main).toContain('ipcMain.handle("flow:range"');
+    expect(main).toContain('ipc.handle("flow:range"');
   });
 });

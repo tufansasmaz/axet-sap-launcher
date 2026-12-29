@@ -278,6 +278,7 @@ describe("ana pencere CSP'si (index.html)", () => {
 
 describe("ana pencere ayarları", () => {
   const indexTs = read("app-electron", "main", "index.ts");
+  const fsIpcTs = read("app-electron", "main", "ipc", "fsIpc.ts");
   const config = read("electron.vite.config.ts");
 
   it("ana pencere sandbox'lı, preload CommonJS", () => {
@@ -297,7 +298,7 @@ describe("ana pencere ayarları", () => {
   });
 
   it("shell:openUrl şema kararını pencere korumalarıyla paylaşıyor", () => {
-    const handler = indexTs.slice(indexTs.indexOf('ipcMain.handle("shell:openUrl"'));
+    const handler = fsIpcTs.slice(fsIpcTs.indexOf('"shell:openUrl"'));
     expect(handler.slice(0, 300)).toContain("if (!isExternalOpenAllowed(url))");
   });
 });
