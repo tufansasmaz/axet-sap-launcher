@@ -10,7 +10,7 @@ elle tekrar tekrar yapmak zorunda kalmamak.
 > Launcher" aynı uygulamanın önceki adı; SAP Launcher artık uygulamanın
 > içindeki modüllerden biri.
 
-## Soldaki Ray — Dört Modül
+## Soldaki Ray — Modüller
 
 En soldaki ince dikey şeritten modüller arasında geçersin:
 
@@ -25,6 +25,8 @@ En soldaki ince dikey şeritten modüller arasında geçersin:
   Birden çok yapay zekâ ajanını kendi terminallerinde yan yana çalıştırırsın.
   Axet Chat ile aynı ekrandır (Sohbet onun bir sekmesi); ayrıntı aşağıda,
   "Ajanlar Ekranı" bölümünde.
+- **Uygulamalar** (ızgara ikonu, **Ctrl+4**) — FS, BBP, test senaryosu, RAP gibi
+  hazır işler; arka planda axet.code'da çalışır. Ayrıntı: "Uygulamalar Ekranı".
 
 Rayın altında **Hazırlık** (stetoskop ikonu), hemen altında **Uygulama
 Bağlantıları** (fiş ikonu — Outlook/SharePoint gibi aXet bağlayıcıları),
@@ -1406,6 +1408,40 @@ Bellek ekranının altındaki **Öğren** kutusuyla bir ajana "şunu araştır,
   tıkla aynı ajan ve kaynaklarla yeni görev başlar.
 - **Geri al**: görevin eklediği notları siler (satır içi onay; Esc vazgeçer).
   Güncellenen eski notlara dokunmaz.
+
+## Uygulamalar Ekranı
+
+Raydaki **Uygulamalar** sekmesi (ızgara ikonu, **Ctrl+4**) hazır işleri kart
+olarak listeler: Keşif özeti, Clean Core analizi, Fit-Gap kontrolü, BBP, FS/TS
+oluşturma, FS/TS inceleme, ekran ve Fiori taslağı, koddan teknik doküman, test
+senaryosu, dump ve kök neden analizi, RAP Companion. Kartlar SAP Activate
+fazlarına göre gruplanır (Presales … Run); kenar çubuğundan faza süzebilir,
+arayabilirsin.
+
+- Her uygulama arka planda **axet.code**'da, sohbetle aynı yoldan ve bizim
+  yeteneklerimizle (skill) çalışır; axet.flows'a bağlanmaz. Kartı aç, formu
+  doldur, **Oluştur**'a bas. İlerleme (araç adımları) ekranda görünür,
+  **Durdur** ile kesebilirsin. Ajan bir şey sorarsa soru kartı çıkar.
+- Çıktılar seçtiğin çalışma klasörüne (bağlı sistemin proje klasörü ya da
+  varsayılan çalışma klasörü) `uygulama-ciktilari\<uygulama>\<tarih>` altına
+  yazılır. Üretilen dosyalar listede; tıklayınca sağda açılır ve
+  düzenlenebilir. **Sohbette devam et** aynı oturumu Axet Chat'te açar.
+- Rozetler: **SAP sistemi gerekir** (önce Logon'dan bağlan), **SAP'ye yazar**,
+  **Belge üretir**. Rolünde kurulu olmayan bir yetenek isteyen kart soluk
+  görünür ve nedenini yazar.
+- **RAP Companion** yalnız teknik danışmana görünür ve SAP'ye en son yazar:
+  1. **Taslağı oluştur** — ajan SAP erişimi olmadan yalnız dosya üretir
+     (`uygulama-ciktilari\rap\<ad>`: plan, tablo, CDS, BDEF, SRVD, SRVB,
+     sınıf).
+  2. **İnceleme** — her dosyayı açıp elle düzenleyebilir, bir adımı
+     **yeniden üretebilir**, yazılmasını istemediğin dosyanın işaretini
+     kaldırabilirsin.
+  3. **Onayla ve DEV'e yaz** — yalnız sistem DEV ise ve onay kutusunu
+     işaretlediysen etkin. Paket formda zorunludur, tahmin edilmez. Yazma
+     sırasında her işlem için NTT Studio onay penceresi ve transport onayı
+     yine çıkar.
+- Karşılığı NTT Studio'da olmayan launcher uygulamaları en altta "Daha fazla
+  uygulama" listesindedir; tıklayınca axet.flows varsayılan tarayıcıda açılır.
 
 ## Klavye Kısayolları
 
