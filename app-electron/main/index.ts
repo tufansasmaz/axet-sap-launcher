@@ -46,7 +46,7 @@ import { createAgentSender } from "./agentSend";
 import { createTeamBridge, startTeamBridgeServer, TEAM_CMD, TEAM_HINT, TEAM_PS1, TEAM_SH } from "./teamBridge";
 import { createTeamLead, type LeadApprovalRequest, type LeadSpawnRequest } from "./teamLead";
 import { createLeadTaskStore } from "./leadTaskStore";
-import { agentHintFor, isLeadRole, newLeadTaskId } from "../shared/leadCommands";
+import { agentHintFor, isLeadRole, leadHint, newLeadTaskId } from "../shared/leadCommands";
 import { clearFlowHistory, loadFlowHistory, readFlowRange, saveFlowHistory } from "./flowHistoryStore";
 import { AXET_SETUP_DETAIL, isAgentEngineId } from "../shared/agentTypes";
 import { axetAutoSetupPrefs, type AgentAutoSetupEvent } from "../shared/axetSetupPrefs";
@@ -394,6 +394,19 @@ const agentMonitor = createAgentMonitor({
     appLog("ajan.istekSiniri", { motor: reg.engine, beklemeSn: Math.round(waitMs / 1000) });
   },
   onFinalError: (reg, status) => teamLead.onAgentError(reg.workspaceId, reg.paneId, status),
+  // Task 1 (rol enjeksiyonu): motor hazır olduğunda rol metnini motora gönder.
+  // axet-code/axetAgent: CLI bayrakları zaten rol/sistem istemi içeriyor, geç.
+  // Lider (lead rol): ilk mesajda leadHint de eklenir; teamHinted işaretle (tekrar gitmesin).
+  onEngineReady: (reg) => {
+    if (reg.engine === "axet-code" && reg.roleKind === "axetAgent") return;
+    const role = reg.role?.trim() ?? "";
+    if (!role) return;
+    const cfg = loadConfig();
+    const hint = isLeadRole(role) ? leadHint(cfg.leadMaxAgents, cfg.leadTeam !== false) : "";
+    const msg = hint ? `${role}${hint}` : role;
+    const result = agentMonitor.sendPrompt(reg.paneId, msg);
+    if (result === "ok" && hint) teamHinted.add(reg.paneId);
+  },
   write: (ptyId, data) => writeTerminal(ptyId, data),
   backlog: (ptyId) => getTerminalBuffer(ptyId).slice(-4_000),
   log: (tag, fields) => appLog(tag, fields),

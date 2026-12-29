@@ -100,6 +100,11 @@ export interface MonitorDeps {
   onRateLimit?(reg: AgentRegistration): void;
   /** Tur 9: hata kesinleşti (otomatik deneme yok/bitti); zincir başına bir kez. */
   onFinalError?(reg: AgentRegistration, status: AgentStatus): void;
+  /**
+   * Task 1 (rol enjeksiyonu): motor hazır olduğunda (engineReady false→true geçişi,
+   * kayıt başına bir kez). Çağıran taraf rolü bu kancada motora gönderir.
+   */
+  onEngineReady?(reg: AgentRegistration): void;
   /** Sapma için (test). */
   rand?(): number;
 }
@@ -182,6 +187,8 @@ interface Entry {
   pilot: AxetSetupPilot | null;
   lastPrompt: string | null;
   chain: RetryChain | null;
+  /** Task 1 (rol enjeksiyonu): onEngineReady bu kayıt için zaten çağrıldı mı? */
+  engineReadySeen: boolean;
 }
 
 const SOURCE_LOG = { exact: "kesin", estimated: "tahmini" } as const;
@@ -448,7 +455,8 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
         userInputAt: 0,
         pilot: null,
         lastPrompt: null,
-        chain: null
+        chain: null,
+        engineReadySeen: false
       };
       entry.pilot = createPilot(entry);
       byPane.set(reg.paneId, entry);
@@ -698,6 +706,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     tick() {
       for (const entry of [...byPane.values()]) {
         guard(() => entry.reader.poll());
+        // Task 1 (rol enjeksiyonu): motor false→true geçişini yakala, kayıt başına bir kez çağır.
+        if (!entry.engineReadySeen && engineReady(entry)) {
+          entry.engineReadySeen = true;
+          guard(() => deps.onEngineReady?.(entry.reg));
+        }
         if (entry.pilot && !entry.pilot.finished) guard(() => entry.pilot?.tick());
         guard(() => evaluate(entry));
       }
