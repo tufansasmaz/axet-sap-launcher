@@ -756,6 +756,27 @@ export const en: Record<TranslationKey, string> = {
     "This answer was cut short: {error}. The agent had already run tools in this turn, so it was not retried automatically.",
   "chatBubble.continueAnswer": "Continue",
 
+  // --- Error bubble hints (task 3) ---
+  "chatBubble.errDetails": "Details",
+  "chatBubble.errHint.unavailable":
+    "AI service is temporarily unavailable (high load). Wait a few seconds and retry.",
+  "chatBubble.errHint.rateLimit":
+    "Request quota exceeded (too many requests sent). Wait a few minutes; automatic retry is in progress if shown.",
+  "chatBubble.errHint.network":
+    "Network connection lost or timed out. Check your internet connection and retry.",
+  "chatBubble.errHint.auth":
+    "Authentication failed (invalid or expired API key). Check your session in Settings.",
+  "chatBubble.errHint.model":
+    "Selected model not found on this provider. Choose a different model in Settings.",
+  "chatBubble.errHint.context":
+    "Conversation too long; context window is full. Start a new chat or clear previous messages.",
+  "chatBubble.errHint.history":
+    "Session history corrupted (tool response mismatch). Try regenerating; if it persists, start a new chat.",
+  "chatBubble.errHint.policy":
+    "Request blocked by security policy. Rephrase the question and try again.",
+  "chatBubble.errHint.unknown":
+    "An unexpected error occurred. Retry; if it persists, check whether axet-code is up to date.",
+
   // --- Tool run row (see ChatToolRun) ---
   "chatToolRun.count": "{count} tool calls",
   "chatEditedFiles.count": "{count} files changed",
