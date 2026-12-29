@@ -3,9 +3,32 @@
 Bu dosya, bu projeye tekrar dönen bir AI asistanının (veya geliştiricinin)
 mimariyi hızlıca kavraması için yazıldı. Kod okumadan önce burayı oku.
 
-## Kullanıcı
+## Güncel Mimari Özeti (2026-12-29 itibarıyla)
 
-Bu projede benimle çalışan kullanıcının adı **[kullanıcı]**.
+NTT Studio v1.9.5 — Electron 44 + React 18 + TypeScript masaüstü uygulaması.
+Tek pencere, dört mod (Activity): **Axet Chat**, **aXet SAP Logon**,
+**Ajanlar**, **Uygulamalar**. Script modu (`sapGuiScripting`) kodda saklı,
+arayüzde gösterilmiyor (2026-10-01 kararı). Ajan özellikleri (Raporlar,
+Görevler, Değişiklikler, Tarayıcı, Ekip belleği/Öğren) 2026-12 analizinde
+kaldırıldı; Pano/Ajan ekleme/Ofis sadeleşti. Axet Chat axet-code headless
+köprüsü üzerinden çalışıyor (node-pty/TUI değil, 1.8.3+). Araç kiti 65 skill.
+
+## Analiz Turu — 2026-12-29
+
+Bu turda analiz/birlesik dalında birleşen değişiklikler:
+
+- **sadelestir**: 6 ajan özelliği kaldırıldı (Raporlar, Ajan yönetimi, Görevler,
+  Değişiklikler, Tarayıcı, Ekip belleği/Öğren). URL → varsayılan tarayıcı.
+- **veri**: Oturum DB hataları ve sessions dosyası yoksa çökme düzeltildi.
+- **ekranlar**: Logon dil alanı (varsayılan EN) + client otomatik, Hazırlık
+  sadeleşti, "Komut satırında aç" metin düzeltmesi, Dosyalar tam alan görünümü.
+- **kit**: Araç kiti 65 skill'e güncellendi (2026.12.28+a237bf0c).
+- **sohbet**: Sohbet yeniden düzenlemesi, hata açıklamaları, slash komutları
+  (/model, /agent, /clear), performans iyileştirmeleri.
+- **ajanlar**: Pano yeniden tasarımı, Ajan ekleme çok adımlı sihirbaz (4 adım),
+  rol açılışta ajana enjeksiyonu, Ofis görünümü iyileştirmeleri.
+- **birlesik**: Uygulamalar ekranı (apps modu), tüm dallar birleştirildi.
+- **yapi**: Depo temizliği, test hızlandırma, belge güncellemeleri.
 
 ## Ne Bu Proje
 
@@ -19,7 +42,7 @@ terminal açar.
 
 `package.json:2-4` → `name: axet-sap-launcher`, açıklama Türkçe.
 
-## ⚠️ DEVAM EDEN PLATFORM DÖNÜŞÜMÜ (2026-08-27'den itibaren) — sonraki oturum önce buraya baksın
+## Platform Dönüşümü (2026-08-27 başladı, 2026-12 tamamlandı)
 
 Kullanıcı bu tek-amaçlı SAP Launcher uygulamasını **daha büyük bir platforma**
 çevirmek istiyor: ana ekran artık OpenAI/Codex/Claude tarzı bir "AI chat"
@@ -1042,11 +1065,8 @@ almak istiyorsa NSIS installer'ı kullanması gerektiği söylenmeli).
 4. Kullanıcılar Ayarlar'daki "Şimdi Kontrol Et" ile (veya otomatik açılış
    kontrolüyle) yeni sürümü görüp indirip kurabilir.
 
-**Test durumu**: `npm run typecheck` ve `npm run build` temiz geçti. Gerçek
-bir GitHub Release yayınlanıp uçtan uca bir güncelleme indirme/kurma akışı
-bu oturumda test edilmedi (henüz hiçbir sürüm GitHub Releases'e
-yayınlanmadı) — `npm run release` ilk kez çalıştırıldığında bu akış
-doğrulanmalı.
+**Test durumu**: `npm run typecheck` ve `npm run build` temiz geçti. Otomatik
+güncelleme akışı v1.6.4 itibarıyla canlıda doğrulandı (bakınız bölüm 16).
 
 ## ADT Keşfinde Çoklu Port Denemesi (v1.3.2, TAMAMLANDI) — müşteri B canlı bulgusu
 
@@ -2189,7 +2209,7 @@ renderer tarafında bu event akışını dinleyen YENİ bir global modal eklendi
   (bu modal) eklendi.
 - `npm run typecheck` ve `npm run build` temiz geçti.
 
-## Platform Dönüşümü — Adım 1: ActivityBar + axet.code Ana Ekranı (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 1: ActivityBar + axet.code Ana Ekranı (2026-08-27, TAMAMLANDI)
 
 Dosyanın en başındaki "⚠️ DEVAM EDEN PLATFORM DÖNÜŞÜMÜ" bölümündeki kararların
 ilk uygulanışı. **Kritik tasarım kararı**: mevcut SAP Launcher'ın (bugüne
@@ -2267,7 +2287,7 @@ bu ortamda test EDİLEMEDİ, kullanıcının kendi makinesinde denemesi gerekiyo
 açık talimatıyla ("bu bitene kadar githuba update almıcaz") bu dönüşüm süresince
 durduruldu, sadece yerel diskte değişiklik var.
 
-## Platform Dönüşümü — Adım 2: axet.code Dashboard + Görsel İyileştirme (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 2: axet.code Dashboard + Görsel İyileştirme (2026-08-27, TAMAMLANDI)
 
 Kullanıcı isteği: "biraz daha geliştir dashboard falan ekle görseli
 güzelleştir". `AxetCodeHome.tsx` tamamen yeniden yazıldı, `ActivityBar.tsx`
@@ -2324,7 +2344,7 @@ GUI'sinde yapılmalı.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 3: Model Seçici + Dosya/Görsel Ekleme (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 3: Model Seçici + Dosya/Görsel Ekleme (2026-08-27, TAMAMLANDI)
 
 Kullanıcı isteği: "chat kısmını geliştirelim model seçme kısmı orda olsun
 görsel görsel ekleme oluşturma v.s gibi şeyleri yapabiliyor olalım".
@@ -2428,7 +2448,7 @@ yapılmalı — bu ortamda pencere etkileşimi mümkün değil.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 4: Aktif Sohbette CANLI Model Değiştirme (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 4: Aktif Sohbette CANLI Model Değiştirme (2026-08-27, TAMAMLANDI)
 
 Kullanıcı Adım 3'teki "bilinen sınır"ı ("model değişikliği sadece YENİ
 sohbetlerde geçerli olur") kabul etmedi: "ben model değiştiğimde o modelle
@@ -2546,7 +2566,7 @@ yapılmalı.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 5: axet.code Sohbet Ekranı TAMAMEN Özgün (Terminal Yerine Chat Balonları) (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 5: axet.code Sohbet Ekranı TAMAMEN Özgün (Terminal Yerine Chat Balonları) (2026-08-27, TAMAMLANDI)
 
 Kullanıcı Adım 1-4'teki yaklaşımı ("Yeni Sohbet" → gerçek `axet-code` TUI'sini
 gömülü bir terminalde göstermek) kesin olarak reddetti: "yeni sohbet
@@ -2714,7 +2734,7 @@ yapılmalı — bu ortamda pencere etkileşimi mümkün değil.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 6: Sohbet UI Cilası (Sürükle-Bırak, Model Konumu, Bekleme Hissi, Tema) (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 6: Sohbet UI Cilası (Sürükle-Bırak, Model Konumu, Bekleme Hissi, Tema) (2026-08-27, TAMAMLANDI)
 
 Adım 5'in canlı kullanıcı testinden gelen dört ayrı geri bildirim: (1) sürükle-
 bırak çalışmıyordu, (2) model seçici "sohbet barında" değil, üstte YANLIŞ bir
@@ -2817,7 +2837,7 @@ doğrulaması gerekiyor.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 7: axet.flows Modülü Entegrasyonu (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 7: axet.flows Modülü Entegrasyonu (2026-08-27, TAMAMLANDI)
 
 Kullanıcı, `C:\workspace\axetflow\flow-builder` altında AYRI bir masaüstü
 uygulaması olarak geliştirdiği **axet.flows AI Builder**'ı (metinle konuşarak
@@ -2980,7 +3000,7 @@ paneline bir istek yazma → Deploy Et akışını denemesi gerekiyor.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 9: axet.flows Referans Görsele Göre Layout Yeniden Tasarımı (2026-08-27, DEVAM EDİYOR — YARIDA, YENİ OTURUM BURADAN DEVAM ETSİN)
+## Platform Dönüşümü — Adım 9: axet.flows Referans Görsele Göre Layout Yeniden Tasarımı (2026-08-27, TAMAMLANDI)
 
 **Kullanıcının kesin yeni hedefi**: Verdiği referans görsel
 `C:\Users\10134570\Downloads\Gemini_Generated_Image_njq3fhnjq3fhnjq3.jpg`
@@ -3160,7 +3180,7 @@ yapılabilir — mimari/yapısal bir değişiklik gerekmez.
 **Bu turda da BİLEREK YAPILMAYAN**: GitHub push/release — dönüşüm bitene
 kadar hâlâ durduruldu.
 
-## Platform Dönüşümü — Adım 8: axet.flows + Sohbet Ekranı Tema/Layout Tam Uyumu (2026-08-27, DEVAM EDİYOR)
+## Platform Dönüşümü — Adım 8: axet.flows + Sohbet Ekranı Tema/Layout Tam Uyumu (2026-08-27, TAMAMLANDI)
 
 Kullanıcı Adım 7'de entegre edilen axet.flows'un (ve sohbet ekranının)
 "temasını, tasarımını, düzenini, layoutunu, butonları, görünümü TAMAMİYLE
