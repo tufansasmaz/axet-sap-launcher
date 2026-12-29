@@ -36,6 +36,7 @@ export interface ChatCommands {
   newSession(binding?: { cwd: string; label: string } | null, notice?: string | null, projectId?: string | null): void;
   requestDelete(id: string): void;
   openProjectDialog(id: string): void;
+  openProjectCardDialog(id: string): void;
   openShortcuts(): void;
 }
 
@@ -233,6 +234,7 @@ export function ChatStoreProvider({
       newSession: (...args) => registeredRef.current?.newSession(...args),
       requestDelete: (id) => registeredRef.current?.requestDelete(id),
       openProjectDialog: (id) => registeredRef.current?.openProjectDialog(id),
+      openProjectCardDialog: (id) => registeredRef.current?.openProjectCardDialog(id),
       openShortcuts: () => registeredRef.current?.openShortcuts()
     }),
     []

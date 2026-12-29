@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  CreditCard,
   Download,
   FolderInput,
   FolderOpen,
@@ -488,6 +489,17 @@ export default function ChatSidebar({
                         className="shrink-0 cursor-pointer rounded p-0.5 text-slate-500 opacity-0 transition hover:bg-active hover:text-slate-200 focus-visible:opacity-100 group-hover/proj:opacity-100"
                       >
                         <Plus size={12} />
+                      </button>
+                      {/* Proje kartı: SAP bağlamı (paket, transport, sistemler). */}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          commands.openProjectCardDialog(group.project.id);
+                        }}
+                        title={t("projectCard.menuItem")}
+                        className="shrink-0 cursor-pointer rounded p-0.5 text-slate-500 opacity-0 transition hover:bg-active hover:text-slate-200 focus-visible:opacity-100 group-hover/proj:opacity-100"
+                      >
+                        <CreditCard size={12} />
                       </button>
                       {/* Ad, talimat ve silme TEK kutuda (ChatProjectDialog):
                       başlığa dört düğme sığmıyordu. */}
