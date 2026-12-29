@@ -278,5 +278,8 @@ export const MAIN_EN = {
   "dialog.openGuiScriptJson": "Open SAP GUI Scripting recording",
   "terminal.workspaceName": "Workspace {n}",
   // --- claudeInstall.ts (Tur 10) ---
-  "engines.claudeLauncher": "Claude agents start with this computer's \"{name}\" launcher ({provider}); no sign-in needed."
+  "engines.claudeLauncher": "Claude agents start with this computer's \"{name}\" launcher ({provider}); no sign-in needed.",
+  // --- appTemplatesIpc.ts ---
+  "dialog.exportAppTemplates": "Export Templates",
+  "dialog.importAppTemplates": "Import Templates"
 } as const;

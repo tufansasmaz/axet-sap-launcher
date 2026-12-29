@@ -64,6 +64,7 @@ import { registerWriteHistoryIpc } from "./sapWrite/history";
 import { buildSummary, clearChatHistory, clearAppLog, revealData } from "./dataPrivacy";
 import { registerSupportIpc } from "./support/ipc";
 import { registerAppsIpc } from "./appsIpc";
+import { registerAppTemplatesIpc } from "./appTemplatesIpc";
 import { appLog, appLogPath } from "./appLog";
 import { isPathAllowed, listAllowedRoots, grantUserRoot, listDir, searchFiles, readTextFile, writeTextFile, readDocxFile, readImageDataUrl, openInExplorer, openExternal, importFiles, startWatch, stopWatch, stopAllWatches } from "./fsExplorer";
 import { getActiveContext, setActiveSap, setActiveGui, setActiveContextEmitter, removeActiveSap, focusActiveSap, findActiveSap, setActiveSapSleeping } from "./activeContext";
@@ -1926,6 +1927,7 @@ ${result.message}`;
   registerSupportIpc(ipcMain);
   // Uygulamalar ekranı: sohbetle aynı başsız köprü, taslakta SAP erişimi kapalı.
   registerAppsIpc(ipcMain, () => mainWindow, { send: sendChatMessage, loadConfig, isPathAllowed });
+  registerAppTemplatesIpc();
   registerWriteHistoryIpc(ipcMain);
 
   // Veri ve gizlilik (Is A — 2026-10-17)

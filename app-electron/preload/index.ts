@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AdtCapabilities } from "../shared/adtCapabilities";
 import type { DataClearError } from "../shared/types";
 import type { AppRunOptions, AppSkillAvailability } from "../shared/appsTypes";
+import type { AppTemplate, AppTemplatesLoadResult, AppTemplatesSaveResult, AppTemplatesExportResult, AppTemplatesImportResult } from "../shared/appTemplatesTypes";
 import type {
   ActiveContext,
   ActiveGuiContext,
@@ -111,6 +112,11 @@ const api = {
   updateManualSystem: (id: string, input: AddManualSystemInput) => ipcRenderer.invoke("manualSystems:update", id, input),
   exportManualSystems: () => ipcRenderer.invoke("manualSystems:exportToFile"),
   importManualSystems: () => ipcRenderer.invoke("manualSystems:importFromFile"),
+  // Uygulama şablonları (bkz. main/appTemplatesIpc.ts)
+  loadAppTemplates: (): Promise<AppTemplatesLoadResult> => ipcRenderer.invoke("appTemplates:load"),
+  saveAppTemplates: (templates: AppTemplate[]): Promise<AppTemplatesSaveResult> => ipcRenderer.invoke("appTemplates:save", templates),
+  exportAppTemplates: (): Promise<AppTemplatesExportResult> => ipcRenderer.invoke("appTemplates:export"),
+  importAppTemplates: (): Promise<AppTemplatesImportResult> => ipcRenderer.invoke("appTemplates:import"),
   setSystemTier: (serviceUuid: string, tier: SystemTier | null) => ipcRenderer.invoke("systemTiers:set", serviceUuid, tier),
   setSystemComment: (serviceUuid: string, comment: string) => ipcRenderer.invoke("systemComments:set", serviceUuid, comment),
   planSkills: (profile: SkillProfile, tier: SystemTier | null): Promise<SkillPlanEntry[]> =>
