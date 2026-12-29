@@ -23,7 +23,7 @@ vi.mock("@lydell/node-pty", () => ({ spawn }));
 vi.mock("../app-electron/main/adtHttpToken", () => ({ getAdtHttpToken: () => "t" }));
 vi.mock("../app-electron/main/pythonSiteEnv", () => ({ withNttPythonSite: (env: unknown) => env }));
 
-import { createTerminal, disposeAllTerminals } from "../app-electron/main/terminalManager";
+import { createTerminal, disposeAllTerminals, getTerminalTail } from "../app-electron/main/terminalManager";
 
 const fakeWindow = { isDestroyed: () => false, webContents: { send: vi.fn() } } as never;
 
@@ -62,6 +62,46 @@ describe("createTerminal — klasör seçeneği", () => {
     expect(createTerminal(fakeWindow, "d", fresh, 80, 24, "cmd")).toBe(true);
     expect(existsSync(fresh)).toBe(true);
     expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+// R#9: getTerminalTail — tüm tamponu birleştirmeden son n karakteri döner.
+describe("getTerminalTail — verimli son-n okuma", () => {
+  type MockProc = { onData: ReturnType<typeof vi.fn>; onExit: ReturnType<typeof vi.fn> };
+
+  function inject(proc: MockProc, data: string) {
+    // createTerminal içinde proc.onData((d) => ...) çağrılıyor; callback'i al ve tetikle.
+    const cb = proc.onData.mock.calls[0][0] as (d: string) => void;
+    cb(data);
+  }
+
+  it("birden çok parça varken son n karakteri parçaları birleştirmeden döner", () => {
+    createTerminal(fakeWindow, "tail1", root, 80, 24, "cmd");
+    const proc = spawn.mock.results[0].value as MockProc;
+    inject(proc, "AAAA"); // 4 karakter
+    inject(proc, "BBBB"); // 4 karakter
+    inject(proc, "CCCC"); // 4 karakter
+    // Toplam "AAAABBBBCCCC" (12 kar.)
+    expect(getTerminalTail("tail1", 6)).toBe("BBCCCC");
+    expect(getTerminalTail("tail1", 12)).toBe("AAAABBBBCCCC");
+  });
+
+  it("n > toplam uzunluksa tüm tamponu döner", () => {
+    createTerminal(fakeWindow, "tail2", root, 80, 24, "cmd");
+    const proc = spawn.mock.results[0].value as MockProc;
+    inject(proc, "merhaba");
+    expect(getTerminalTail("tail2", 100)).toBe("merhaba");
+  });
+
+  it("n === 0 ise boş dize döner", () => {
+    createTerminal(fakeWindow, "tail3", root, 80, 24, "cmd");
+    const proc = spawn.mock.results[0].value as MockProc;
+    inject(proc, "veri");
+    expect(getTerminalTail("tail3", 0)).toBe("");
+  });
+
+  it("bilinmeyen id için boş dize döner", () => {
+    expect(getTerminalTail("yok", 100)).toBe("");
   });
 });
 

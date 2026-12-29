@@ -238,6 +238,27 @@ export function getTerminalBuffer(id: string): string {
   return sessions.get(id)?.buffer.join("") ?? "";
 }
 
+/**
+ * Tüm tamponu birleştirmeden son `n` karakteri döner.
+ * `getTerminalBuffer(id).slice(-n)` ile aynı sonucu üretir; ancak n küçükse
+ * yalnız sondaki parçaları birleştirir — 2 MB tampon için gereksiz ayırma olmaz.
+ */
+export function getTerminalTail(id: string, n: number): string {
+  if (n <= 0) return "";
+  const session = sessions.get(id);
+  if (!session) return "";
+  const { buffer } = session;
+  if (buffer.length === 0) return "";
+  // Sondan geriye yürü; `n` karakteri karşılayacak kadar parça topla.
+  let total = 0;
+  let from = buffer.length;
+  while (from > 0 && total < n) {
+    from--;
+    total += buffer[from].length;
+  }
+  return buffer.slice(from).join("").slice(-n);
+}
+
 export function writeTerminal(id: string, data: string): boolean {
   const session = sessions.get(id);
   if (!session) return false;

@@ -33,7 +33,7 @@ import { mt, refreshMainLanguage } from "./i18n";
 import { decryptSecret } from "./secureStorage";
 import { loadManualSystems, addManualSystem, removeManualSystem, updateManualSystem, exportManualSystemsToFile, importManualSystemsFromFile } from "./manualSystems";
 import { mergeManualSystems } from "./manualMerge";
-import { createTerminal, writeTerminal, resizeTerminal, disposeTerminal, disposeAllTerminals, getTerminalBuffer, getTerminalPid, setTerminalTap, terminalCwds } from "./terminalManager";
+import { createTerminal, writeTerminal, resizeTerminal, disposeTerminal, disposeAllTerminals, getTerminalBuffer, getTerminalTail, getTerminalPid, setTerminalTap, terminalCwds } from "./terminalManager";
 import { createAgentMonitor, readAgentPatch, readAgentRegistration, type AgentErrorNotice } from "./agentMonitor";
 import { createShellAgentWatch } from "./shellAgentWatch";
 import { launcherName } from "../shared/agentEngines";
@@ -408,7 +408,7 @@ const agentMonitor = createAgentMonitor({
     if (result === "ok" && hint) teamHinted.add(reg.paneId);
   },
   write: (ptyId, data) => writeTerminal(ptyId, data),
-  backlog: (ptyId) => getTerminalBuffer(ptyId).slice(-4_000),
+  backlog: (ptyId) => getTerminalTail(ptyId, 4_000),
   log: (tag, fields) => appLog(tag, fields),
   // Tur 8: açılış penceresinin otomatik seçimi (Ayarlar → Ajanlar ve terminal); kapalıyken null.
   axetAutoSetup: () => axetAutoSetupPrefs(loadConfig()),
@@ -512,7 +512,7 @@ const teamLead = createTeamLead({
   send: (workspaceId, paneId, text) => agentSender.send(workspaceId, paneId, text),
   output: (paneId) => {
     const ptyId = agentMonitor.agents().find((a) => a.reg.paneId === paneId)?.reg.ptyId;
-    return ptyId ? getTerminalBuffer(ptyId).slice(-20_000) : "";
+    return ptyId ? getTerminalTail(ptyId, 20_000) : "";
   },
   openPane: async (req: LeadSpawnRequest) => {
     const value = await askRenderer<unknown>("team:spawn", { ...req }, 15_000, null);
