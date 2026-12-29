@@ -35,7 +35,7 @@ export function planLeadSpawn(state: TerminalState, req: LeadSpawnRequest, prefe
     ok: true,
     engine: picked.engine,
     input: {
-      spec: { engine: picked.engine, role: req.role.slice(0, 40), roleKind: req.roleKind === "preset" ? "preset" : "custom", spawnedBy: leader.id, ...(command ? { command } : {}) },
+      spec: { engine: picked.engine, role: req.role.slice(0, 40), roleKind: req.roleKind === "preset" ? "preset" : "custom", spawnedBy: leader.id, ...(command ? { command } : {}), ...(req.model ? { model: req.model } : {}) },
       name,
       cwd
     }

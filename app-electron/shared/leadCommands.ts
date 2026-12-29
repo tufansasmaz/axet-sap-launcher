@@ -13,6 +13,7 @@
 // profilde, rol etiketi yetki vermez), `ozel` motor (serbest komut) yok, axet-code'un
 // kendi ajanları (`--agent`) yok, `-y` ile açılan axet-code'u yalnız axet-code lideri açabilir.
 import { isAgentEngineId, type AgentEngineId } from "./agentTypes";
+import { isSafeArg } from "./agentEngines";
 
 /** Hazır roller: anahtar → iki dildeki etiket (rolePresets.ts / i18n ile aynı). */
 export const LEAD_ROLES = {
@@ -109,7 +110,7 @@ export function pickSpawnEngine(leader: AgentEngineId, requested: string | null,
 }
 
 export type LeadCommand =
-  | { cmd: "spawn"; role: LeadRoleKey | null; roleText: string; name: string; engine: string | null; task: string }
+  | { cmd: "spawn"; role: LeadRoleKey | null; roleText: string; name: string; engine: string | null; model: string | undefined; task: string }
   | { cmd: "assign"; to: string; text: string }
   | { cmd: "wait"; id: string; timeoutS: number }
   | { cmd: "status" }
@@ -123,7 +124,7 @@ export const WAIT_MAX_S = 600;
 
 export const LEAD_USAGE = [
   "Kullanim (yalniz Lider rolundeki ajan):",
-  '  ntt-team spawn --rol <Gelistirici|Analist|Test|Inceleme> [--ad <ad>] [--motor axet-code|claude|codex|gemini] [--gorev "<ilk gorev>"]',
+  '  ntt-team spawn --rol <Gelistirici|Analist|Test|Inceleme> [--ad <ad>] [--motor axet-code|claude|codex|gemini] [--model <model>] [--gorev "<ilk gorev>"]',
   '  ntt-team assign <ajan> "<gorev>"      gorev kimligi doner (G-xxxx)',
   "  ntt-team wait <G-xxxx> [--sure <sn>]  biten gorevin ozet cevabi (varsayilan 25 sn; bitmediyse yeniden cagir)",
   "  ntt-team status                       ekip, durum, aktif gorevler",
@@ -165,12 +166,17 @@ export function parseLeadArgs(raw: unknown): LeadCommand | { error: string } {
   if (cmd === "spawn") {
     const roleText = clean(flags.rol ?? flags.role ?? "", 40);
     if (!roleText) return { error: "Rol gerekli: ntt-team spawn --rol Gelistirici [--gorev \"...\"]" };
+    // --model: yalniz guvenli deger kabul edilir (kos karakteri/bosluk yok); axet-code
+    // TUI kipinde model bayragi olmadigi icin model yalniz onay soran motorlarda etkindir.
+    const rawModel = clean(flags.model ?? "", 80);
+    const model = rawModel && isSafeArg(rawModel) ? rawModel : undefined;
     return {
       cmd,
       role: roleKeyOf(roleText),
       roleText,
       name: clean(flags.ad ?? flags.name ?? "", LEAD_NAME_MAX),
       engine: clean(flags.motor ?? flags.engine ?? "", 20) || null,
+      model,
       task: clean(flags.gorev ?? flags.task ?? "", LEAD_TASK_MAX)
     };
   }
@@ -241,9 +247,9 @@ export function spawnRoleLabel(cmd: { role: LeadRoleKey | null; roleText: string
  */
 export function leadHint(max: number, canSpawn: boolean): string {
   const spawn = canSpawn
-    ? `once \`ntt-team status\` ile bostaki uygun ajani kullan, yoksa \`ntt-team spawn --rol Gelistirici|Analist|Test|Inceleme [--ad X] [--gorev "..."]\` ile ajan ac (en cok ${max}), `
+    ? `once \`ntt-team status\` ile bostaki uygun ajani kullan, yoksa \`ntt-team spawn --rol Gelistirici|Analist|Test|Inceleme [--ad X] [--model haiku|sonnet|...] [--gorev "..."]\` ile ajan ac (en cok ${max}), `
     : "";
-  return ` (Sen ekip liderisin: isi kendin yapma, parcala ve ekibe dagit; ${spawn}\`ntt-team assign <ajan> "<gorev>"\` ile gorev ver (G-xxxx kimligi doner), \`ntt-team wait <G-xxxx>\` ile sonucu bekle (25 sn'de bitmezse ayni komutu yeniden calistir; ajani yeniden acma); sonuclari birlestir ve kullaniciya kisa ozet ver. Is bitince actigin ajanlari kapatma, sonraki isler icin ekipte kalsinlar; \`ntt-team close <ajan>\` yalniz kullanici isterse. Kendin Lider acamazsin; actigin ajanlar senden genis yetki almaz. Hata: \`ntt-team status\`/\`wait\` nedeni soyler; gecici (servis/429/ag) ise uygulama yeniden dener, bekle; tukenirse gorevi baska ajana ver (en cok 2 kez); kalici (model/yetki) ise kullaniciya bildir. 429 alirsan ve ekip kalabaliksa yeni ajan acma, sirayla calistir. \`ntt-team list|ask|feed\` de var.)`;
+  return ` (Sen ekip liderisin: isi kendin yapma, parcala ve ekibe dagit; ${spawn}\`ntt-team assign <ajan> "<gorev>"\` ile gorev ver (G-xxxx kimligi doner), \`ntt-team wait <G-xxxx>\` ile sonucu bekle (25 sn'de bitmezse ayni komutu yeniden calistir; ajani yeniden acma); sonuclari birlestir ve kullaniciya kisa ozet ver. Model: basit is icin --model haiku ekle, karmisik icin belirtme; spawn'da tek satir gerekce yaz. Is bitince actigin ajanlari kapatma; \`ntt-team close <ajan>\` yalniz kullanici isterse. Kendin Lider acamazsin; actigin ajanlar senden genis yetki almaz. Hata: \`ntt-team status\`/\`wait\` nedeni soyler; gecici (servis/429/ag) ise uygulama yeniden dener, bekle; tukenirse gorevi baska ajana ver (en cok 2 kez); kalici (model/yetki) ise kullaniciya bildir. \`ntt-team list|ask|feed\` de var.)`;
 }
 
 /**
@@ -313,6 +319,8 @@ export interface LeadSpawnRequest {
   leaderEngine: AgentEngineId;
   /** Açıkça istenen motor (doğrulandı); yoksa renderer Araçlar'daki varsayılanı kurala göre seçer. */
   engine: AgentEngineId | null;
+  /** İsteğe bağlı model geçersizlemesi (axet-code TUI kipinde yoksayılır). */
+  model?: string;
 }
 
 /** Ana süreç → renderer "team:approval": Akış'ta onay kartı. */

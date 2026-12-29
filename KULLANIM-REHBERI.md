@@ -917,10 +917,12 @@ için ekipte kalırlar; kapatmasını istersen söyle ya da Ajanlar ekranından 
   açılır). Lidere Akış'tan giden ilk mesajın sonuna kısa bir yöneticilik
   rehberi eklenir (ekip tek kişiyse de).
 - **Liderin araçları** (yalnız Lider rolündeki, senin açtığın ajanda çalışır):
-  `ntt-team spawn --rol Geliştirici|Analist|Test|İnceleme [--ad <ad>] [--motor <motor>] [--gorev "<ilk görev>"]`
+  `ntt-team spawn --rol Geliştirici|Analist|Test|İnceleme [--ad <ad>] [--motor <motor>] [--model <model>] [--gorev "<ilk görev>"]`
   ekibin alanında (ekibin depo kökünde, yoksa liderin klasöründe) yeni ajan
   bölmesi açar; ilk görev, ajan hazır olunca (axet-code'un açılış araç
-  seçimi kapanınca) kendiliğinden gider.
+  seçimi kapanınca) kendiliğinden gider. `--model` ile spawn anında model
+  belirlenebilir (ör. `--model haiku` basit arama/özetleme görevi için,
+  varsayılanda motor kendi modelini kullanır; axet-code TUI kipinde yoksayılır).
   `ntt-team assign <ajan> "<görev>"` görev verir ve **G-xxxx** takip kimliği
   döndürür; `ntt-team wait <G-xxxx>` görevin sonucunu bekler (varsayılan 25 sn, bitmediyse yeniden çağrılır;
   `--sure` ile en çok 10 dk). Ajandan cevabının son satırını `GOREV-SONUC <kimlik>: <özet>`
