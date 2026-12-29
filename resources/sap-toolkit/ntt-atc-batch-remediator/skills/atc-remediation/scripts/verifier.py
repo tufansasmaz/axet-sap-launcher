@@ -4,11 +4,16 @@ Inputs:
   - ``before`` and ``after`` lists of ATCFindings (one from the original ATC
     export, one from the post-import recheck XML).
   - ``batch_id``, ``report_path``.
+  - ``objects``: the names of the batch's objects; findings of any other object
+    are left out of both sides. The original export covers the whole project,
+    so without this every finding a batch-only recheck did not look at read as
+    "resolved" (2026-12-23).
 
-The "fingerprint" of a finding is
-``(object_type, object_name.upper(), line, check_id)``. Findings present
-in both before and after are "remaining"; only in before -> "resolved";
-only in after -> "new" (regression).
+Findings are counted per ``(object_type, object_name.upper(), check_id)``, not
+matched by line: a fix that adds or removes a line moves every finding below
+it, and a moved finding is neither resolved nor new. The price: a fix that
+clears one finding and causes another of the same check in the same object
+shows as one remaining.
 
 The result dict (also stdout-friendly) gets appended to the remediation
 report under a fresh ``## Verification — batch <id>`` section.
@@ -23,8 +28,8 @@ from typing import Any
 from scripts.schemas import ATCFinding
 
 
-def _fingerprint(f: ATCFinding) -> tuple[str, str, int, str]:
-    return (f.object_type.upper(), f.object_name.upper(), f.line, f.check_id)
+def _key(f: ATCFinding) -> tuple[str, str, str]:
+    return (f.object_type.upper(), f.object_name.upper(), f.check_id)
 
 
 def verify(
@@ -33,22 +38,25 @@ def verify(
     after: list[ATCFinding],
     batch_id: str,
     report_path: Path,
+    objects: set[str] | None = None,
 ) -> dict[str, Any]:
     """Compute the delta and append a Verification section to ``report_path``.
 
     Returns a dict with: resolved_count, remaining_count, new_count,
-    delta_per_category. Resolution semantics:
+    delta_per_category, batch_objects (None when the batch's objects are not
+    known and every finding was compared). Per object and check:
 
-      resolved  = before  - after
-      remaining = before  & after
-      new       = after   - before
+      resolved  = before - after, when fewer are left
+      remaining = the smaller of the two
+      new       = after - before, when there are more
     """
-    before_set = {_fingerprint(f) for f in before}
-    after_set = {_fingerprint(f) for f in after}
+    if objects is not None:
+        names = {o.upper() for o in objects}
+        before = [f for f in before if f.object_name.upper() in names]
+        after = [f for f in after if f.object_name.upper() in names]
 
-    resolved = before_set - after_set
-    remaining = before_set & after_set
-    new = after_set - before_set
+    before_keys = Counter(_key(f) for f in before)
+    after_keys = Counter(_key(f) for f in after)
 
     # delta_per_category[check_id] = after.count(check_id) - before.count(check_id)
     before_counter = Counter(f.check_id for f in before)
@@ -63,9 +71,10 @@ def verify(
         "batch_id": batch_id,
         "before_total": len(before),
         "after_total": len(after),
-        "resolved_count": len(resolved),
-        "remaining_count": len(remaining),
-        "new_count": len(new),
+        "resolved_count": sum((before_keys - after_keys).values()),
+        "remaining_count": sum((before_keys & after_keys).values()),
+        "new_count": sum((after_keys - before_keys).values()),
+        "batch_objects": None if objects is None else len(objects),
         "delta_per_category": delta_per_category,
     }
 
@@ -81,6 +90,11 @@ def _append_section(report_path: Path, batch_id: str, summary: dict[str, Any]) -
     lines.append("")
     lines.append(f"## Verification — batch {batch_id}")
     lines.append("")
+    if summary["batch_objects"] is None:
+        lines.append("- Compared: **every finding in both files**; the batch's ZIP was not "
+                     "found, so findings outside the batch may read as resolved")
+    else:
+        lines.append(f"- Compared: the batch's {summary['batch_objects']} object(s)")
     lines.append(f"- Before total: **{summary['before_total']}**")
     lines.append(f"- After total: **{summary['after_total']}**")
     lines.append(f"- Resolved: **{summary['resolved_count']}**")

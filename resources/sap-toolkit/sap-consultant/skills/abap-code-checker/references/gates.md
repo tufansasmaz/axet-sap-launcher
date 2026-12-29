@@ -60,6 +60,9 @@ Pass `--atc-priority` on every ATC finding. The script refuses a severity that c
 the priority — which is the point. A false positive stays a blocker and gets **overruled by
 a named human on the board**, rather than quietly becoming a minor.
 
+**ATC reads the active version.** Run it after activation: after a push alone it reports on
+the old source.
+
 **Proves:** the object satisfies the rules in the named variant, at this moment.
 
 **Does not prove:** correctness, performance at volume, or that the variant contains the
@@ -75,7 +78,7 @@ is `not-run`. An errored check is not a passed check.
 
 ```
 adt_unit_test(name="ZCL_SD_DELIVERY_ADDR", object_type="class")
-→ {ok, passed, failed, errors, alerts:[...], duration}
+→ {ok, passed, failed, errors, alerts:[...], duration, warning?, skipped_classes?}
 ```
 
 **This gate EXECUTES ABAP on the system.** It writes nothing to the transport system, but
@@ -85,9 +88,21 @@ with the reason.
 
 Always pass `--tests <passed+failed>`. When that is 0:
 
-> `passed=0, failed=0` is not a pass. It means the object has no unit tests.
+> `passed=0, failed=0` is not a pass. It means nothing ran: the object has no unit tests,
+> or SAP skipped them.
 
-The script coerces it to ⚠️ and prints that sentence. This is the second most common false
+`warning` says which, as far as SAP tells. `skipped_classes` lists test classes SAP did not
+run, usually because their risk level is above the client's limit. Save the whole answer as
+the `--raw` file: the script reads both keys from it and names the classes on the board, also
+when other classes passed. Do not relabel a risky test as HARMLESS to get it to run;
+the owner of the system decides on the limit. `ok: false` means the result could not be
+read: record `not-run`.
+
+**Zero right after an activation can be temporary.** If the object has a test include, wait
+about four minutes and run it once more before recording that there are no tests (another
+team saw this on 3 of 14 new classes; not measured on ours).
+
+The script coerces every one of these to ⚠️ and says so. This is the second most common false
 green in the toolchain and it is invisible unless someone names it.
 
 **Proves:** the tests that exist, pass.
@@ -202,6 +217,32 @@ a different module that nobody planned to test.
 **Also run `adt_check_scatter`** when the scope is a transport. A class whose includes are
 spread across several modifiable requests will fragment further on the next push, and half
 of it will reach QA without the other half.
+
+**And `transport_deps.py`: will QA import it?** The gates above say the code is good; an
+import still fails (RC 8), or the code dumps in QA, when the request uses a Z object that
+never travels or that is still in someone else's open request. Three steps, run in the
+project folder; each prints the `adt_call.py` commands whose answers the next step reads:
+
+```bash
+py <SCRIPTS_DIR>/transport_deps.py plan  --cwd . --transport ABCK900001   # objects of request + tasks
+py <SCRIPTS_DIR>/transport_deps.py refs  --cwd . --transport ABCK900001   # sources, then the lookups
+py <SCRIPTS_DIR>/transport_deps.py check --cwd . --transport ABCK900001   # findings, release order
+```
+
+| Finding | Severity | Why |
+|---|---|---|
+| a Z/Y object the request uses is in `$TMP` | blocker | it is never transported; QA has the caller, not the object |
+| an object of the request is not active | blocker | the request carries the last active version, not the tested one |
+| a Z/Y object it uses is also in another open request | major | if this code needs that change, release that request first or together; ask its owner |
+
+Record each with `quality.py finding --gate impact`. Like where-used, this is a **floor**: the
+names come from the source text, so `CALL FUNCTION lv_fm`, `SUBMIT (lv_prog)` and names built
+at runtime are not seen, and only programs, classes, interfaces and CDS sources are read:
+function groups, modules, tables and the rest are named by `refs` and `check`. Names TADIR does not know are listed as not checked, never passed. A lookup that did
+not run makes `check` exit 2: not checked, never clean.
+
+First run on a customer development system (2026-12-02): a program in `ABCK900001` reads a table that is also in an
+open request of another developer, `ABCK900002`. Nothing in the six gates shows that.
 
 ---
 

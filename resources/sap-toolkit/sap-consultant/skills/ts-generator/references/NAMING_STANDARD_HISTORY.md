@@ -242,3 +242,29 @@ liste olarak alınmadı — kural §5.4'te, TS uygulama kuralı §7 madde 12'ded
 
 **Kılavuzun kapsamadığı:** IDoc segment adı için `<Module><PkgNo>` içermez (`Z1<Description>`, 27
 karakter), bu yüzden segment adı paket numarasından anlaşılamaz.
+
+<a id="h14"></a>
+
+## H14 — Kılavuz 2.3 (17.11.2026, işlendi 2026-12-01)
+
+**Standartta:** §2 entegrasyon paketleri notu, §3 madde 5, 19, 20, 43 ve istisnalar notu
+
+v2.3 dört şey getirdi; üçü **[K]** olarak alındı:
+
+| Değişiklik | Ne yaptık |
+|---|---|
+| Number Range `ZSD001_NR` → `ZSD001_INV` (`NR` eki yerine açıklama) | Alındı (madde 19). Eski adlar yeniden adlandırılmaz |
+| Function Group açıklamasız `ZSD001_FG` de kabul | Alındı (madde 5) |
+| Classic BAdI Impl. Class `ZCL_IM_SD001_ORDER_CHECK` | Alındı (madde 43); `sap-badi-impl-gen`'in SE19 varsayılanı (`ZCL_IM_EI_<ad>`) yerine |
+| Entegrasyon paketi `ZHUMA` → `Z3RD`, ağaçta `ZINT` + `Z3RD1/2` | Alındı (§2 notu) |
+| İsimlendirme istisnaları (4.10): `ZZ1_*`, `ZX*`, `ZND*`, HR infotip ve workflow sınıfları/CDS'leri | Alındı (§3 tablosunun altı); ATC tarafı `atc-solver/references/NAMING_STANDARD_FOR_ATC.md` |
+
+**Bilerek alınmayan iki şey (kullanıcı kararı, 2026-12-01):**
+
+- **Transaction Code satırı.** v2.3 tablodan çıkardı, yerine bir kural koymadı. Bizde
+  `<Prefix1><Module><TcodeNo>` (`ZSD007`) **[P]** olarak kalıyor: projeler bu kalıpla tcode
+  açıyor ve kılavuz başka bir şey söylemiyor.
+- **PI/PO (bölüm 5)** — adlar (`DT_`, `MT_`, `SI_<Fonksiyon>_<In/Out>_<S/A>`, `MM_`, `OM_`, `udf_`…)
+  ve geliştirme standartları (hata yönetimi, teknik kullanıcı, timeout/retry, mesaj boyutu).
+  Kitte PI/PO geliştiren bir rol yok; bir rol geldiğinde bu bölüm kılavuzdan **[K]** olarak alınır.
+  Kontrol listesinin 7. maddesi de bu yüzden PI/PO'ya döndü; bizim listemiz değişmedi.

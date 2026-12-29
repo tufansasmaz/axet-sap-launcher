@@ -12,8 +12,8 @@ Arguments:
     title             Optional: PDF title (default: the document's own leading `# ...` line).
 
 Examples:
-    python render_pdf.py ./fs-output/PP007-FS.md
-    python render_pdf.py ./fs-output/PP007-FS.md ./fs-output/PP007-FS.pdf "PP007 - Fonksiyonel Spesifikasyon"
+    python render_pdf.py "docs/PP007 SAP-1234 MRP/FS/PP007-FS.md"
+    python render_pdf.py "docs/PP007 SAP-1234 MRP/FS/PP007-FS.md" "docs/PP007 SAP-1234 MRP/FS/PP007-FS.pdf" "PP007 - Fonksiyonel Spesifikasyon"
 
 It resolves office-pdf's md_to_pdf.py automatically for this repo's layout:
   - real repo clone:  <repo>/office-tools/skills/office-pdf/scripts/md_to_pdf.py

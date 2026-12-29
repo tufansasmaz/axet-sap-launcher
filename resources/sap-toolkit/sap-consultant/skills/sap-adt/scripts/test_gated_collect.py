@@ -492,6 +492,44 @@ def t_new_tools_2026_11():
     assert r["nesneler"] == [] and r["transport"] == ""
 
 
+def t_new_tools_2026_12():
+    # adt_write_function_group_include: grubun paketi, include dosyasının hash'i, kalite kapısı.
+    sap = FakeSap(tadir={("FUGR", "ZFG"): "ZPKG"}, owners={"ZFG": TR},
+                  sources={"lzfgtop": "FUNCTION-POOL zfg.\n"})
+    pd = project({"lzfgtop.abap": NEW_SRC})
+    r = gc.collect(sap, "adt_write_function_group_include",
+                   {"name": "LZFGTOP", "function_group": "ZFG", "source_file": "lzfgtop.abap",
+                    "transport": ""}, pd)
+    o = r["nesneler"][0]
+    assert (o["ad"], o["tip"], o["paket"], o["yeni"]) == ("LZFGTOP", "PROG", "ZPKG", False), o
+    assert o["kaynak_sha256"] == [gq.src_hash(NEW_SRC)] and r["kalite"] is True
+    assert r["transport"] == TR and r["enjekte_transport"] == TR, r
+    assert "+  yeni." in o["fark"]
+    # Yeni include: SAP'ta kaynağı yok -> yeni, fark yok.
+    r = gc.collect(sap, "adt_write_function_group_include",
+                   {"name": "LZFGF01", "function_group": "ZFG", "source_file": "lzfgtop.abap"}, pd)
+    assert r["nesneler"][0]["yeni"] is True and "fark" not in r["nesneler"][0]
+    refused("bilgi_toplanamadi", lambda: gc.collect(FakeSap(session_transport=TR),
+            "adt_write_function_group_include",
+            {"name": "LZYOKTOP", "function_group": "ZYOK", "source_file": "lzfgtop.abap"}, pd))
+    refused("transport_belirsiz", lambda: gc.collect(FakeSap(tadir={("FUGR", "ZFG"): "ZPKG"}),
+            "adt_write_function_group_include",
+            {"name": "LZFGF01", "function_group": "ZFG", "source_file": "lzfgtop.abap"}, pd))
+    # adt_set_description: var olan nesne, sahip transport; kaynak yok, kalite yok.
+    sap = FakeSap(tadir={("PROG", "ZREP"): "ZPKG"}, owners={"ZREP": TR})
+    r = gc.collect(sap, "adt_set_description",
+                   {"name": "ZREP", "object_type": "program", "description": "Yeni başlık"}, pd)
+    o = r["nesneler"][0]
+    assert (o["ad"], o["tip"], o["paket"], o["yeni"]) == ("ZREP", "PROG", "ZPKG", False), o
+    assert r["transport"] == TR and r["kalite"] is False
+    refused("bilgi_toplanamadi", lambda: gc.collect(FakeSap(session_transport=TR), "adt_set_description",
+            {"name": "ZYOK", "object_type": "program", "description": "x"}, pd))
+    # adt_add_transport_task: nesnesiz; pencerede istek numarası görünür.
+    r = gc.collect(FakeSap(), "adt_add_transport_task", {"transport": TR2, "user": ""}, pd)
+    assert r["nesneler"] == [] and r["transport"] == TR2
+    refused("bilgi_toplanamadi", lambda: gc.collect(FakeSap(), "adt_add_transport_task", {"transport": ""}, pd))
+
+
 TESTS = [
     ("push_existing", "paket beyandan geliyor / fark yok / motorun çözeceği transport görünmüyor", t_push_existing),
     ("push_arg_differs", "argüman transport'u nesnenin sahip transport'undan farklıysa reddet", t_push_arg_differs_from_owner),
@@ -526,6 +564,7 @@ TESTS = [
     ("abapgit_paket_only", "paket-only çalıştırmalar transport istenmez (bootstrap/aktivasyon)", t_abapgit_paket_only_no_transport),
     ("zip_type_valid", "ZIP nesne tipi doğrulanmadığında SQL sorgusu yapılmaz (I3)", t_zip_type_validation),
     ("new_tools_2026_11", "kit senkronunun yeni yazan araçlarında tip/kalite/transport yanlış", t_new_tools_2026_11),
+    ("new_tools_2026_12", "2026-12 kitinin yeni yazan araçlarında tip/kalite/transport yanlış", t_new_tools_2026_12),
 ]
 
 

@@ -259,27 +259,162 @@ _SESSION_TRACE = os.environ.get("ADT_SESSION_TRACE", "").strip().lower() in (
     "1", "true", "yes")
 
 
+import write_gate as _write_gate  # noqa: E402  (the ONE place that says which tools write)
+from approval_gate import ASKS as _APPROVAL_ASKS  # noqa: E402
+
+
+def _package_delivery_unit(package: str):
+    """write_gate.package_delivery_unit through this server's session; None also when SAP could
+    not be asked (no logon, a lockdown, an SQL failure). The caller matched the name against
+    [A-Za-z0-9_/$], so it is safe in the SELECT."""
+    try:
+        client = _get_client()
+        with _quiet():
+            return _write_gate.package_delivery_unit(client.run_sql_query, package)
+    except Exception:  # noqa: BLE001 -- the tool body will meet the same failure and say so
+        return None
+
+
+def _fm_lookup_sql(sql: str, max_rows: int):
+    """The code rules' R022 asks SAP whether a function module is class-based; through this
+    server's session, quietly. A failure is None to the gate, which then fires as before."""
+    client = _get_client()
+    with _quiet():
+        return client.run_sql_query(sql, max_rows)
+
+
+if hasattr(_write_gate, "set_fm_lookup"):
+    _write_gate.set_fm_lookup(_fm_lookup_sql)
+
+
+def _resolve_create_transport(fn, args, kwargs):
+    """A creating tool called without a transport in a package that records changes: use the
+    pinned session transport, or refuse before anything is sent. See write_gate.CREATE_TOOLS.
+    Returns (args, kwargs, note): the call to make, and one line for its answer when the
+    package could not be looked up (the create then goes out unchecked), else ''."""
+    decide = getattr(_write_gate, "create_transport_decision", None)
+    if decide is None:
+        return args, kwargs, ""
+    pinned = getattr(_client, "session_transport", None) or ""
+    action, what = decide(fn.__name__, fn, args, kwargs, pinned, _package_delivery_unit)
+    if action == "pin":
+        return (*_write_gate.with_transport(fn, args, kwargs, what), "")
+    if action == "refuse":
+        raise ToolFailure(json.dumps(what, ensure_ascii=False, default=str))
+    return args, kwargs, what if action == "unchecked" else ""
+
+
+def _studio_read(**kw):
+    """The snapshot's read leaves the drift guard as it was: a read the agent never saw must not
+    become the text push_object compares with, or a colleague's change is overwritten (2026-12-26)."""
+    held = getattr(_client, "_source_baselines", None)
+    kept = dict(held) if isinstance(held, dict) else None
+    try:
+        return adt_get_source(**kw)
+    except Exception:
+        return None
+    finally:
+        if kept is not None:
+            held.clear()
+            held.update(kept)
+
+
+def _studio_snapshot_before(fn, args, kwargs):
+    try:
+        import studio_history
+        if fn.__name__ not in studio_history.TOOLS or studio_history.folder() is None:
+            return None
+        bound = _write_gate._bound_arguments(fn, args, kwargs) or {}
+        return studio_history.before(fn.__name__, bound, _studio_read)
+    except Exception:
+        return None
+
+
+def _studio_snapshot_after(snap):
+    try:
+        import studio_history
+        studio_history.after(snap, _studio_read)
+    except Exception:
+        pass
+
+
 def _tool_reporting_failures(*d_args, **d_kwargs):
     decorate = _fastmcp_tool(*d_args, **d_kwargs)
 
     def register(fn):
         @functools.wraps(fn)  # keeps __doc__/__wrapped__ so FastMCP still
         def guarded(*args, **kwargs):  # derives the schema from the real signature
+            # THE WRITE GATE. Every tool call -- stdio MCP and the HTTP bridge alike,
+            # since both call this wrapped function -- is asked here, before its body
+            # runs, whether it would change SAP on a read-only connection (ADT_READONLY,
+            # or a QA/PRD tier). The refusal is an ordinary failure payload, so it
+            # takes the same road as any other below. See write_gate.py for why the
+            # per-tool checks were not enough (16 of 34 write tools had none).
+            # First, one spelling per name: %2fitetr%2fx becomes /ITETR/X, so the gate,
+            # the namespace check and every URL builder see the same object.
+            args, kwargs = _write_gate.plain_name_args(fn, args, kwargs)
+            # What else can stop a write comes before refusal(), whose last step is the person's yes
+            # in AXET Studio: nobody is asked about a call that cannot go, and the window shows
+            # the request just resolved (2026-12-26). A call refusal() stops anyway skips this.
+            refused, unchecked, moved = None, "", _connection_moved()
+            go_on = getattr(_write_gate, "may_go_on", None)
+            if go_on is None or go_on(fn.__name__, fn, args, kwargs):
+                if moved and _write_gate.writes(fn.__name__, fn, args, kwargs):
+                    refused = {"ok": False, "error": "guardrail_violation", "code": "GR_BINDING_DRIFT",
+                               "tool": fn.__name__, "gate": "central", "sent": False,
+                               "message": f"{fn.__name__} refused: {moved}"}
+                else:
+                    # A creating tool with no transport in a package that records changes would leave
+                    # the choice to SAP, which opens a request of its own: pin or refuse, here, once.
+                    args, kwargs, unchecked = _resolve_create_transport(fn, args, kwargs)
+            if refused is None:
+                refused = _write_gate.refusal(fn.__name__, fn, args, kwargs)
+            task = None
+            if refused is None:   # after the yes: the person's own task for a new object, where they have none yet
+                refused, task = _task_for_new(fn, args, kwargs)
+            if refused is not None:
+                raise ToolFailure(json.dumps(refused, ensure_ascii=False, default=str))
             # ADT_SESSION_TRACE=1 prints the SAP session identity around every tool
             # call, to stderr (stdout is the MCP protocol channel). Off by default:
             # it is a diagnostic for the question in PROPOSAL.md addendum 2, not
             # something a consultant needs in their log.
             if _SESSION_TRACE:
                 _trace(f"-> {fn.__name__}: {_session_fingerprint()}")
+            # AXET Studio's time machine (studio_history.py): the object's source before a
+            # source write, kept with the source after it once the write succeeded. Only into
+            # an existing .axet-code/studio-history folder; it never blocks or changes a call.
+            snap = _studio_snapshot_before(fn, args, kwargs)
             try:
                 result = fn(*args, **kwargs)
             finally:
                 if _SESSION_TRACE:
                     _trace(f"<- {fn.__name__}: {_session_fingerprint()}")
                 _session_bookkeeping()
+            # A failed create is exactly when the unchecked line matters: say it either way.
+            if unchecked and isinstance(result, dict):
+                result = {**result, "transport_check": unchecked}
+            if task and isinstance(result, dict):   # also of a failed create: the task is there now
+                result = {**result, "task_added": task}
             if _is_failure(result):
                 result = _salvage_error(result)
                 raise ToolFailure(json.dumps(result, ensure_ascii=False, default=str))
+            if moved and isinstance(result, dict):  # an answer, but from the system before
+                result = {**result, "connection_changed": moved}
+            # The rules' warnings reach the agent that wrote the code, not only the log.
+            if isinstance(result, dict):
+                warned = _write_gate.code_rules_warnings(fn.__name__, fn, args, kwargs)
+                if warned:
+                    result = {**result, "code_rule_warnings": warned}
+                # A person's yes to break a rule goes to the project's documents, not the code.
+                excepted = _write_gate.record_rule_exceptions(fn.__name__, fn, args, kwargs)
+                if excepted:
+                    result = {**result, "rule_exceptions_recorded": excepted}
+                if hasattr(_write_gate, "fiori_contract_hint"):
+                    hint = _write_gate.fiori_contract_hint(fn.__name__, fn, args, kwargs)
+                    if hint:
+                        result = {**result, "fiori_contract": hint}
+            if snap is not None:
+                _studio_snapshot_after(snap)
             return result
 
         return decorate(guarded)
@@ -291,6 +426,48 @@ mcp.tool = _tool_reporting_failures
 
 # --- persistent client: the heart of win #1 ---------------------------------
 _client = None
+
+# What .conn_adt said when _client was built: {"file": path, "ADT_SAP_URL": .., "ADT_SAP_CLIENT": ..}.
+_BOUND_TO: dict = {}
+_BINDING_KEYS = ("ADT_SAP_URL", "ADT_SAP_CLIENT")
+
+
+def _conn_binding() -> dict:
+    """The system .conn_adt names NOW ({} when it cannot be read)."""
+    try:
+        import guardrails
+        import sap_adt_lib
+        path = getattr(sap_adt_lib, "conn_path", None)
+        if not path or not Path(path).is_file():
+            return {}
+        return {"file": str(path),
+                **{k: guardrails._conn_value_with_source(k, Path(path))[0] or "" for k in _BINDING_KEYS}}
+    except Exception:  # noqa: BLE001 -- best effort: unknown never blocks
+        return {}
+
+
+def _connection_moved() -> str:
+    """Why this server no longer speaks to the system .conn_adt names, or "".
+
+    The client is built once and lives as long as the server, while the tier is read fresh
+    from the file: after an edit, a client still bound to the old system was judged by the
+    new file's tier. Only adt_push asked (guardrails.require_binding_current); activate,
+    delete and every create went to the old system (2026-12-22). Compared with what the
+    same file said when the client was built, so no spelling of the URL can look like a move.
+    """
+    if _client is None or not _BOUND_TO:
+        return ""
+    now = _conn_binding()
+    if not now or now["file"] != _BOUND_TO["file"]:
+        return ""
+    changed = [f"{k} {_BOUND_TO[k] or '(empty)'} -> {now[k] or '(empty)'}"
+               for k in _BINDING_KEYS if now[k] != _BOUND_TO[k]]
+    if not changed:
+        return ""
+    return (".conn_adt changed after this server connected (" + "; ".join(changed) + "), so it "
+            "still speaks to the OLD system. Ask the consultant, then restart it: "
+            "py <SCRIPTS_DIR>/adt_call.py --restart (or reload the MCP server).")
+
 
 # --- auth-failure circuit breaker (v1.4.x) -----------------------------------
 # A bad-credential .conn_adt otherwise lets an agent loop retry logins forever,
@@ -335,6 +512,8 @@ def _get_client(bypass_auth_latch: bool = False):
             set_explicit_working_dir(cwd)
         from sap_client import SAPClient
         _client = SAPClient()
+        _BOUND_TO.clear()
+        _BOUND_TO.update(_conn_binding())
         _close_leftover_sessions()
     return _client
 
@@ -569,7 +748,7 @@ def _err(exc: Exception) -> dict:
     from sap_adt_lib import (
         SAPAuthenticationError, SAPConnectionError, SAPObjectNotFoundError,
         SAPObjectExistsError, SAPLockError, SAPActivationError, SAPValidationError,
-        SAPADTError,
+        SAPADTError, SAPSessionExpiredError, SAPSessionLostError,
     )
     # v1.4.x: the auth-latch short-circuit (see _get_client/_AUTH_LATCH) never touched
     # SAP, so it gets its own error_type instead of falling through to "unexpected".
@@ -577,6 +756,8 @@ def _err(exc: Exception) -> dict:
         return _with_hint({"ok": False, "error": "auth_lockdown",
                            "error_type": "AuthLockdown", "message": str(exc)})
     mapping = [
+        (SAPSessionExpiredError, "saml_expired"),
+        (SAPSessionLostError, "session_lost"),
         (SAPAuthenticationError, "auth_failed"),
         (SAPConnectionError, "connection_failed"),
         (SAPObjectNotFoundError, "not_found"),
@@ -616,11 +797,16 @@ def _err(exc: Exception) -> dict:
         _AUTH_LATCH["detail"] = str(exc)[:300]
     # v1.3.4: network-drop triage hint — a dropped VPN shows up as a requests-level
     # connection exception; tell the agent the recovery path instead of a bare error.
+    # An HTTP status means SAP (or something in front of it) answered: not a VPN drop.
     _n = type(exc).__name__
-    if 'Connection' in _n or _n in ('Timeout', 'ConnectTimeout', 'ReadTimeout',
+    if getattr(exc, "status_code", None):
+        pass
+    elif 'Connection' in _n or _n in ('Timeout', 'ConnectTimeout', 'ReadTimeout',
                                     'SSLError', 'ChunkedEncodingError', 'ProtocolError'):
         out["hint"] = ("Network/VPN drop suspected — reconnect VPN, then retry the call; "
                        "adt_logon re-validates the persistent session.")
+        if getattr(exc, "maybe_done", False):   # "retry the call" would make the second one
+            out["hint"] = "Check first, as the message says; do not repeat the call before that."
     return _with_hint(out)
 
 
@@ -906,14 +1092,47 @@ def adt_doctor(package: str = "ZAI", probe: str = "", object_type: str = "class"
         return _err(exc)
 
 
+def _forget_refused_client() -> None:
+    """After a refused logon, let adt_logon read .conn_adt again instead of its old password.
+
+    The client keeps the password it was built with, so "fix .conn_adt, then adt_logon" sent
+    the wrong one again and used up another of SAP's logon attempts (2026-12-22). Only while
+    the latch is set: a client that works also holds locks and the pinned transport."""
+    global _client
+    if not _AUTH_LATCH["failed"] or _client is None:
+        return
+    _client = None
+    import sap_adt_lib
+    if getattr(sap_adt_lib, "conn_path", None):
+        sap_adt_lib.set_explicit_working_dir(str(Path(sap_adt_lib.conn_path).parent))
+
+
 @mcp.tool()
 def adt_logon() -> dict:
     """Verify SAP connection + auth on the persistent session (VPN/credentials/SAML)."""
     try:
+        _forget_refused_client()
         client = _get_client(bypass_auth_latch=True)
         with _quiet():
             client.adt_client.fetch_csrf_token()
         a = client.adt_client
+        # 2026-11-24: behind SAML, a public /discovery hands out a token without a session,
+        # so logon said ok on expired cookies while reads landed on the sign-in page and a
+        # restart re-read the same file. Ask something that needs a session. Not an auth
+        # failure for the latch: no password is tried, nothing counts toward a lockout.
+        # 2026-12-10: Public Cloud too. It was excluded because check_logon has a BTP probe
+        # of its own, but this tool never calls check_logon, so on .s4hana.cloud.sap logon
+        # said ok on expired cookies while every read came back as the IdP page.
+        if a._session_is_restored():
+            with _quiet():
+                expired = a._saml_session_expired()
+            if expired:
+                return {"ok": False, "error": "saml_expired", "status_code": expired,
+                        "message": a._saml_expired_message(), **_plugin_info()}
+        # The first call always works; a session cookie http cannot carry fails the second.
+        if a._session_cookie_withheld():
+            with _quiet():
+                a.fetch_csrf_token(force_refresh=True)
         # v1.4.x: a successful authentication clears the circuit-breaker latch (see
         # _AUTH_LATCH) so normal tool calls resume.
         _AUTH_LATCH["failed"] = False
@@ -930,9 +1149,9 @@ def adt_logon() -> dict:
         try:
             import guardrails
             raw = guardrails._conn_value("ADT_SAP_TIER")
-            out["tier"] = guardrails.get_active_tier()
+            out["tier"], source = guardrails.tier_and_source()
             out["tier_declared"] = bool(raw)
-            if not raw:
+            if source.startswith("default"):
                 out["tier_warning"] = (
                     "ADT_SAP_TIER is not set in .conn_adt: treated as DEV (writable). "
                     "If this system is QA or PRD, add ADT_SAP_TIER=QA|PRD before any write.")
@@ -993,7 +1212,8 @@ def adt_list_transports(modifiable_only: bool = True) -> dict:
 def adt_get_source(name: str, object_type: str = "class", grep: str = "",
                    method: str = "", include: str = "",
                    function_group: str = "") -> dict:
-    """Get an object's active source. Returns {ok, name, type, source}.
+    """Get an object's active source. Returns {ok, name, type, source}, and
+    `pending_inactive` when somebody saved a newer version without activating it.
 
     A CLASS is not one source file. `source/main` holds the global class only;
     local class definitions/implementations, macros and test classes each live in
@@ -1002,11 +1222,25 @@ def adt_get_source(name: str, object_type: str = "class", grep: str = "",
       include: "definitions" | "implementations" | "macros" | "testclasses",
                or "all" to concatenate them. Classes only.
 
+    A PROGRAM INCLUDE (a report's `INCLUDE zxx_top.` line, TRDIR-SUBC 'I') is its
+    own object: adt_get_source(name="ZXX_TOP", object_type="include"). Asked for
+    as object_type="program" it 404s as if it did not exist, and `include=` is
+    the class parameter above, not this.
+
     A FUNCTION MODULE needs `function_group` — it has no URI of its own, and the
     group-less form 404s as if the module did not exist. Find the group with
     adt_sql("SELECT pname FROM tfdir WHERE funcname = 'ZFM_NAME'"): it is PNAME
     without the leading 'SAPL'. Writing one goes through adt_write_function_module,
     never adt_push.
+
+    An ENHANCEMENT IMPLEMENTATION (ENHO) is read with object_type="enhancement"
+    (read-only). A source-code plugin (implicit/explicit enhancement, HOOK_IMPL)
+    returns its ENHANCEMENT ... ENDENHANCEMENT code plus `hooks` (the programs /
+    includes it is attached to). A BAdI implementation (BADI_IMPL) has no source of
+    its own: the result lists its implementing `classes`; read each one with
+    object_type="class". A class/function-group enhancement (CLASENH/FUGRENH)
+    returns its code include's newest stored version. Do not read the
+    "<ENHNAME>===...E" include with object_type="include": ADT answers 500.
     When `include` is unset and main turns out to have no implementation body,
     the result carries `includes` (a {name: line-count} map) and a `note` saying
     where the code actually is — so an empty-looking class is never reported as
@@ -1029,10 +1263,18 @@ def adt_get_source(name: str, object_type: str = "class", grep: str = "",
         client = _get_client()
         is_class = object_type.lower() in ("class", "clas")
 
+        if object_type.strip().lower() in _ENHO_TYPES:
+            if include:
+                return {"ok": False, "error": "include_not_supported",
+                        "message": "`include` applies to classes, not enhancements."}
+            return _read_enhancement(client, name, grep, method)
+
         if include and not is_class:
             return {"ok": False, "error": "include_not_supported",
                     "message": f"`include` applies to classes; {object_type} has "
-                               f"no class includes. Drop the argument."}
+                               f"no class includes. Drop the argument. A program "
+                               f"include is read as its own object: "
+                               f"name='<INCLUDE NAME>', object_type='include'."}
 
         # --- explicit include read -------------------------------------------
         # No source baseline is recorded here: the baseline protects a later push
@@ -1083,6 +1325,13 @@ def adt_get_source(name: str, object_type: str = "class", grep: str = "",
                 pass
 
         result = {"ok": True, "name": name, "type": object_type, "source": source}
+        if _has_newer_saved_version(client, src_url, source):
+            result["pending_inactive"] = True
+            result["pending_note"] = (
+                "This is the ACTIVE source. A newer version is saved but not activated (yours "
+                "from a failed activation, or a colleague's). adt_edit_source / adt_edit_method "
+                "build on that one; a whole file built on this text and pushed replaces it. Ask "
+                "before writing.")
 
         # A class whose main implements nothing is the case where "here is the
         # source" misleads: the code is in an include and the reader cannot tell.
@@ -1114,7 +1363,225 @@ def adt_get_source(name: str, object_type: str = "class", grep: str = "",
 
         return _apply_read_filters(result, source, grep, method, name, object_type)
     except Exception as exc:
-        return _err(exc)
+        out = _err(exc)
+        # An include asked for as a program is the 404 agents hit most (2026-12-04):
+        # say the one argument that reads it rather than "not found".
+        if object_type.lower() in ("program", "prog") and (
+                out.get("error") == "not_found" or "404" in str(out.get("message", ""))):
+            tip = (f"If {name} is an include (an INCLUDE line of a report), "
+                   f"read it with object_type='include'.")
+            out["hint"] = f"{out['hint']} {tip}" if out.get("hint") else tip
+        return out
+
+
+def _has_newer_saved_version(client, src_url: str, active: str) -> bool:
+    """True when SAP holds a saved, not activated version whose text differs from `active`."""
+    try:
+        with _quiet():
+            latest = client.adt_client.get_object_source(src_url)
+    except Exception:  # noqa: BLE001  # audit: empty-ok the read itself worked; this only adds a note
+        return False
+    return latest.replace("\r\n", "\n").strip() != active.replace("\r\n", "\n").strip()
+
+
+def _replaced_pending(client, name: str, own_too: bool = False) -> dict:
+    """What the push just replaced: a saved, not activated version, kept as a local copy.
+
+    A push of a whole file over this session's own failed activation is the normal repair
+    and says nothing; an edit is built on the saved version, so one it still replaced was
+    saved after the edit read it, and there it matters too."""
+    seen = getattr(getattr(client, "adt_client", None), "replaced_pending", None)
+    if not seen or (seen["own"] and not own_too):
+        return {}
+    copy = _keep_pending(name, seen["text"])
+    whose = "your own earlier change, whose activation had failed," if seen["own"] else \
+        "a version somebody had saved without activating it"
+    return {"replaced_pending": copy or True,
+            "warning": f"This write replaced {whose} on {name.upper()}. "
+                       + (f"Its text is kept in {copy}. " if copy else "Its text could not be kept. ")
+                       + "Tell the user, and compare the two before going on."}
+
+
+def _keep_pending(name: str, text: str) -> str:
+    """A local copy of a saved, not activated version; its path, or "" when it cannot be written."""
+    import time
+    try:
+        folder = Path.cwd() / "tmp" / "backups"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = name.strip().upper().replace("/", "#")
+        path = folder / f"{stem}_not-activated_{time.strftime('%Y%m%d-%H%M%S')}.abap"
+        path.write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+        return str(path)
+    except OSError:
+        return ""
+
+
+# --- edits over a saved, not activated version -------------------------------
+# adt_edit_source / adt_edit_method used to build on the ACTIVE source, so an edit after one
+# whose activation had failed dropped the first one (2026-12-23). They build on the saved
+# version now, and every answer says so: it may be a colleague's unfinished work.
+def _saved_version(name: str, object_type: str) -> str:
+    from object_types import get_source_url
+    with _quiet():
+        return _get_client().adt_client.get_object_source(get_source_url(name, object_type))
+
+
+def _pending_users(adt, name: str) -> set:
+    """Who holds the saved, not activated version (DWINACTIV); empty when it cannot be read."""
+    key = name.strip().upper()
+    try:
+        rows = adt._table_rows("SELECT obj_name, uname FROM dwinactiv WHERE obj_name LIKE '%s%%'"
+                               % key.replace("'", "''"), 2000)
+    except Exception:  # noqa: BLE001 -- unknown is asked about, never assumed to be ours
+        return set()
+    # A class part is 'ZCL_X   METHOD' or 'ZCL_X=====CCIMP'.
+    return {r.get("UNAME", "").upper() for r in rows
+            if r.get("OBJ_NAME", "").split("=")[0].split(" ")[0].upper() == key} - {""}
+
+
+def _pending_base(name: str, object_type: str, agreed: bool) -> tuple[str, str, dict | None]:
+    """(saved text, whose it is, None), or a refusal when it is not this user's.
+
+    The edit activates that text too. Somebody else's unfinished work goes live only when
+    the user said so (2026-12-23)."""
+    from object_types import get_source_url
+    saved = _saved_version(name, object_type)
+    adt = _get_client().adt_client
+    mine = getattr(adt, "_last_put", {}).get(get_source_url(name, object_type))
+    if mine is not None and mine.replace("\r\n", "\n").strip() == saved.replace("\r\n", "\n").strip():
+        return saved, "your own earlier change, whose activation had failed", None
+    with _quiet():
+        users = _pending_users(adt, name)
+    if users and users == {str(getattr(adt, "user", "") or "").upper()}:
+        return saved, "saved by your own user, not in this session", None
+    who = ", ".join(sorted(users)) or "a user SAP did not name"
+    if agreed:
+        return saved, f"not written by this session: {who}", None
+    copy = _keep_pending(name, saved)
+    return saved, who, {
+        "ok": False, "error": "pending_version", "sent": False, "pending_user": sorted(users),
+        "message": f"Nothing was written: {name.upper()} has a version saved by {who} that is not "
+                   "activated. An edit is built on it and activates it as well."
+                   + (f" Its text is in {copy}." if copy else "")
+                   + " Tell the user and ask. Only after a yes, call again with include_pending=true."}
+
+
+def _line_around(text: str, part: str) -> tuple[str, str]:
+    """The nearest text before and after the first `part`, layout and case ignored."""
+    at = text.index(part)
+    before = [ln for ln in text[:at].splitlines() if ln.strip()]
+    after = [ln for ln in text[at + len(part):].splitlines() if ln.strip()]
+    return tuple(" ".join(ln.lower().split()) for ln in (before[-1] if before else "", after[0] if after else ""))
+
+
+def _edit_already_saved(old: str, new: str, active: str, saved: str) -> bool:
+    """The same edit sent again after its activation failed: `saved` holds it already.
+
+    Without this an edit that adds lines after `old_string` would add them twice. Layout
+    and case are ignored, because the push formats what it sends."""
+    old, new, active, saved = (" ".join(t.lower().split()) for t in (old, new, active, saved))
+    return bool(new) and new in saved and new not in active and old not in saved.replace(new, " ")
+
+
+def _saved_version_hint(name: str, saved: str) -> str:
+    copy = _keep_pending(name, saved)
+    return (f"{name.upper()} has a version that is saved but not activated, and edits are built on "
+            "that one, not on the active source adt_get_source returns"
+            + (f". Read its text in {copy} and take old_string from there" if copy else "")
+            + ". If your change is already in it, call adt_activate instead of editing again.")
+
+
+def _push_edited_on_saved(name: str, object_type: str, edited: str, transport: str,
+                          rule_exceptions: list | None, saved: str, whose: str,
+                          add_task: bool = False) -> dict:
+    """_push_edited for an edit built on `saved`; the answer, good or bad, says so."""
+    adt = _get_client().adt_client
+    adt.edit_base = saved
+    try:
+        res = _push_edited(name, object_type, "", edited, transport, rule_exceptions, add_task)
+    except ToolFailure as failed:   # a registered tool raises its failed answer
+        res = json.loads(str(failed))
+    finally:
+        adt.edit_base = None
+    said = (f"The edit was built on a version of {name.upper()} that was saved but not activated "
+            f"({whose}), so the text holds that version's changes and this edit. ")
+    if res.get("error") == "syntax":
+        said += "An error above may come from that version, not from the edit. "
+    return {**res, "built_on_pending": said + ("Tell the user." if whose.startswith("not") else "")}
+
+
+_ENHO_TYPES = ("enhancement", "enho", "enho/xhh", "enho/xhb", "enhancementimplementation")
+
+
+def _read_enhancement(client, name: str, grep: str, method: str) -> dict:
+    """Read an enhancement implementation (ENHO). Read-only.
+
+    The tool type comes from ENHHEADER first, and only that type's endpoint is
+    called: asking enhoxhh for a BAdI implementation (or enhoxhb for a source
+    plugin) answers 500/400 and has dropped the ADT session on S25 (2026-12-11).
+    Measured on S25: /sap/bc/adt/enhancements/enhoxhh/<name>/source/main returns
+    the plugin code as text/plain; the "<ENHNAME>==...E" include AXET tried
+    instead answers 500.
+    """
+    enh = _q(name.strip().upper())
+    head = _sql_rows(client, "SELECT enhtooltype FROM enhheader WHERE enhname = "
+                             f"'{enh}' AND version = 'A'", 1)
+    if not head:
+        return {"ok": False, "error": "not_found",
+                "message": f"No active enhancement implementation {enh} in ENHHEADER."}
+    tool = head[0].get("ENHTOOLTYPE") or ""
+    objs = _sql_rows(client, "SELECT obj_type, obj_name, main_type, main_name FROM enhobj "
+                             f"WHERE enhname = '{enh}' AND version = 'A'", 500)
+    base = {"name": enh, "type": "enhancement", "enhtooltype": tool}
+
+    if tool == "HOOK_IMPL":
+        with _quiet():
+            source = client.adt_client.get_object_source(
+                f"/sap/bc/adt/enhancements/enhoxhh/{enh.lower()}", version='active')
+        hooks = sorted({f"{o['MAIN_TYPE']} {o['MAIN_NAME']}" + (
+            f" / {o['OBJ_TYPE']} {o['OBJ_NAME']}" if o["OBJ_NAME"] != o["MAIN_NAME"] else "")
+            for o in objs})
+        result = {"ok": True, **base, "hooks": hooks, "source": source}
+        return _apply_read_filters(result, source, grep, method, enh, "enhancement")
+
+    if tool == "BADI_IMPL":
+        classes = sorted({o["OBJ_NAME"] for o in objs if o["OBJ_TYPE"] == "CLAS"})
+        impls = _sql_rows(client, "SELECT badi_impl, spotname, active FROM badiimpl_enh "
+                                  f"WHERE enhname = '{enh}'", 200)
+        return {"ok": True, **base, "source": "", "classes": classes,
+                "badi_implementations": impls,
+                "spots": sorted({o["OBJ_NAME"] for o in objs if o["OBJ_TYPE"] == "ENHS"}),
+                "note": "A BAdI implementation has no source of its own; the code is in "
+                        "the implementing classes. Read each with "
+                        "adt_get_source(name=<class>, object_type='class')."}
+
+    targets = [f"{o['OBJ_TYPE']} {o['OBJ_NAME']}" for o in objs]
+    # CLASENH/FUGRENH have no ADT source endpoint, but their code include
+    # (<ENHNAME> padded with '=' to 30, then 'E') answers its versions feed even
+    # though reading it directly gives 500. Measured on S25 2026-12-11: the stored
+    # version equalled the active code for all 58 HOOK_IMPL checked the same way.
+    if tool in ("CLASENH", "FUGRENH") and len(enh) <= 30:
+        from object_types import get_object_url
+        inc = enh.ljust(30, "=") + "E"
+        try:
+            with _quiet():
+                revs = client.adt_client.get_object_revisions(
+                    get_object_url(inc, "include"), include="main")
+                source = client.adt_client.get_revision_source(revs[0]["uri"]) if revs else None
+        except Exception:
+            source = None
+        if source is not None:
+            result = {"ok": True, **base, "objects": targets, "code_include": inc,
+                      "version": revs[0].get("id"), "version_date": revs[0].get("date"),
+                      "source": source,
+                      "note": "Read from the code include's newest stored version (ADT has "
+                              "no direct source endpoint for this enhancement type)."}
+            return _apply_read_filters(result, source, grep, method, enh, "enhancement")
+
+    return {"ok": False, "error": "not_readable_via_adt", **base,
+            "objects": targets,
+            "message": f"{enh} is a {tool} enhancement; ADT has no source endpoint for "
+                       f"this type. Report it as 'not read' and have it checked in SE80/SE20."}
 
 
 def _apply_read_filters(result: dict, source: str, grep: str, method: str,
@@ -1158,7 +1625,10 @@ def _apply_read_filters(result: dict, source: str, grep: str, method: str,
 
 @mcp.tool()
 def adt_list_package(package: str = "ZAI") -> dict:
-    """List objects in a package. Returns {ok, package, count, objects}.
+    """List objects in a package. Returns {ok, package, count, objects, subpackages}.
+
+    Only the package's own objects: `subpackages` names the packages under it, whose
+    objects need a call each. An "empty" package with subpackages is not empty.
 
     A package that does not exist is an ERROR, not an empty list -- so this can
     be used as the existence pre-flight before creating one. It used to answer a
@@ -1171,7 +1641,13 @@ def adt_list_package(package: str = "ZAI") -> dict:
         client = _get_client()
         with _quiet():
             contents = client.list_package_contents(package)
-        return {"ok": True, "package": package, "count": len(contents or []), "objects": contents or []}
+            below = sorted(set(getattr(client, "last_subpackages", None) or []))
+        out = {"ok": True, "package": package, "count": len(contents or []), "objects": contents or [],
+               "subpackages": below[:200]}
+        if below:
+            out["note"] = (f"{len(below)} package(s) lie under {package.upper()}; their objects are "
+                           "not in this list")
+        return out
     except Exception as exc:
         return _err(exc)
 
@@ -1252,7 +1728,8 @@ def adt_text_elements(name: str, object_type: str = "program", part: str = "") -
     Parts: symbols (the TEXT-001 / 'Text'(001) literals), selections (labels of
     PARAMETERS / SELECT-OPTIONS), headings (list and column headings). A class has
     symbols only. Texts are in the logon language. Returns {ok, parts:{part:
-    [{key, text, max_length}]}}; change them with adt_write_text_elements.
+    [{key, text, max_length?, ddic_ref?}]}}; ddic_ref=true is a selection text taken
+    from the dictionary. Change them with adt_write_text_elements.
     """
     try:
         import sap_adt_lib as L
@@ -1274,8 +1751,10 @@ def adt_write_text_elements(name: str, part: str, entries: list, object_type: st
                             merge: bool = True, transport: str = "") -> dict:
     """Change one part of a program's, function group's or class's text elements.
 
-    entries=[{key, text, max_length?}], e.g. symbols [{"key": "001", "text": "Total"}],
-    selections [{"key": "P_BUKRS", "text": "Company code"}]. merge=True (default)
+    entries=[{key, text, max_length?, ddic_ref?}], e.g. symbols [{"key": "001", "text": "Total"}],
+    selections [{"key": "P_BUKRS", "text": "Company code"}]; a selection with
+    ddic_ref=true takes the field's dictionary label (SE38 "Dictionary ref."), and an
+    entry given without it is written as its own text. merge=True (default)
     changes or adds only the keys given and keeps the rest; merge=False replaces the
     part with exactly `entries`. The text pool is locked, saved, unlocked and
     activated; the answer lists the keys added, changed and removed. Texts are saved
@@ -1295,7 +1774,8 @@ def adt_write_text_elements(name: str, part: str, entries: list, object_type: st
         if not part or part not in parts:
             return {"ok": False, "error": "bad_part", "message": f"write needs part= one of {parts}"}
         new = [{"key": str(e["key"]).strip(), "text": str(e.get("text", "")),
-                **({"max_length": int(e["max_length"])} if e.get("max_length") else {})}
+                **({"max_length": int(e["max_length"])} if e.get("max_length") else {}),
+                **({"ddic_ref": True} if part == "selections" and e.get("ddic_ref") else {})}
                for e in (entries or []) if str(e.get("key", "")).strip()]
         with _quiet():
             current = L.parse_text_elements(a.read_text_elements(object_type, name, part))
@@ -1325,6 +1805,45 @@ def adt_write_text_elements(name: str, part: str, entries: list, object_type: st
                 "added": sorted(k for k in after if k not in before),
                 "changed": sorted(k for k in after if k in before and after[k] != before[k]),
                 "removed": sorted(k for k in before if k not in after)}
+    except Exception as exc:
+        return _err(exc)
+
+
+@mcp.tool()
+def adt_set_description(name: str, object_type: str, description: str,
+                        function_group: str = "", transport: str = "") -> dict:
+    """Change an existing object's short description (the title SE80/Eclipse show).
+
+    For any type with its own ADT document: program, include, class, interface,
+    function group, table, structure, data element, domain, table type, CDS view,
+    message class ... A program's description is also its selection-screen title.
+    The object is locked, its metadata saved with the new text, unlocked and
+    activated; the answer gives the old and the new text (an object that already
+    has the text is left alone, unchanged=true). At most 60 characters.
+    Z/Y objects only, on a writable system; transport= is the object's request
+    (taken from its lock when omitted; $TMP needs none).
+    """
+    try:
+        from guardrails import require_writable, require_customer_namespace, GuardrailViolation
+        from object_types import get_object_url
+        text = (description or "").strip()
+        try:
+            require_writable(what="change a description")
+            require_customer_namespace(name, what=object_type)
+        except GuardrailViolation as gv:
+            return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
+        if not text or len(text) > 60:
+            return {"ok": False, "error": "bad_arguments",
+                    "message": f"description must be 1-60 characters (got {len(text)})"}
+        url = get_object_url(name, object_type, function_group or None)
+        with _quiet():
+            res = _get_client().adt_client.set_description(url, name, text, transport or None)
+        act = res.get("activation")
+        activated = bool(act.get("success", True)) if isinstance(act, dict) else bool(act)
+        return {"ok": activated and res.get("after") == text, "name": name.upper(),
+                "before": res.get("before"), "after": res.get("after"),
+                "transport": res.get("transport"), "activated": activated,
+                "unchanged": bool(res.get("unchanged"))}
     except Exception as exc:
         return _err(exc)
 
@@ -1825,7 +2344,8 @@ def adt_set_transport(transport: str = "") -> dict:
         if owner and me and owner != me:
             return {"ok": False, "error": "foreign_transport",
                     "message": f"Transport {trkorr} belongs to {owner}, not {me} — pin refused."}
-        if desc.lower() == "generated request for change recording":
+        from ghost_title import is_ghost_title
+        if is_ghost_title(desc):
             return {"ok": False, "error": "ghost_transport",
                     "message": f"Transport {trkorr} is an auto-generated ghost — pin refused."}
         client.session_transport = trkorr
@@ -1850,7 +2370,10 @@ def adt_transport_status() -> dict:
                                 "pin it with adt_set_transport.")}
         _e = lambda v: str(v or '').replace("'", "''")
         with _quiet():
-            info = client.get_transport_info(pinned)
+            try:
+                info = client.get_transport_info(pinned)
+            except Exception as exc:
+                info = {"unread": f"the transport list could not be read: {str(exc)[:200]}"}
             task = None
             objects = []
             try:
@@ -1871,9 +2394,339 @@ def adt_transport_status() -> dict:
         return _err(exc)
 
 
+# ------------------------------------------------------- format before sending ----
+# ATC compares a source with the pretty printer's result (keywords upper, identifiers lower);
+# agent-written code failed that check 57 times on one customer DEV (2026-12-12). Every whole-
+# source write of ABAP therefore goes through abap_format.format_for_atc first: SAP's pretty
+# printer under the user's settings, identifiers lower-cased where the style is keywordUpper,
+# blank lines tidied. Behaviour-neutral by construction -- a result that differs in anything but
+# layout and case outside literals is not used. format_source=false or ADT_FORMAT=off skips it.
+_PP_SETTINGS: dict = {}
+_FORMAT_TYPES = {"class", "clas", "program", "prog", "report", "include", "incl", "interface",
+                 "intf", "function", "func", "function_module"}
+
+
+def _format_text(client, text: str, object_type: str, enabled: bool) -> tuple[str, dict | None]:
+    """(text to send, report) -- report None when formatting does not apply."""
+    if not enabled or os.environ.get("ADT_FORMAT", "").strip().lower() == "off":
+        return text, None
+    if str(object_type or "").strip().lower() not in _FORMAT_TYPES:
+        return text, None
+    import abap_format
+    adt = client.adt_client
+    with _quiet():
+        if not _PP_SETTINGS:
+            _PP_SETTINGS.update(abap_format.read_style(adt) or {"style": ""})
+        res = abap_format.format_for_atc(adt, text, dict(_PP_SETTINGS))
+    report = {"changed": res["changed"], "steps": res["steps"],
+              "style": res["settings"].get("style", "") or "unknown"}
+    if res.get("note"):
+        report["note"] = res["note"]
+    return res["text"], report
+
+
+def _format_file(client, source_file: str, object_type: str, enabled: bool) -> dict | None:
+    """Format a source file in place before it is pushed, so the local copy holds what SAP
+    gets. Line ends follow the file's own (CRLF stays CRLF)."""
+    path = Path(source_file)
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None          # the push reports the unreadable file itself
+    text, report = _format_text(client, raw, object_type, enabled)
+    if report and report["changed"]:
+        crlf = "\r\n" in raw and "\r\r\n" not in raw
+        path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    return report
+
+
+# --------------------------------------------- a new customizing table is buffered ----
+# ATC reports "SELECT without WHERE" on a small customizing table read whole -- unless the table
+# is buffered, and approvers reject the exemption (customer DEV, 2026-12-12: 5 findings closed by
+# buffering alone). A table this session created (adt_create_ddic_shell) whose DDL says delivery
+# class C or G is therefore made "buffering allowed, fully buffered" right after its first
+# successful push. Only a NEW table: an existing one's buffering is someone's decision. The DDL
+# push cannot carry it, so the technical settings are written as Eclipse writes them
+# (table_settings.adt_write, the request the push used). table_buffering="none" on adt_push
+# keeps it off; "full" / "single" ask for that mode on any table.
+_NEW_TABLES: set[str] = set()
+_DELIVERY_CLASS = re.compile(r"@AbapCatalog\.deliveryClass\s*:\s*#([A-Z])", re.I)
+
+
+def _buffering_wanted(name: str, object_type: str, source_file: str, asked: str) -> str:
+    """'' or the buffering mode to set after this push."""
+    if str(object_type or "").strip().lower() not in ("table", "tabl"):
+        return ""
+    asked = (asked or "auto").strip().upper()
+    if asked in ("FULL", "SINGLE"):
+        return asked
+    if asked != "AUTO" or name.strip().upper() not in _NEW_TABLES:
+        return ""
+    try:
+        ddl = Path(source_file).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = _DELIVERY_CLASS.search(ddl)
+    return "FULL" if m and m.group(1).upper() in ("C", "G") else ""
+
+
+_DATA_MAINT = re.compile(r"@AbapCatalog\.dataMaintenance\s*:\s*#([A-Z_]+)", re.I)
+
+
+def _sm30_note(name: str, object_type: str, source_file: str) -> str:
+    """'' or why SM30 will not open this table. Said at the push, while the table is still empty.
+
+    Copied annotations are the usual cause (customer DEV, 2026-12-26: #RESTRICTED and class A came
+    along from BUSAC, four tables had to be changed again). Measured on S25: with #RESTRICTED the
+    maintenance dialog is generated without a word and SM30 then answers SV 792. A note, never a
+    refusal: a table maintained only inside a view cluster may be restricted on purpose."""
+    if str(object_type or "").strip().lower() not in ("table", "tabl") or name.strip().upper()[:1] not in "ZY":
+        return ""
+    try:
+        ddl = Path(source_file).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    cls, maint = _DELIVERY_CLASS.search(ddl), _DATA_MAINT.search(ddl)
+    cls, maint = (cls.group(1).upper() if cls else ""), (maint.group(1).upper() if maint else "")
+    if maint in ("", "ALLOWED") or not (cls in ("C", "G", "E") or name.strip().upper() in _NEW_TABLES):
+        return ""
+    return (f"dataMaintenance is #{maint}: SM30 will not open {name.strip().upper()} (SV 792), also after its "
+            "maintenance dialog is generated. If people maintain it there, push it again with #ALLOWED"
+            + ("" if cls in ("C", "G", "E") else " and delivery class #C (class A rows go on no request)")
+            + ". A table only programs write is right as it is.")
+
+
+def _set_buffering(client, name: str, mode: str, transport: str) -> dict:
+    import table_settings
+    with _quiet():
+        try:
+            res = table_settings.adt_write(client.adt_client, name.upper(), mode, transport or "",
+                                           task_of=lambda n: _parent_request(client, n))
+        except Exception as exc:  # noqa: BLE001 -- say it; the table itself is pushed
+            res = {"ok": False, "error": "request_failed", "message": f"{type(exc).__name__}: {exc}"}
+    out = {"mode": mode, "ok": bool(res.get("ok")), "message": res.get("message", "")}
+    if not out["ok"]:
+        out["message"] = (f"the table is pushed, but buffering was NOT set ({res.get('error')}: "
+                          f"{res.get('message', '')}); set it in SE11 technical settings or with "
+                          f"atc-solver's table_buffer_set.py")
+    return out
+
+
+def _parent_request(client, number: str) -> str:
+    """The request a task belongs to (E070-STRKORR); '' when it is none or unknown."""
+    if not re.fullmatch(r"[A-Z0-9]{3}K[0-9]{6}", number or ""):
+        return ""
+    res = client.run_sql_query(f"SELECT strkorr FROM e070 WHERE trkorr = '{number}'", 1) or {}
+    rows = res.get("data") or []
+    return str(rows[0][0]).strip() if rows and rows[0] else ""
+
+
+def _transport_plan(client, names: list, object_type: str, transport: str) -> dict:
+    """Where this write goes (foreign_task.plan, reads only); {} for an object that takes no request."""
+    import foreign_task
+    from object_types import get_adt_type
+
+    def read(sql):
+        with _quiet():
+            r = client.run_sql_query(sql, max_rows=100) or {}
+        if r.get("data") is None:
+            raise RuntimeError(str(r.get("error") or r.get("message") or "no answer from SAP"))
+        return r["data"]
+    try:
+        with _quiet():
+            # a function module is where its group is
+            if client._is_local_object(*((names[1], "functiongroup") if len(names) > 1 else (names[0], object_type))):
+                return {}
+    except Exception:  # noqa: BLE001 -- not known to be local: it takes a request
+        pass
+    try:
+        code = get_adt_type(object_type).split("/")[0] if object_type else ""
+    except Exception:  # noqa: BLE001 -- unknown type: any type's entry counts
+        code = ""
+
+    def title(request):
+        text = foreign_task.title_of(read, request)
+        if not text and hasattr(client, "_holding_requests"):   # a system that keeps E07T from SQL
+            with _quiet():
+                text = client._holding_requests(names[-1], "functiongroup" if len(names) > 1 else object_type
+                                                ).get(request.upper(), "")
+        return text
+    return foreign_task.plan(read, names, code, getattr(getattr(client, "adt_client", None), "user", "") or "",
+                             transport or "", getattr(client, "session_transport", None) or "", title)
+
+
+def _plan_names(bound: dict) -> list:
+    return [str(bound.get("name") or "")] + [g for g in [str(bound.get("function_group") or "")] if g]
+
+
+_NEW_TYPES = {      # creating tool -> the object's type, for the look into E071 (adt_create* with object_type say it)
+    "adt_create_domain": "domain", "adt_create_data_element": "dataelement", "adt_create_table_type": "tabletype",
+    "adt_create_type_group": "typegroup", "adt_create_lock_object": "lockobject",
+    "adt_create_function_group": "functiongroup", "adt_create_cds_view": "cds",
+    "adt_create_metadata_extension": "metadataextension", "adt_create_access_control": "accesscontrol",
+    "adt_create_behavior_definition": "behaviordefinition", "adt_create_service_definition": "servicedefinition",
+    "adt_create_service_binding": "servicebinding", "adt_message_class": "messageclass",
+    "adt_create_package": "package",
+}
+
+
+def _plan_new(client, name: str, bound: dict) -> dict:
+    """foreign_task.plan for an object that is about to be made: always in the request the call names
+    ({} when it names none: a local package, or one that could not be looked up). A new object has no
+    request of its own to find, so this only says whose the named one is and whether the logon user
+    has a task there. The pinned request counts as named by the person (adt_set_transport)."""
+    import foreign_task
+    named = str(bound.get("transport") or "").strip().upper()
+    if not named:
+        return {}
+    package = str(bound.get(_write_gate.CREATE_TOOLS.get(name) or "") or "").strip()
+    obj = str(bound.get("name") or bound.get("form") or bound.get("interface") or "").strip().upper()
+
+    def read(sql):
+        with _quiet():
+            r = client.run_sql_query(sql, max_rows=100) or {}
+        if r.get("data") is None:
+            raise RuntimeError(str(r.get("error") or r.get("message") or "no answer from SAP"))
+        return r["data"]
+    try:
+        with _quiet():
+            if package and client.package_takes_no_request(package):
+                return {}
+    except Exception:  # noqa: BLE001 -- not known to be local: it takes a request
+        pass
+    try:
+        from object_types import get_adt_type
+        code = get_adt_type(bound.get("object_type") or _NEW_TYPES[name]).split("/")[0]
+    except Exception:  # noqa: BLE001 -- unknown type: a namesake of another type must not count
+        code = "-"
+    plan = foreign_task.plan(read, [obj], code, getattr(getattr(client, "adt_client", None), "user", "") or "", named)
+    no = plan.get("refusal")
+    if no and no.get("error") == "locked_in_request":
+        # "without transport" is the way on for an existing object's source; a create always names one
+        no["fix"] = (f"tell the person so. To make it in {no['request']}, repeat the call with "
+                     f"transport={no['request']}. Moving the object to another request is theirs to do (SE03).")
+    pinned = str(getattr(client, "session_transport", None) or "").strip().upper()
+    if plan.get("source") == "named" and pinned and pinned in (named, plan["request"]):
+        plan["source"] = "pinned"
+    return plan
+
+
+def _before_making(name: str, bound: dict):
+    """_plan_before_asking for a creating tool; keeps the plan that opens a task for _task_for_new."""
+    try:
+        client = _get_client()
+    except Exception:  # noqa: BLE001 -- no connection: the tool says so itself
+        return None, None
+    plan = _plan_new(client, name, bound)
+    if plan.get("refusal"):
+        return plan["refusal"], None
+    if plan.get("opens_task"):
+        if plan["source"] == "named" and not bound.get("add_task"):
+            import foreign_task
+            return foreign_task.needs_task_answer({
+                "request": plan["request"], "owner": plan["owner"],
+                "object": str(bound.get("name") or bound.get("form") or bound.get("interface") or "").strip().upper()}), None
+        _PLANNED.new = (name, plan["request"])
+    return None, plan
+
+
+def _task_for_new(fn, args, kwargs):
+    """After the yes, before a creating tool runs: (refusal or None, task or None). The logon user's
+    task is opened in the request the person has just seen, and read back from E070; without it SAP
+    refuses the new object (2026-12-26, seen on a customer DEV: a data element, HTTP 409)."""
+    seen = getattr(_PLANNED, "new", None)
+    _PLANNED.new = None
+    if not seen or seen[0] != fn.__name__:
+        return None, None
+    import foreign_task
+    client = _get_client()
+    plan = _plan_new(client, fn.__name__, _write_gate._bound_arguments(fn, args, kwargs) or {})      # again: the window may have stood open for minutes
+    if plan.get("refusal"):
+        return plan["refusal"], None
+    if not plan.get("opens_task") or plan["request"] != seen[1]:
+        return None, None                      # the task has come meanwhile, or SAP cannot say: SAP decides
+
+    def read(sql):
+        with _quiet():
+            return (client.run_sql_query(sql, max_rows=100) or {}).get("data") or []
+    res = foreign_task.ensure_task(read, lambda req, user: client.adt_client.add_transport_task(req, user),
+                                   plan["request"], getattr(client.adt_client, "user", "") or "", plan["owner"])
+    h = {"request": plan["request"], "owner": plan["owner"]}
+    if not res.get("ok"):
+        return {**res, "ok": False, "success": False, "sent": False, "needs_task": h}, None
+    return None, {**h, "task": res["task"], "created": res["created"]}
+
+
+def _plan_before_asking(name: str, bound: dict):
+    """write_gate.PLAN: (refusal or None, plan or None), before the person is asked for a yes."""
+    if name not in _write_gate.PLAN_TOOLS:
+        return _before_making(name, bound)
+    kind = {"adt_write_class_include": "class", "adt_edit_method": bound.get("object_type") or "class",
+            "adt_write_function_module": "function"}.get(name, bound.get("object_type") or "")
+    try:
+        client = _get_client()
+    except Exception:  # noqa: BLE001 -- no connection: the tool says so itself
+        return None, None
+    plan = _transport_plan(client, _plan_names(bound), kind, bound.get("transport") or "")
+    if plan.get("refusal"):
+        return plan["refusal"], None
+    if plan.get("opens_task") and plan["source"] == "named" and not bound.get("add_task"):
+        import foreign_task
+        return foreign_task.needs_task_answer({"request": plan["request"], "owner": plan["owner"],
+                                               "object": _plan_names(bound)[0].upper()}), None
+    _PLANNED.value = (_plan_names(bound)[0].upper(), plan.get("request") or "")
+    return None, plan
+
+
+import threading as _threading  # noqa: E402
+_PLANNED = _threading.local()      # value: (object, request) of the write the person was last asked about; new: (tool, request)
+_write_gate.PLAN = _plan_before_asking
+
+
+def _task_gate(client, name: str, object_type: str, transport: str, add_task: bool, group: str = ""):
+    """After the yes: (refusal or None, transport to write to, task or None).
+
+    The plan is read again, because the window may have stood open for minutes: another request
+    than the one shown stops the write. Then the logon user's task is opened under the request
+    when they have none there (the same SE09 "Add User" call as adt_add_transport_task) and read
+    back from E070 before anything is written."""
+    import foreign_task
+    plan = _transport_plan(client, [name] + ([group] if group else []), object_type, transport)
+    if plan.get("refusal"):
+        return plan["refusal"], transport, None
+    if not plan.get("request"):
+        return None, transport, None
+    seen = getattr(_PLANNED, "value", None)
+    _PLANNED.value = None
+    if seen and seen[0] == name.strip().upper() and seen[1] != plan["request"]:
+        return {"ok": False, "success": False, "error": "transport_changed", "sent": False,
+                "message": (f"{name.upper()} moved to {plan['request']} while the question was open. Nothing "
+                            f"was written."),
+                "fix": "repeat the call: the person is asked again, with the new request."}, transport, None
+    if not plan["opens_task"]:
+        return None, plan["request"], None
+    h = {"request": plan["request"], "owner": plan["owner"], "object": name.strip().upper()}
+    if plan["source"] == "named" and not add_task:
+        return foreign_task.needs_task_answer(h), transport, None
+
+    def read(sql):
+        with _quiet():
+            return (client.run_sql_query(sql, max_rows=100) or {}).get("data") or []
+    res = foreign_task.ensure_task(read, lambda req, user: client.adt_client.add_transport_task(req, user),
+                                   h["request"], (getattr(client.adt_client, "user", "") or ""), h["owner"])
+    if not res.get("ok"):
+        out = dict(res)
+        out.update(ok=False, success=False, sent=False, needs_task=h)
+        return out, transport, None
+    return None, h["request"], {"request": h["request"], "owner": h["owner"], "task": res["task"],
+                                "created": res["created"]}
+
+
 @mcp.tool()
 def adt_push(name: str, object_type: str, source_file: str, transport: str = "",
-             ack_drop: str = "") -> dict:
+             ack_drop: str = "", format_source: bool = True,
+             table_buffering: str = "auto", rule_exceptions: list | None = None,
+             add_task: bool = False) -> dict:
     """Push (lock -> upload -> activate -> unlock) an object's source to SAP.
 
     `transport` is optional — resolution chain when omitted: the transport that already
@@ -1888,12 +2741,43 @@ def adt_push(name: str, object_type: str, source_file: str, transport: str = "",
 
     Guardrails apply (Z/Y namespace, ADT_READONLY, tier). Returns push_object's structured
     result: {success, source_uploaded, activated, version_active, lock_released, corrnr,
-    task, addobject_status, ghost_prevented, transport_redirect?, error, error_type}.
+    task, addobject_status, ghost_prevented, transport_redirect?, error, error_type, format?}.
     Reuses the persistent session, so a retry does not spawn a fresh lock/ghost.
+
+    ABAP source (class, program, include, interface) is formatted before it is sent, as ATC's
+    pretty-print check expects: SAP's pretty printer under the user's settings, identifiers
+    lower-case, one blank line at most, ABAP Doc right above its declaration. The file is
+    rewritten in place; `format` says what changed. Only layout and case outside literals
+    change -- anything else and the source goes as written. format_source=false skips it.
+
+    table_buffering (tables only): "auto" makes a table this session created with
+    adt_create_ddic_shell and delivery class C or G "fully buffered" after its first push
+    (ATC then does not report reading it whole); "none" leaves buffering off; "full" or
+    "single" set that mode on any Z/Y table. `buffering` in the result says what was done.
+    `sm30_note`: SM30 will not open the table as defined; fix it while it is empty if people maintain it.
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
+
+    Which request: leave `transport` out for an object that already sits in an open request,
+    yours or a colleague's -- the engine finds it, writes in your task there and opens one if
+    you have none (SAP's refusal comes back with its own text). `error: ask_transport` means
+    the object is in no request, or in several: ask the person once (`choices`), then pass
+    transport=. `error: locked_in_request`: SAP holds the object in another request than the
+    one named; say so. `error: needs_task`: the person named a colleague's request for an
+    object that is in none -- repeat with add_task=True. Never pick a request yourself.
     """
     buf = None
     try:
         client = _get_client()
+        fmt = _format_file(client, source_file, object_type, format_source)
+        if getattr(client, "adt_client", None) is not None:
+            client.adt_client.replaced_pending = None
+        refusal, transport, task = _task_gate(client, name, object_type, transport, add_task)
+        if refusal:
+            return refusal
         with _quiet() as buf:
             result = client.push_object(object_name=name, object_type=object_type,
                                         transport=transport, source_file=source_file,
@@ -1901,6 +2785,21 @@ def adt_push(name: str, object_type: str, source_file: str, transport: str = "",
         result = dict(result) if isinstance(result, dict) else {"success": bool(result)}
         result["ok"] = bool(result.get("success"))
         result["log"] = buf.getvalue()[-4000:]
+        if fmt:
+            result["format"] = fmt
+        if result.get("source_uploaded"):
+            result.update(_replaced_pending(client, name))
+        note = _sm30_note(name, object_type, source_file) if result["ok"] else ""
+        if note:
+            result["sm30_note"] = note
+        mode = _buffering_wanted(name, object_type, source_file, table_buffering)
+        if mode and result["ok"]:
+            used = str(result.get("corrnr") or transport or "").strip()
+            result["buffering"] = _set_buffering(client, name, mode, used)
+            if result["buffering"]["ok"]:
+                _NEW_TABLES.discard(name.strip().upper())
+        if task:
+            result["task_added"] = task
         return _with_hint(result)
     except Exception as exc:
         out = _err(exc)
@@ -1912,7 +2811,9 @@ def adt_push(name: str, object_type: str, source_file: str, transport: str = "",
 @mcp.tool()
 def adt_edit_source(name: str, object_type: str, old_string: str, new_string: str,
                     transport: str = "", replace_all: bool = False,
-                    include: str = "") -> dict:
+                    include: str = "", rule_exceptions: list | None = None,
+                    include_pending: bool = False,
+                    add_task: bool = False) -> dict:
     """Change part of an object's source: replace `old_string` with `new_string`, then
     check, push and activate — without sending the whole object.
 
@@ -1922,12 +2823,20 @@ def adt_edit_source(name: str, object_type: str, old_string: str, new_string: st
     syntax-checked BEFORE anything is written (adt_syntax_check with the unsaved text); a
     syntax error comes back with nothing changed. The write is an ordinary adt_push (or,
     with `include`, adt_write_class_include + activate), so transport resolution, the
-    ghost and drift guards and the namespace/tier rules all apply unchanged.
+    ghost and drift guards and the namespace/tier rules all apply unchanged. When a version
+    is saved but not activated, the edit is built on that one and `built_on_pending` says so.
+    Somebody else's is refused (`pending_version`): ask the user, then include_pending=true.
+    The same old_string with a corrected new_string replaces your edit whose activation failed.
 
     object_type: class / program / interface / include. include: "testclasses" |
     "implementations" | "definitions" | "macros" for a class's local include. Function
     modules: use adt_write_function_module. Ideas from ARC-1 (edit_method) and
     vibing-steampunk (EditSource), both MIT; the code is the kit's own.
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
     """
     import tempfile
     if not old_string:
@@ -1945,28 +2854,77 @@ def adt_edit_source(name: str, object_type: str, old_string: str, new_string: st
         adt_get_source(name, object_type)
     if not read.get("ok"):
         return read
-    source = read.get("source") or ""
+    from object_types import get_source_url
+    source = active = read.get("source") or ""
+    saved, whose = None, ""
+    if read.get("pending_inactive"):
+        try:
+            saved, whose, refusal = _pending_base(name, object_type, include_pending)
+        except Exception as exc:  # noqa: BLE001 -- building on the active source would drop it
+            return _err(exc)
+        if refusal:
+            return refusal
+        source = saved
+    again = saved is not None and _edit_already_saved(old_string, new_string, active, saved)
+    # The usual repair of an edit whose activation failed is the same old_string with a better
+    # new_string: it takes that edit's place. Built on top, both would be in the code.
+    adt = _get_client().adt_client
+    url = "" if include else get_source_url(name, object_type)
+    puts = getattr(adt, "_last_put", {})
+    last = getattr(adt, "failed_edits", {}).get(url) or {}
+    redo = bool(saved is not None and not again and whose.startswith("your own earlier")
+                and last.get("old") == old_string and last.get("put") == puts.get(url))
+    if redo:
+        source = last["base"]
     # Line endings as SAP gave them; the caller copies text from adt_get_source.
     count = source.count(old_string)
-    if count == 0:
+    if count == 0 and not again:
         return {"ok": False, "error": "not_found",
-                "message": "old_string is not in the current source. Re-read it with "
-                           "adt_get_source (grep= narrows it) and copy the exact text, "
-                           "indentation included."}
-    if count > 1 and not replace_all:
+                "message": "old_string is not in the current source. "
+                           + (_saved_version_hint(name, saved) if saved is not None else
+                              "Re-read it with adt_get_source (grep= narrows it) and copy the exact "
+                              "text, indentation included.")}
+    if count > 1 and not replace_all and not again:
         return {"ok": False, "error": "ambiguous", "matches": count,
                 "message": f"old_string occurs {count} times. Add surrounding lines until it "
                            f"is unique, or pass replace_all=true."}
-    edited = source.replace(old_string, new_string) if replace_all else \
+    if (saved is not None and not again and not redo and not replace_all
+            and active.count(old_string) == 1
+            and _line_around(active, old_string) != _line_around(saved, old_string)):
+        # An earlier edit is right there: this may be a second try at it, and would double it.
+        return {"ok": False, "error": "pending_change_here", "sent": False,
+                "message": "Nothing was written: the text around old_string is different in the saved "
+                           "version. " + _saved_version_hint(name, saved) + " To change that place, put "
+                           "the lines around it into old_string as that version has them."}
+    edited = source if again else source.replace(old_string, new_string) if replace_all else \
         source.replace(old_string, new_string, 1)
-    res = _push_edited(name, object_type, include, edited, transport)
-    res["replaced"] = count if replace_all else 1
+    rules = _write_gate.exceptions_for_whole(new_string, edited, rule_exceptions)
+    try:
+        res = _push_edited(name, object_type, include, edited, transport, rules, add_task) if saved is None else \
+            _push_edited_on_saved(name, object_type, edited, transport, rules, saved, whose, add_task)
+    except ToolFailure as failed:   # a registered tool raises its failed answer; this one's wrapper does too
+        res = json.loads(str(failed))
+    put = getattr(adt, "_last_put", {}).get(url)
+    if url and not again:
+        kept = {k: v for k, v in getattr(adt, "failed_edits", {}).items() if k != url}
+        if not res.get("ok") and put is not None and put != puts.get(url):   # saved, not activated
+            kept[url] = {"old": old_string, "base": source, "put": put}
+        elif not res.get("ok") and last:                                     # nothing was saved
+            kept[url] = last
+        adt.failed_edits = kept
+    if redo:
+        res["built_on_pending"] = ("This edit took the place of your earlier one with the same old_string, "
+                                   "whose activation had failed.")
+    res["replaced"] = 0 if again else count if replace_all else 1
+    if again:
+        res["already_saved"] = "That version already held this edit; it was not applied a second time."
     res["chars_sent_by_caller"] = len(old_string) + len(new_string)
     return res
 
 
 def _push_edited(name: str, object_type: str, include: str, edited: str,
-                 transport: str) -> dict:
+                 transport: str, rule_exceptions: list | None = None,
+                 add_task: bool = False) -> dict:
     """Syntax-check an edited source (unsaved), then push it -- the one write path of
     adt_edit_source and adt_edit_method, so both keep every push guard."""
     import tempfile
@@ -1980,16 +2938,28 @@ def _push_edited(name: str, object_type: str, include: str, edited: str,
                 return {"ok": False, "error": "syntax", "written": False,
                         "errors": check.get("errors", [])[:20],
                         "message": "The edited source does not compile; nothing was written."}
-            res = adt_push(name, object_type, tmp.name, transport)
+            res = adt_push(name, object_type, tmp.name, transport,
+                           rule_exceptions=rule_exceptions or None, add_task=add_task)
+            if res.get("source_uploaded") and "replaced_pending" not in res:
+                res = {**res, **_replaced_pending(_get_client(), name, own_too=True)}
         else:
-            res = adt_write_class_include(name, include, tmp.name, transport)
+            res = adt_write_class_include(name, include, tmp.name, transport,
+                                          rule_exceptions=rule_exceptions or None, add_task=add_task)
             if res.get("ok"):
-                act = adt_activate(name, "class")
+                try:
+                    act = adt_activate(name, "class")
+                except ToolFailure as failed:   # a registered tool raises its failed answer
+                    act = json.loads(str(failed))
                 res["activated"] = bool(act.get("ok") and act.get("activated", True))
                 if not res["activated"]:
                     res["ok"] = False
                     res["error"] = "activation_failed"
                     res["activation"] = act
+                    res["message"] = (
+                        f"The {include} include of {name.upper()} IS saved in SAP, inactive; only the "
+                        "activation failed: " + str(act.get("message") or act.get("error") or "see activation")
+                        + ". Do not send the same edit again: fix what the activation names, then "
+                        "adt_activate the class.")
                 else:
                     res["message"] = f"{include} include of {name.upper()} edited and the class activated"
         return dict(res)
@@ -2003,21 +2973,29 @@ def _push_edited(name: str, object_type: str, include: str, edited: str,
 @mcp.tool()
 def adt_edit_method(name: str, method: str, body: str, object_type: str = "class",
                     kind: str = "method", class_name: str = "", include: str = "",
-                    transport: str = "") -> dict:
+                    transport: str = "", rule_exceptions: list | None = None,
+                    include_pending: bool = False,
+                    add_task: bool = False) -> dict:
     """Replace one METHOD ... ENDMETHOD block (or FORM / MODULE) without sending the
     whole object.
 
     body: the new statements between `METHOD x.` and `ENDMETHOD.` -- or the whole block
-    including those two lines. The rest of the source is untouched. kind: method
+    including those two lines, that one unit only. The rest of the source is untouched. kind: method
     (default), form (a report subroutine), module (a dynpro module). When local classes
     repeat a method name, class_name= picks the `CLASS <class_name> IMPLEMENTATION`;
     ambiguity is refused with the classes found. include= edits a class's local
     include (implementations, testclasses, ...). The new source is syntax-checked
     before anything is written, then pushed like adt_edit_source: every push guard
-    applies. Changing a method's SIGNATURE is a declaration change -- use
-    adt_edit_source on the METHODS line. Idea from ARC-1 (edit_method, MIT).
+    applies. A version saved but not activated is what the edit is built on, and
+    `built_on_pending` says so; somebody else's needs the user's yes (include_pending=true). Changing a method's SIGNATURE is a declaration change --
+    use adt_edit_source on the METHODS line. Idea from ARC-1 (edit_method, MIT).
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
     """
-    from source_slice import find_units, replace_lines
+    from source_slice import find_units, new_unit_block, replace_lines
     kind = (kind or "method").lower()
     if kind not in ("method", "form", "module"):
         return {"ok": False, "error": "bad_arguments", "message": "kind is method, form or module"}
@@ -2028,10 +3006,21 @@ def adt_edit_method(name: str, method: str, body: str, object_type: str = "class
     if not read.get("ok"):
         return read
     source = read.get("source") or ""
+    saved = None
+    if read.get("pending_inactive"):
+        try:
+            saved, whose, refusal = _pending_base(name, object_type, include_pending)
+        except Exception as exc:  # noqa: BLE001 -- building on the active source would drop it
+            return _err(exc)
+        if refusal:
+            return refusal
+        source = saved
     units = find_units(source, method, kind, class_name)
     if not units:
         hint = (" A RAP behaviour pool keeps its handlers in include='implementations'."
                 if kind == "method" and not include else "")
+        if saved is not None:
+            hint += " " + _saved_version_hint(name, saved)
         return {"ok": False, "error": "not_found",
                 "message": f"No {kind.upper()} {method} ... END{kind.upper()} block in "
                            f"{name.upper()}{' ' + include if include else ''}"
@@ -2042,18 +3031,17 @@ def adt_edit_method(name: str, method: str, body: str, object_type: str = "class
                 "message": f"{kind.upper()} {method} occurs {len(units)} times; pass class_name="}
     start, end, owner = units[0]
     lines = source.splitlines()
-    opener, closer = lines[start], lines[end]
-    indent = opener[:len(opener) - len(opener.lstrip())]
-    new = body.replace("\r\n", "\n").strip("\n")
-    first = new.lstrip().split(None, 1)[0].upper() if new.strip() else ""
-    if first != kind.upper():
-        inner = "\n".join((indent + "  " + ln) if ln.strip() and not ln.startswith(indent + " ")
-                          else ln for ln in new.split("\n"))
-        new = f"{opener}\n{inner}\n{closer}"
+    new, wrong = new_unit_block(lines, start, end, body, method, kind)
+    if wrong:
+        return {"ok": False, "error": "bad_arguments", "message": f"Nothing was written: {wrong}."}
     old_block = "\n".join(lines[start:end + 1])
-    if new.strip() == old_block.strip():
+    # Saved but not active yet: the same edit again is how its activation is retried.
+    if new.strip() == old_block.strip() and saved is None:
         return {"ok": True, "unchanged": True, "message": "The block already has this content."}
-    res = _push_edited(name, object_type, include, replace_lines(source, start, end, new), transport)
+    edited = replace_lines(source, start, end, new)
+    rules = _write_gate.exceptions_for_whole(body, edited, rule_exceptions)
+    res = _push_edited(name, object_type, include, edited, transport, rules, add_task) if saved is None else \
+        _push_edited_on_saved(name, object_type, edited, transport, rules, saved, whose, add_task)
     res.update({"block": f"{kind.upper()} {method.upper()}", "class": owner or None,
                 "lines_before": end - start + 1, "lines_after": new.count("\n") + 1})
     return res
@@ -2086,10 +3074,11 @@ def _ddic_exists(client, kind: str, name: str) -> bool:
     Accept must be the endpoint's own media type; the default answers 406, which
     reads exactly like "missing".
     """
+    from object_types import adt_name
     path, ct = _DDIC_PROBE[kind]
     adt = client.adt_client
     try:
-        r = adt.session.get(f"{adt.url}/sap/bc/adt/{path}/{name.lower()}",
+        r = adt.session.get(f"{adt.url}/sap/bc/adt/{path}/{adt_name(name)}",
                             headers=adt._get_headers(ct, ct),
                             timeout=adt.timeout_short)
         return r.status_code == 200
@@ -2155,7 +3144,8 @@ def _ddic_typed(_fn, _label, _kind, **kw) -> dict:
 def adt_create_domain(name: str, package: str, description: str, datatype: str,
                       length: int, decimals: int = 0, lowercase: bool = False,
                       output_length: int = 0, transport: str = "",
-                      fixed_values: list | None = None) -> dict:
+                      fixed_values: list | None = None,
+                      add_task: bool = False) -> dict:
     """Create a domain (DOMA) from its type parameters.
 
     adt_create cannot: the generic path answers "Unsupported object type: DOMA/DD".
@@ -2192,7 +3182,8 @@ def adt_create_domain(name: str, package: str, description: str, datatype: str,
 def adt_create_data_element(name: str, package: str, description: str,
                             domain_name: str, short_label: str = "",
                             medium_label: str = "", long_label: str = "",
-                            heading_label: str = "", transport: str = "") -> dict:
+                            heading_label: str = "", transport: str = "",
+                            add_task: bool = False) -> dict:
     """Create a data element (DTEL) on top of a domain.
 
     adt_create cannot (DTEL/DE is unsupported there). `domain_name` must be the
@@ -2212,14 +3203,18 @@ def adt_create_data_element(name: str, package: str, description: str,
         buf = None
         try:
             with _quiet() as buf:
+                plan = client.resolve_write_transport([(name, "dataelement")], transport or None)
+                if plan.get("refusal"):
+                    return plan["refusal"]
                 filled = client.set_data_element_content(
                     name, domain_name=domain_name, description=description,
                     short_label=short_label, medium_label=medium_label,
                     long_label=long_label, heading_label=heading_label,
-                    transport=transport or None)
+                    transport=plan["transport"])
             if filled.get("ok"):
                 return {"ok": True, "name": name.upper(), "type": "dataelement",
-                        "existed": True, "message": "content rewritten on the "
+                        "existed": True, "transport": plan["transport"],
+                        "message": "content rewritten on the "
                         "existing object (domain %s)" % filled.get("domain")}
             return {"ok": False, "error": "content_write_failed",
                     "message": str(filled.get("message"))[:900]}
@@ -2238,8 +3233,9 @@ def adt_create_data_element(name: str, package: str, description: str,
 @mcp.tool()
 def adt_create_cds_view(name: str, package: str, description: str,
                         source: str = "", source_file: str = "",
-                        transport: str = "") -> dict:
-    """Create a CDS view (DDLS) from its DDL source.
+                        transport: str = "",
+                        add_task: bool = False) -> dict:
+    """Create a CDS view (DDLS) from its DDL source; a table function too.
 
     adt_create cannot: the generic path answers "Unsupported object type: DDLS/DF".
     This is the CREATE; to change a view that already exists use adt_push with
@@ -2369,7 +3365,8 @@ def _create_cds_companion(kind: str, fn, name: str, package: str, description: s
 @mcp.tool()
 def adt_create_metadata_extension(name: str, package: str, description: str,
                                   source: str = "", source_file: str = "",
-                                  transport: str = "") -> dict:
+                                  transport: str = "",
+                                  add_task: bool = False) -> dict:
     """Create a CDS metadata extension (DDLX) from its source.
 
     adt_create cannot: the generic path answers "Unsupported object type: DDLX/EX".
@@ -2388,7 +3385,8 @@ def adt_create_metadata_extension(name: str, package: str, description: str,
 @mcp.tool()
 def adt_create_service_definition(name: str, package: str, description: str,
                                   source: str = "", source_file: str = "",
-                                  transport: str = "") -> dict:
+                                  transport: str = "",
+                                  add_task: bool = False) -> dict:
     """Create a service definition (SRVD) from its source.
 
     adt_create cannot: the generic path answers "Unsupported object type: SRVD/SRV".
@@ -2405,7 +3403,11 @@ def adt_create_service_definition(name: str, package: str, description: str,
     try:
         require_writable(what="create service definition")
         require_customer_namespace(name, what="service definition")
-        require_transport(transport, what="service definition creation")
+        if not (transport or "").strip():
+            with _quiet():
+                local = _get_client().package_takes_no_request(package)
+            if not local:
+                require_transport(transport, what="service definition creation")
     except GuardrailViolation as gv:
         return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
     return _create_cds_companion("srvd", _get_client().create_service_definition,
@@ -2415,7 +3417,9 @@ def adt_create_service_definition(name: str, package: str, description: str,
 
 @mcp.tool()
 def adt_write_class_include(name: str, include: str, source_file: str,
-                            transport: str) -> dict:
+                            transport: str, format_source: bool = True,
+                            rule_exceptions: list | None = None,
+                            add_task: bool = False) -> dict:
     """Write a class's local include: ABAP Unit tests, local types, or a RAP
     behaviour pool's handler classes. Creates the include if the class has none yet.
 
@@ -2429,6 +3433,15 @@ def adt_write_class_include(name: str, include: str, source_file: str,
     (object_type="class"), then adt_unit_test for tests. Read an include back with
     adt_get_source(include=...). This is what `behavior_implementation: false` in
     adt_capabilities used to mean you could not do.
+
+    The text is formatted before it is sent, as adt_push formats (format_source=false skips).
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
+
+    `add_task`: as adt_push -- only after `needs_task`.
     """
     buf = None
     try:
@@ -2437,16 +3450,36 @@ def adt_write_class_include(name: str, include: str, source_file: str,
         try:
             require_writable(what="write class include")
             require_customer_namespace(name, what="class")
-            require_transport(transport, what="class include write")
         except GuardrailViolation as gv:
             return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
         client = _get_client()
+        refusal, transport, task = _task_gate(client, name, "class", transport, add_task)
+        if refusal:
+            return refusal
+        # A class in $TMP HAS no transport. Asking for one made test classes impossible
+        # on a local class (NS4, 2026-11-16: the unit-test skill's first run stopped
+        # here), while adt_push on the same class went through. Looked up in TADIR, not
+        # inferred from the empty argument, so a forgotten transport on a real class is
+        # still refused -- the same rule as delete and push.
+        if not (transport or "").strip():
+            with _quiet():
+                local = client._is_local_object(name, "class")
+            if not local:
+                try:
+                    require_transport(transport, what="class include write")
+                except GuardrailViolation as gv:
+                    return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
+        fmt = _format_file(client, source_file, "class", format_source)
         text = Path(source_file).read_text(encoding="utf-8")
         with _quiet() as buf:
             res = client.write_class_include(name, include, text, transport)
         out = dict(res) if isinstance(res, dict) else {"success": bool(res)}
         out["ok"] = bool(out.get("success"))
+        if task:
+            out["task_added"] = task
         out["log"] = buf.getvalue()[-800:]
+        if fmt:
+            out["format"] = fmt
         return _with_hint(out)
     except Exception as exc:
         out = _err(exc)
@@ -2458,7 +3491,8 @@ def adt_write_class_include(name: str, include: str, source_file: str,
 @mcp.tool()
 def adt_create_access_control(name: str, package: str, description: str,
                               source: str = "", source_file: str = "",
-                              transport: str = "") -> dict:
+                              transport: str = "",
+                              add_task: bool = False) -> dict:
     """Create a CDS access control (DCLS) from its DCL source.
 
     adt_create cannot: the generic path answers "Unsupported object type: DCLS/DL".
@@ -2477,7 +3511,8 @@ def adt_create_access_control(name: str, package: str, description: str,
 def adt_create_behavior_definition(name: str, root_entity: str, package: str,
                                    description: str = "", source: str = "",
                                    source_file: str = "", transport: str = "",
-                                   activate: bool = False) -> dict:
+                                   activate: bool = False,
+                                   add_task: bool = False) -> dict:
     """Create a behaviour definition (BDEF) over a root entity.
 
     adt_create cannot reach this type. `root_entity` must be a **root** view
@@ -2542,16 +3577,20 @@ def adt_create_behavior_definition(name: str, root_entity: str, package: str,
 def adt_create_lock_object(name: str, primary_table: str, package: str,
                            description: str, lock_fields: list | None = None,
                            lock_mode: str = "E", transport: str = "",
-                           allow_rfc: bool = False) -> dict:
+                           allow_rfc: bool = False,
+                           add_task: bool = False) -> dict:
     """Create a lock object (ENQU) over a table.
 
     adt_create cannot reach this type at all. SAP requires customer lock objects
     to be named `EZ*` or `EY*` -- the E prefix is part of the object type, not a
     namespace violation -- so the Z/Y guard has to let those through.
 
-    `lock_fields` are the table's key fields to lock on; omit and the primary
-    table's keys are used. `lock_mode`: E exclusive (default), S shared,
-    X exclusive-not-cumulative.
+    `lock_fields` are the table's key fields to lock on (required). SAP itself
+    makes every key field a parameter (every field of a key-less structure);
+    the tool then unticks the ones not asked for and reads the result back.
+    `lock_parameters` is what ENQUEUE_ really takes; `warning` says when that is
+    not what was asked (a field that is not a key, a change SAP refused).
+    `lock_mode`: E exclusive (default), S shared, X exclusive-not-cumulative.
     """
     buf = None
     try:
@@ -2567,9 +3606,14 @@ def adt_create_lock_object(name: str, primary_table: str, package: str,
                 lock_mode=lock_mode, allow_rfc=bool(allow_rfc))
         log = buf.getvalue()
         if done:
-            return {"ok": True, "name": name.upper(), "type": "lockobject",
-                    "primary_table": primary_table.upper(), "lock_fields": fields,
-                    "log": log[-500:]}
+            report = getattr(client, "last_lock_parameters", None) or {}
+            out = {"ok": True, "name": name.upper(), "type": "lockobject",
+                   "primary_table": primary_table.upper(), "lock_fields": fields,
+                   "lock_parameters": report.get("parameters", fields),
+                   "log": log[-500:]}
+            if report.get("warning"):
+                out["warning"] = report["warning"]
+            return out
         return _create_failure(log)
     except Exception as exc:
         out = _err(exc)
@@ -2581,7 +3625,8 @@ def adt_create_lock_object(name: str, primary_table: str, package: str,
 @mcp.tool()
 def adt_create_type_group(name: str, package: str, description: str,
                           types_and_constants: str = "", source_file: str = "",
-                          transport: str = "") -> dict:
+                          transport: str = "",
+                          add_task: bool = False) -> dict:
     """Create a type group (TYPE) from its TYPES/CONSTANTS body.
 
     adt_create cannot reach this type. Legacy: a type group is consumed with
@@ -2617,8 +3662,11 @@ def adt_create_type_group(name: str, package: str, description: str,
                 package=package, transport=transport or None)
         log = buf.getvalue()
         if done:
-            return {"ok": True, "name": name.upper(), "type": "typegroup",
-                    "log": log[-500:]}
+            existed = "the source given here was NOT sent" in log
+            return {"ok": True, "name": name.upper(), "type": "typegroup", "existed": existed,
+                    **({"message": "the type group already existed and its source was NOT sent - "
+                                   "write it with adt_push (object_type \"typegroup\")"}
+                       if existed else {}), "log": log[-500:]}
         return _create_failure(log)
     except Exception as exc:
         out = _err(exc)
@@ -2630,12 +3678,17 @@ def adt_create_type_group(name: str, package: str, description: str,
 @mcp.tool()
 def adt_create_table_type(name: str, package: str, description: str, row_type: str,
                           access_type: str = "standard", key_kind: str = "nonUnique",
-                          transport: str = "") -> dict:
+                          transport: str = "", key_definition: str = "standard",
+                          key_components: list[str] | None = None,
+                          add_task: bool = False) -> dict:
     """Create a table type (TTYP) over a row type.
 
     adt_create cannot (TTYP/DA is unsupported there). `row_type` is a data
     element, structure or built-in type name on THIS system. access_type:
     standard | sorted | hashed | index. key_kind: unique | nonUnique | notSpecified.
+    key_definition: standard | rowType | keyComponents; key_components lists the
+    key fields in order (giving them implies keyComponents). An existing type
+    is rewritten with the same values.
     """
     client = _get_client()
     if not _ddic_exists(client, "tabletype", name):
@@ -2647,7 +3700,8 @@ def adt_create_table_type(name: str, package: str, description: str, row_type: s
         res = _ddic_typed(client.create_table_type, name, "tabletype",
                           name=name, row_type=row_type, description=description,
                           package=package, transport=transport or None,
-                          access_type=access_type, key_kind=key_kind)
+                          access_type=access_type, key_kind=key_kind,
+                          key_definition=key_definition, key_components=key_components)
         if res.get("ok"):
             res["message"] = "created, row type written (%s)" % row_type.upper()
         return res
@@ -2656,13 +3710,17 @@ def adt_create_table_type(name: str, package: str, description: str, row_type: s
     buf = None
     try:
         with _quiet() as buf:
+            plan = client.resolve_write_transport([(name, "tabletype")], transport or None)
+            if plan.get("refusal"):
+                return plan["refusal"]
             filled = client.set_table_type_content(
                 name, row_type=row_type, description=description,
                 access_type=access_type,
-                key_kind=key_kind, transport=transport or None)
+                key_kind=key_kind, transport=plan["transport"],
+                key_definition=key_definition, key_components=key_components)
         if filled.get("ok"):
             return {"ok": True, "name": name.upper(), "type": "tabletype",
-                    "existed": True,
+                    "existed": True, "transport": plan["transport"],
                     "message": "row type written (%s)" % filled.get("row_type")}
         return {"ok": False, "error": "row_type_not_written",
                 "message": str(filled.get("message"))[:900]}
@@ -2675,7 +3733,8 @@ def adt_create_table_type(name: str, package: str, description: str, row_type: s
 
 @mcp.tool()
 def adt_create_function_group(name: str, package: str, description: str,
-                              transport: str = "") -> dict:
+                              transport: str = "",
+                              add_task: bool = False) -> dict:
     """Create a function group (FUGR).
 
     adt_create cannot: the generic path answers "Unsupported object type: FUGR/F".
@@ -2704,7 +3763,11 @@ def adt_create_function_group(name: str, package: str, description: str,
 
 @mcp.tool()
 def adt_write_function_module(name: str, function_group: str, source_file: str,
-                              description: str = "", transport: str = "") -> dict:
+                              description: str = "", transport: str = "",
+                              format_source: bool = True, processing_type: str = "",
+                              update_task_kind: str = "",
+                              rule_exceptions: list | None = None,
+                              add_task: bool = False) -> dict:
     """Create a function module in its group and push its full source.
 
     The signature is written INLINE in the source (IMPORTING/EXPORTING as ABAP
@@ -2714,29 +3777,136 @@ def adt_write_function_module(name: str, function_group: str, source_file: str,
     A function module is addressed under its group, never on its own. Create the
     group first.
 
-    NOT covered by ADT: the "Remote-Enabled Module" flag. A transferred RFC module
-    lands as a normal one, and `CALL FUNCTION ... DESTINATION` fails at runtime
-    with CALL_FUNCTION_NOT_REMOTE until someone ticks it in SE37. Say so rather
-    than reporting a clean transfer.
+    `processing_type` ("normal", "rfc", "update"; empty leaves it) sets what SE37 calls
+    the processing type, before the source is pushed; `update_task_kind` goes with
+    "update" (startImmediate, startDelayed, ...; default startImmediate). Without it a
+    remote or update module lands as a normal one, and CALL FUNCTION ... DESTINATION /
+    IN UPDATE TASK fail at run time. Never write the group's generated Vnn include
+    for an update module: SAP makes it (EU522 "forbidden by SAP*").
+
+    `transport` is chosen as adt_push chooses it, before anything is sent: a group in a
+    package that records no changes takes none; else explicit > the request that already
+    holds the module or its group > the session pin (adt_set_transport) > refuse.
+
+    The source is formatted before it is sent, as adt_push formats (format_source=false skips).
+    Refused with SourceDriftDetected when the module changed on SAP since adt_get_source read it.
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
+    `add_task`: as adt_push -- only after `needs_task`.
+    """
+    buf = None
+    try:
+        from object_types import get_source_url
+        client = _get_client()
+        src_url = get_source_url(name, "function", function_group)   # adt_get_source's own key
+        with _quiet():
+            drifted = client.source_drifted(src_url)
+        if drifted:
+            return {"ok": False, "error": "source_drift", "error_type": "SourceDriftDetected", "sent": False,
+                    "message": f"Nothing was written: the active source of {name.upper()} changed since you "
+                               "read it in this session (somebody edited it, or a saved version was activated), "
+                               "and this write would replace that. Read it again with adt_get_source, put your change "
+                               "into the new text, then write."}
+        fmt = _format_file(client, source_file, "function", format_source)
+        refusal, transport, task = _task_gate(client, name, "function", transport, add_task, function_group)
+        if refusal:
+            return refusal
+        src = Path(source_file).read_text(encoding="utf-8")
+        with _quiet() as buf:
+            plan = client.resolve_write_transport(
+                [(function_group, "functiongroup")], transport or None,
+                owners=[(name, "function"), (function_group, "functiongroup")])
+        if plan.get("refusal"):
+            return plan["refusal"]
+        with _quiet() as buf:
+            client.create_function_module(
+                name=name, function_group=function_group,
+                description=description or name, transport=plan["transport"],
+                local=plan["local"])
+            if processing_type.strip():
+                client.adt_client.set_function_module_processing(
+                    name, function_group, processing_type, update_task_kind or None,
+                    transport=plan["transport"])
+            res = client.set_function_module_source(
+                name=name, function_group=function_group, source_code=src,
+                transport=plan["transport"])
+        log = buf.getvalue()
+        good = res.get("success") if isinstance(res, dict) else bool(res)
+        if good or (isinstance(res, dict) and "activation" in res):     # the source was written
+            with _quiet():
+                client.rebase_source(src_url)
+        if good:
+            out = {"ok": True, "name": name.upper(), "group": function_group.upper(),
+                   "transport": plan["transport"], "message": "created and source pushed",
+                   "log": log[-500:]}
+            if fmt:
+                out["format"] = fmt
+            return out
+        return {"ok": False, "error": "fm_write_failed",
+                "message": (str(res)[:400] + " | " + log[-600:])}
+    except Exception as exc:
+        out = _err(exc)
+        if buf is not None:
+            out["log"] = buf.getvalue()[-2000:]
+        return out
+
+
+@mcp.tool()
+def adt_write_function_group_include(name: str, function_group: str, source_file: str,
+                                     description: str = "", transport: str = "",
+                                     format_source: bool = True,
+                                     rule_exceptions: list | None = None) -> dict:
+    """Write an include of a function group (L<FG>TOP, L<FG>F01, ...), creating it if missing.
+
+    The group's TOP comes with the group and only needs its source; any other
+    include is created first. Its global data and forms are what the group's
+    function modules need: a module written without them stops on "GV_X is
+    unknown" (DAD -> NR4, 2026-12-15). Do NOT write a module's own include
+    (L<FG>U01) here -- that is adt_write_function_module. Transport is chosen
+    as for adt_write_function_module. Activate the group with its includes and
+    modules in one adt_activate(objects=[...]).
+
+    rule_exceptions: only after the developer said yes in the chat to breaking a kit coding
+    rule the gate refused -- [{rule, line, reason, approved_by}], `line` as the refusal gave
+    it, approved_by the developer's name. Recorded in docs/_Project/Rule-Exceptions/, never
+    in the code; nothing else may go here.
     """
     buf = None
     try:
         client = _get_client()
+        upper = name.upper()
+        group = function_group.upper()
+        # A namespace stands before the L: group /ACME/EHO has /ACME/LEHOTOP.
+        ns, _, bare = group.rpartition("/")
+        stem = (ns + "/" if ns else "") + "L" + bare
+        if not upper.startswith(stem) or upper[len(stem):][:1] == "U":
+            return {"ok": False, "error": "not_a_group_include",
+                    "message": "%s is not an include of %s, or it is a module include "
+                               "(L<FG>Unn): those are written with adt_write_function_module"
+                               % (upper, group)}
+        fmt = _format_file(client, source_file, "include", format_source)
         src = Path(source_file).read_text(encoding="utf-8")
         with _quiet() as buf:
-            client.create_function_module(
-                name=name, function_group=function_group,
-                description=description or name, transport=transport or None)
-            res = client.set_function_module_source(
-                name=name, function_group=function_group, source_code=src,
-                transport=transport or None)
-        log = buf.getvalue()
-        good = res.get("success") if isinstance(res, dict) else bool(res)
-        if good:
-            return {"ok": True, "name": name.upper(), "group": function_group.upper(),
-                    "message": "created and source pushed", "log": log[-500:]}
-        return {"ok": False, "error": "fm_write_failed",
-                "message": (str(res)[:400] + " | " + log[-600:])}
+            plan = client.resolve_write_transport(
+                [(function_group, "functiongroup")], transport or None,
+                owners=[(function_group, "functiongroup")])
+        if plan.get("refusal"):
+            return plan["refusal"]
+        with _quiet() as buf:
+            made = client.adt_client.create_function_group_include(
+                upper, group, description or upper, transport=plan["transport"])
+            client.adt_client.set_function_group_include_source(
+                upper, group, src, transport=plan["transport"])
+        out = {"ok": True, "name": upper, "group": group, "transport": plan["transport"],
+               "created": bool(made.get("created")),
+               "message": ("created and source pushed" if made.get("created")
+                           else "source pushed"), "log": buf.getvalue()[-500:]}
+        if fmt:
+            out["format"] = fmt
+        return out
     except Exception as exc:
         out = _err(exc)
         if buf is not None:
@@ -2748,7 +3918,8 @@ def adt_write_function_module(name: str, function_group: str, source_file: str,
 def adt_create_service_binding(name: str, package: str, description: str,
                                service_definition: str, binding_version: str = "V4",
                                binding_category: str = "0", contract: str = "",
-                               transport: str = "") -> dict:
+                               transport: str = "",
+                               add_task: bool = False) -> dict:
     """Create a service binding (SRVB) for an existing service definition.
 
     Pass version/category/(contract) as READ FROM THE SOURCE OBJECT, not a
@@ -2800,6 +3971,38 @@ def adt_service_binding_status(name: str) -> dict:
 
 
 @mcp.tool()
+def adt_odata(path: str, accept: str = "application/json", acknowledge_risk: bool = False,
+              approval_text: str = "") -> dict:
+    """GET one Gateway OData URL of this system. READ ONLY: GET is the only verb.
+
+    path: relative, starting /sap/opu/odata/ (V2) or /sap/opu/odata4/ (V4), query options
+    URL-encoded, e.g. /sap/opu/odata/sap/ZX_SRV/OrderSet?$top=2&$inlinecount=allpages.
+    accept: application/json (default) or application/xml for $metadata.
+    Returns {ok, http_ok, status, headers (content-type, sap-message, ...), body, truncated}.
+    ok means SAP answered; a 4xx or 5xx is data (http_ok false, status), because an error
+    answer is often the thing under test.
+
+    An entity set answers with business data, so on a QA/PRD connection it needs
+    acknowledge_risk=true and an affirmative approval_text, like a sensitive adt_sql read;
+    $metadata is never gated.
+    """
+    try:
+        from guardrails import get_active_tier, _AFFIRMATIVE
+        meta = (path or "").split("?", 1)[0].rstrip("/").endswith("$metadata")
+        if not meta and get_active_tier() != "DEV" and not (
+                acknowledge_risk and str(approval_text or "").strip().lower() in _AFFIRMATIVE):
+            return {"ok": False, "error": "GR_PII",
+                    "message": "adt_odata refused: an entity set returns business data and this "
+                               "is not a DEV system. To proceed pass acknowledge_risk=true AND "
+                               "approval_text with an affirmative word ('approve'/'onay')."}
+        client = _get_client()
+        with _quiet():
+            return client.odata_get(path, accept=accept)
+    except Exception as exc:
+        return _err(exc)
+
+
+@mcp.tool()
 def adt_unpublish_service_binding(name: str, odata_version: str = "V4") -> dict:
     """Withdraw a service binding's OData endpoint — the inverse of publish.
 
@@ -2821,11 +4024,16 @@ def adt_unpublish_service_binding(name: str, odata_version: str = "V4") -> dict:
         client = _get_client()
         with _quiet() as buf:
             res = client.unpublish_service_binding(name, odata_version=odata_version)
-        return {"ok": bool(res.get("unpublished")), "name": name.upper(),
-                "severity": res.get("severity"), "short_text": res.get("short_text"),
-                "long_text": res.get("long_text"),
-                "verified_published": res.get("verified_published"),
-                "log": buf.getvalue()[-400:]}
+        out = {"ok": bool(res.get("unpublished")), "name": name.upper(),
+               "severity": res.get("severity"), "short_text": res.get("short_text"),
+               "long_text": res.get("long_text"),
+               "verified_published": res.get("verified_published"),
+               "log": buf.getvalue()[-400:]}
+        if out["ok"] and out["verified_published"] is True:
+            out.update(ok=False, error="still_published", message=(
+                f"SAP reported no error, but {name.upper()} still reads as published (asked "
+                "twice). Check with adt_service_binding_status before deleting it."))
+        return out
     except Exception as exc:
         out = _err(exc)
         if buf is not None:
@@ -2850,11 +4058,16 @@ def adt_publish_service_binding(name: str, odata_version: str = "V4") -> dict:
         client = _get_client()
         with _quiet() as buf:
             res = client.publish_service_binding(name, odata_version=odata_version)
-        return {"ok": bool(res.get("published")), "name": name.upper(),
-                "severity": res.get("severity"), "short_text": res.get("short_text"),
-                "long_text": res.get("long_text"),
-                "verified_published": res.get("verified_published"),
-                "log": buf.getvalue()[-400:]}
+        out = {"ok": bool(res.get("published")), "name": name.upper(),
+               "severity": res.get("severity"), "short_text": res.get("short_text"),
+               "long_text": res.get("long_text"),
+               "verified_published": res.get("verified_published"),
+               "log": buf.getvalue()[-400:]}
+        if out["ok"] and out["verified_published"] is False:
+            out.update(ok=False, error="not_published", message=(
+                f"SAP reported no error, but {name.upper()} does not read as published (asked "
+                "twice). Check with adt_service_binding_status, then publish again."))
+        return out
     except Exception as exc:
         out = _err(exc)
         if buf is not None:
@@ -2864,7 +4077,8 @@ def adt_publish_service_binding(name: str, odata_version: str = "V4") -> dict:
 
 @mcp.tool()
 def adt_create_ddic_shell(name: str, object_type: str, package: str,
-                          description: str, transport: str = "") -> dict:
+                          description: str, transport: str = "",
+                          add_task: bool = False) -> dict:
     """Create an EMPTY table or structure, ready for a DDL source push.
 
     For REPRODUCING an existing DDIC object from its own definition (cross-system
@@ -2898,6 +4112,8 @@ def adt_create_ddic_shell(name: str, object_type: str, package: str,
             # replaces it. An object that was ALREADY there may hold real fields
             # and real data, and its drops must stay behind the pre-push guard.
             existed = "already exists" in log.lower()
+            if not existed and str(object_type).strip().lower() == "table":
+                _NEW_TABLES.add(name.strip().upper())
             return _with_naming(
                 {"ok": True, "name": name.upper(), "type": object_type,
                  "existed": existed,
@@ -2914,7 +4130,8 @@ def adt_create_ddic_shell(name: str, object_type: str, package: str,
 
 @mcp.tool()
 def adt_create(object_type: str, name: str, package: str, description: str,
-               transport: str = "") -> dict:
+               transport: str = "",
+               add_task: bool = False) -> dict:
     """Create a new ABAP object. Guardrails apply (Z/Y namespace, ADT_READONLY)."""
     verdict, refusal = _naming_gate(name, object_type)
     if refusal:
@@ -2994,6 +4211,11 @@ def adt_activate(name: str = "", object_type: str = "class",
     `Nametab for table ... cannot be generated`, which names neither the data
     element nor the fact that it is inactive. `objects` removes the question.
 
+    A function module, and an include of a function group, carry their group:
+    `{"name": "Z_FM", "object_type": "function", "function_group": "ZFG"}`,
+    `{"name": "LZFGTOP", "object_type": "include", "function_group": "ZFG"}`. Send
+    the group, its includes and its modules together.
+
     `name` alone still works and is unchanged.
     """
     buf = None
@@ -3062,8 +4284,8 @@ def adt_delete_object(name: str, object_type: str = "class", transport: str = ""
                     "message": (f"Refusing to delete {object_type} '{name}'. To proceed, call again "
                                 f"with confirm_name='{name}' AND force=true. If the object is in a "
                                 f"transportable package, also pass transport=<an OPEN request you "
-                                f"own> so the deletion is recorded there; a local ($TMP) object "
-                                f"takes no transport and needs none.")}
+                                f"own> so the deletion is recorded there; an object in a package that "
+                                f"records no changes ($TMP, ...) takes no transport and needs none.")}
         client = _get_client()
         with _quiet() as buf:
             ok = client.delete_object(object_name=name, object_type=object_type,
@@ -3079,8 +4301,8 @@ def adt_delete_object(name: str, object_type: str = "class", transport: str = ""
 
 @mcp.tool()
 def adt_remove_from_transport(name: str, transport: str, object_type: str = "class") -> dict:
-    """Remove an object's R3TR entry from a transport request/task — the inverse of the
-    push-time addobject. Use to clean a mis-placed entry (e.g. a K-request-level row left by an
+    """Remove an object's entry from a transport request/task — the inverse of the
+    push-time addobject; an include's own entry goes with its SAP type (CLSD, CPUB, METH...). Use to clean a mis-placed entry (e.g. a K-request-level row left by an
     earlier tool) or an orphaned include. Pass the request OR task number that holds the entry.
     Guardrails apply (Z/Y namespace, ADT_READONLY).
     """
@@ -3094,32 +4316,14 @@ def adt_remove_from_transport(name: str, transport: str, object_type: str = "cla
         client = _get_client()
         with _quiet():
             res = client.adt_client.remove_object_from_transport(name, transport, object_type)
-            # VERIFY (never trust the bare 200): the 'removeobject' action returns HTTP 200
-            # even when it does not actually delete the E071 row (e.g. the object is recorded
-            # in a task / locked in the request). Confirm by re-reading E071 and report the
-            # TRUTH, with the SE09 fallback when SAP declined.
-            still_there = None
-            try:
-                _e = lambda v: str(v or '').replace("'", "''")
-                chk = client.run_sql_query(
-                    f"SELECT trkorr FROM e071 WHERE obj_name = '{_e(name.upper())}' "
-                    f"AND trkorr = '{_e(transport.upper())}'", 2)
-                still_there = bool((chk or {}).get('data'))
-            except Exception:
-                still_there = None
-        if res.get("removed") and still_there is False:
-            return {"ok": True, "removed": True, "name": name, "transport": transport,
-                    "status_code": res.get("status_code")}
-        if still_there:
-            return _with_hint({"ok": False, "removed": False, "name": name, "transport": transport,
-                    "status_code": res.get("status_code"), "error": "not_removed",
-                    "message": (f"SAP accepted the removeobject call (HTTP {res.get('status_code')}) "
-                                f"but {name} is still recorded in {transport} — it is in a task or "
-                                f"locked in the request. Remove it in SE09 (Object List -> delete the "
-                                f"entry / release the object lock), or remove from the owning task.")})
-        # could not verify (E071 read failed) — surface the raw lib result
-        return {"ok": bool(res.get("removed")), "name": name, "transport": transport,
-                "verified": False, **res}
+        # The engine re-reads the request after the call, so `removed` is what SAP now shows.
+        answer = {"name": name, "transport": transport, "removed": bool(res.get("removed")),
+                  "verified": bool(res.get("verified")), "status_code": res.get("status_code")}
+        if res.get("removed"):
+            return {"ok": True, **answer}
+        return _with_hint({"ok": False, **answer, "error": "not_removed",
+                           "message": (f"{res.get('error')}. If it has to go, remove it in SE09 "
+                                       f"(Object List -> delete the entry).")})
     except Exception as exc:
         return _err(exc)
 
@@ -3132,8 +4336,9 @@ def adt_transport_check(name: str, object_type: str = "class", operation: str = 
     Tells you whether the object needs a transport (`recording_required`), which OPEN
     requests/tasks may record it (`requests`), whether only an existing request may be used
     (`existing_req_only`), and whether it's locked in a foreign request (`locks[].foreign`).
-    Run this BEFORE a push to pick the right transport. For a create pass operation='I' and
-    package=<pkg>. Returns {ok, result, recording_required, existing_req_only, requests, locks,
+    Run this BEFORE a push to pick the right transport. For an existing object leave operation
+    and package empty; for a create pass operation='I' and package=<pkg>. Any other operation is
+    refused before anything is sent. Returns {ok, result, recording_required, existing_req_only, requests, locks,
     messages}.
     """
     try:
@@ -3151,7 +4356,8 @@ def adt_transport_check(name: str, object_type: str = "class", operation: str = 
 @mcp.tool()
 def adt_create_package(name: str, description: str, super_package: str = "",
                        transport: str = "", sw_component: str = "",
-                       transport_layer: str = "", package_type: str = "development") -> dict:
+                       transport_layer: str = "", package_type: str = "development",
+                       add_task: bool = False) -> dict:
     """Create a new SAP package under a parent package.
 
     `super_package` is REQUIRED and has no default. It used to default to `ZAI`,
@@ -3274,13 +4480,14 @@ def adt_create_transport(description: str, package: str = "", cts_project: str =
             require_writable(what="create transport")
         except GuardrailViolation as gv:
             return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
-        # v1.3.4: the description 'Generated Request for Change Recording' is RESERVED —
+        # v1.3.4: SAP's own title for a generated request (ghost_title.py) is RESERVED —
         # it is SAP's auto-generated-ghost signature, and the engine's ghost defenses key on
         # it (GhostRedirectPrevented refuses to push into any transport so described).
         # Creating one by hand would make every push to it refuse. Refuse early instead.
-        if (description or "").strip().lower() == "generated request for change recording":
+        from ghost_title import is_ghost_title
+        if is_ghost_title(description):
             return {"ok": False, "error": "reserved_description",
-                    "message": ("'Generated Request for Change Recording' is SAP's ghost-transport "
+                    "message": (f"'{description.strip()}' is SAP's ghost-transport "
                                 "signature and is reserved — the engine's defenses refuse to push into "
                                 "transports so described. Choose a different description.")}
         client = _get_client()
@@ -3323,23 +4530,127 @@ def adt_create_transport(description: str, package: str = "", cts_project: str =
 
 
 @mcp.tool()
-def adt_generate_screen(program: str, dynpro: str = "0100", title: str = "Liste",
+def adt_add_transport_task(transport: str, user: str = "") -> dict:
+    """Open a task under an EXISTING request — SE09 / Eclipse "Add User". Use this when
+    the user says "bu request altına bana task aç" / "add me to request X".
+
+    `transport`: the request number (not a task). `user`: whose task; empty = the
+    logon user. If that user already has a modifiable task under the request, it is
+    returned and nothing new is opened.
+
+    SAP decides whether you may add a task to this request (owner, or S_TRANSPRT for
+    others' requests). If it refuses, the answer carries SAP's own text; report it and
+    ask the request owner to add you in SE09 — do not work around it.
+
+    Returns {ok, transport, user, task, created, tasks, message}.
+    Guardrails: refused if ADT_READONLY is set.
+    """
+    try:
+        from guardrails import require_writable, GuardrailViolation
+        try:
+            require_writable(what="add a transport task")
+        except GuardrailViolation as gv:
+            return {"ok": False, "error": "guardrail_violation", "message": str(gv)}
+        trkorr = (transport or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3}K\d{6}", trkorr):
+            return {"ok": False, "error": "bad_request",
+                    "message": f"'{transport}' is not a request number (like ABCK901234)."}
+        client = _get_client()
+        target = (user or getattr(client.adt_client, "user", "") or "").strip().upper()
+        if not target:
+            return {"ok": False, "error": "bad_request", "message": "user could not be resolved"}
+
+        def _read(sql):
+            with _quiet():
+                r = client.run_sql_query(sql, max_rows=100) or {}
+            return r.get("data") or []
+
+        head = _read(f"SELECT trkorr, trfunction, trstatus, as4user, strkorr FROM e070 "
+                     f"WHERE trkorr = '{trkorr}'")
+        if not head:
+            return {"ok": False, "error": "not_found", "message": f"{trkorr} does not exist (E070)."}
+        _, func, status, owner, parent = (list(head[0]) + [""] * 5)[:5]
+        if (parent or "").strip():
+            return {"ok": False, "error": "is_a_task",
+                    "message": f"{trkorr} is a task of {parent}. Pass the request: {parent}."}
+        if (status or "").upper() not in ("D", "L"):
+            return {"ok": False, "error": "not_modifiable",
+                    "message": f"{trkorr} status is {status or '?'}; tasks can only be added to a modifiable request."}
+
+        import foreign_task
+        res = foreign_task.ensure_task(_read, lambda req, u: client.adt_client.add_transport_task(req, u),
+                                       trkorr, target, owner)
+        if res.get("ok"):
+            res["request_owner"] = owner
+            res["message"] = (f"Task {res['task']} opened for {target} under {trkorr}." if res["created"]
+                              else f"{target} already has modifiable task {res['task']} under {trkorr}.")
+        return res        # a refusal carries SAP's text and "ask the owner to add you in SE09"
+    except Exception as exc:
+        return _err(exc)
+
+
+@mcp.tool()
+def adt_generate_screen(program: str = "", dynpro: str = "0100", title: str = "Liste",
                         screen_type: str = "DOCKING", cc_name: str = "CC_ALV",
                         mode: str = "WRITE", recreate: bool = False,
-                        transport: str = "", language: str = "", fm_name: str = "") -> dict:
+                        transport: str = "", language: str = "", fm_name: str = "",
+                        fields: list | None = None, buttons: list | None = None,
+                        layout: list | None = None, layout_file: str = "",
+                        subscreen: bool = False, lines: int = 20, columns: int = 100,
+                        status: str = "", fields_fm_name: str = "",
+                        button_fm_name: str = "") -> dict:
     """Generate a classic Dynpro screen + GUI status + titlebar (what ADT cannot do).
 
-    Calls an RFC-enabled generator FM over the SOAP-RFC channel (dialog context;
-    classrun fails with 400). If the generator is missing it is installed into
-    $TMP automatically (already Remote-Enabled) and the call retries. The FM name defaults
-    to ZND_FM_SCREEN_GEN; pass fm_name to target one installed under another name.
+    Calls RFC-enabled generator FMs over the SOAP-RFC channel (dialog context;
+    classrun fails with 400), on this engine's own session. A missing generator is
+    installed into $TMP automatically (already Remote-Enabled) and the call retries;
+    the result then carries `installed`.
 
     Names are DYNAMIC from `dynpro`: screen <n>, MODULE status_<n>/user_command_<n>,
     GUI status STAT<n>, titlebar TIT<n>. The program MUST use the same number.
 
-    screen_type: DOCKING (no container) or CONTAINER (one custom control = cc_name;
-    also the base for split screens, which are split in ABAP via cl_gui_splitter_container).
-    mode: WRITE (generate) / READ (inspect) / DELETE. Guardrail: customer (Z/Y) programs only.
+    screen_type:
+      DOCKING    screen + STAT<n> + TIT<n>, no container (full-screen ALV).
+      CONTAINER  the same with one custom control `cc_name` (split screens are split
+                 in ABAP via cl_gui_splitter_container).
+      LAYOUT     a free layout, one element per line, each with its own line, column
+                 and length: `layout` (a list of lines) or `layout_file` (a file inside
+                 the project). Kinds: FRAME, TEXT, RADIO, CHECK, TEMPL, CUST, PUSH;
+                 a row may end in KEY=VALUE attributes -- the screen-gen skill has
+                 the columns. A label/value screen is TEXT + TEMPL rows.
+      FIELDS     cannot be written any more (it fixed every line and column): refused
+                 with bad_args; only mode READ/DELETE. `fields`/`buttons` are refused.
+      LAYOUT does NOT create the GUI status: run DOCKING or CONTAINER once
+      for the same dynpro first. `subscreen=true` writes a subscreen (type I, no
+      modules, no status needed). `lines`/`columns` are the screen size. After every
+      such write the screen is read back, and fewer fields than sent is a failure.
+
+    mode:
+      WRITE            generate (`recreate=true` deletes and re-inserts the screen).
+      READ             inspect: DOCKING/CONTAINER answer size, containers, flow logic
+                       and the program's statuses and titles; LAYOUT (or an existing
+                       FIELDS screen) answers the stored type and every field (`type`,
+                       `native_fields`).
+      DELETE           delete the dynpro.
+      STATUS_READ      dump one GUI status's CUA tables (`status`, default STAT<n>).
+      STATUS_GENERATE  re-run RS_CUA_GENERATE for the program.
+      CHECK            which of the three generators are installed (no `program`).
+      INSTALL          install the missing ones into $TMP; `recreate=true` also updates
+                       an older one, unless it was extended on this system.
+    Adding an application-toolbar button is NOT offered: measured not working.
+
+    Guardrails: writing modes are refused on a read-only connection (ADT_READONLY,
+    QA/PRD tier) and outside the Z/Y namespace (the SAPL<group> main program of a Z/Y function
+    group counts as Z/Y: its dynpros are the group's, and the group must exist in TADIR; the
+    request is then chosen for the group, R3TR FUGR); READ, STATUS_READ and CHECK send no
+    write and install nothing there. `transport`: the program's request -- never
+    fabricate one; omitted, a write takes it as adt_push does (local program: none; else
+    the request that holds it, then the session pin, else refused). `language`: the texts are stored in the
+    language of the call. Leave it out: the call is then made in the program's MASTER
+    language (TADIR), which is where ATC looks for the titlebar. An explicit `language`
+    wins. The answer names `language` and `language_source`, and carries
+    `language_warning` when an explicit one differs from the master language or when
+    the master language could not be read and the logon language was used.
     EV_RC=0 OK, EV_RC=2 already existed (idempotent). After WRITE: syntax-check + activate.
     """
     try:
@@ -3347,17 +4658,70 @@ def adt_generate_screen(program: str, dynpro: str = "0100", title: str = "Liste"
         screen_gen_scripts = _SCRIPTS_DIR.parents[1] / "screen-gen" / "scripts"
         if str(screen_gen_scripts) not in sys.path:
             sys.path.insert(0, str(screen_gen_scripts))
-        from generate_screen import generate_screen as _generate_screen
+        import screen_tool as _screen_tool
+        from guardrails import require_writable, require_customer_program, GuardrailViolation
+
+        wanted = (mode or "WRITE").strip().upper()
+        writes = wanted in _screen_tool.WRITING_MODES
+        try:
+            require_writable(what=f"screen generator ({wanted})")
+            writable = True
+        except GuardrailViolation as gv:
+            if writes:
+                return gv.as_dict()
+            writable = False  # a read stays a read: no generator is installed on the way
+        if writes and wanted in _screen_tool.PROGRAM_MODES and program:
+            try:
+                require_customer_program(program.strip(), what="program")
+            except GuardrailViolation as gv:
+                return gv.as_dict()
+
+        call = dict(
+            program=program, dynpro=dynpro, title=title, screen_type=screen_type,
+            cc_name=cc_name, mode=mode, recreate=recreate, transport=transport,
+            language=language, fm_name=fm_name, fields=fields, buttons=buttons,
+            layout=layout, layout_file=layout_file, subscreen=subscreen, lines=lines,
+            columns=columns, status=status, fields_fm_name=fields_fm_name,
+            button_fm_name=button_fm_name)
+        try:  # a malformed call is answered before any logon
+            _screen_tool.normalise(project_dir=_project_dir(), **call)
+        except _screen_tool.BadArguments as exc:
+            return {"ok": False, "error": "bad_args", "message": str(exc)}
 
         client = _get_client()
+        # The SAPL<group> main program of a function group has no TADIR PROG row: the group's
+        # FUGR row is what records it. The group must exist (a typo must not reach SAP) and is
+        # the target the request is chosen for.
+        group = (_screen_tool.function_group_of(program)
+                 if writes and wanted in _screen_tool.PROGRAM_MODES else None)
+        if group:
+            found = _sql_rows(client, "SELECT devclass FROM tadir WHERE pgmid = 'R3TR' "
+                                      f"AND object = 'FUGR' AND obj_name = '{group}'", 5)
+            if not found:
+                return {"ok": False, "error": "function_group_not_found", "sent": False,
+                        "message": (f"'{program.strip().upper()}' is the main program of function "
+                                    f"group {group}, which is not in TADIR. Check the group name "
+                                    "(adt_search_object); nothing was sent.")}
+        # A write with no transport: the program's request is chosen here as adt_push chooses
+        # it (SAP's generator would otherwise decide, in a package that records changes).
+        chosen = None
+        if (writes and wanted in _screen_tool.PROGRAM_MODES and program.strip()
+                and not transport.strip()):
+            target = (group, "functiongroup") if group else (program, "program")
+            with _quiet():
+                plan = client.resolve_write_transport([target], None)
+            if plan.get("refusal"):
+                return plan["refusal"]
+            chosen = plan["transport"]
+            call["transport"] = chosen or ""
         with _quiet():
-            result = _generate_screen(
-                client.adt_client, program=program, dynpro=dynpro, title=title,
-                screen_type=screen_type, cc_name=cc_name, mode=mode, recreate=recreate,
-                transport=transport or None, language=language or None,
-                fm_name=fm_name or None,
-            )
-        return result if isinstance(result, dict) else {"ok": bool(result)}
+            result = _screen_tool.run(
+                client.adt_client, project_dir=_project_dir(), writable=writable,
+                sql_rows=lambda query: _sql_rows(client, query, 20), **call)
+        result = result if isinstance(result, dict) else {"ok": bool(result)}
+        if chosen:
+            result.setdefault("transport", chosen)
+        return result
     except ImportError as exc:
         return {"ok": False, "error": "screen_gen_unavailable",
                 "message": f"screen-gen skill not found alongside sap-adt: {exc}"}
@@ -3369,7 +4733,8 @@ def adt_generate_screen(program: str, dynpro: str = "0100", title: str = "Liste"
 def adt_message_class(name: str, action: str = "read", description: str = "",
                       package: str = "", messages: list | None = None,
                       transport: str = "", language: str = "",
-                      replace: bool = False) -> dict:
+                      replace: bool = False,
+                      add_task: bool = False) -> dict:
     """Read or fill a message class (MSAG) — create it, then write its texts.
 
     action="read"   → description, package, master language and every message.
@@ -3381,7 +4746,8 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
                       numbers are overwritten, the rest added, everything else
                       preserved (a PUT replaces the whole object, so the current state
                       is read and merged first). replace=True wipes the numbers not
-                      listed.
+                      listed. The request is chosen as adt_push chooses it (a class in no
+                      request and nothing pinned: refused, nothing sent).
 
     `User X is currently editing` after a create was the create running inside the
     engine's stateful SAP context, which kept the creator registered as editor for the
@@ -3392,7 +4758,10 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
     is in `sap_client.py` beside `create_message_class`.
 
     `messages`: [{"number": "001", "text": "Malzeme &1 bulunamadı"}] — 3 digits,
-    &1..&4 placeholders, text in the LOGIN LANGUAGE with its own characters.
+    &1..&4 placeholders. `language` (TR, EN) is the class's language on create and the
+    language the texts are stored under on write; without it a write stores them in the
+    class's master language (T100A), not the login language. A second language is a
+    translation: that is sap-translate-gen, not this tool.
 
     ALWAYS check the returned `language`. The MSAG handler keys T100-SPRSL by the
     language in the request body; if it ever comes back blank the texts will not
@@ -3401,7 +4770,7 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
     """
     try:
         client = _get_client()
-        with _quiet():
+        with _quiet() as buf:
             if action == "read":
                 return client.get_message_class(name)
             if action == "create":
@@ -3409,8 +4778,8 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
                                                  transport=transport or None,
                                                  language=language or None)
                 if not ok:
-                    return {"ok": False, "name": name.upper(),
-                            "error": "create_failed", "created": False}
+                    return {**_create_failure(buf.getvalue() if buf else ""), "name": name.upper(),
+                            "created": False}
                 out = {"ok": True, "name": name.upper(), "created": True}
                 if not messages:
                     out["message"] = (
@@ -3426,7 +4795,8 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
                 # `messages` used to be accepted here and silently discarded, which is
                 # how an agent ends up believing it wrote texts that do not exist.
                 written = client.set_message_class_messages(
-                    name, messages, transport=transport or None, replace=replace)
+                    name, messages, transport=transport or None, replace=replace,
+                    language=language or None)
                 out["write"] = written
                 if written.get("ok"):
                     out["written"] = written.get("written")
@@ -3444,8 +4814,15 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
                     f"'currently editing', see this tool's description.")
                 return out
             if action == "write":
-                return client.set_message_class_messages(
-                    name, messages or [], transport=transport or None, replace=replace)
+                plan = client.resolve_write_transport([(name, "messageclass")], transport or None)
+                if plan.get("refusal"):
+                    return plan["refusal"]
+                out = client.set_message_class_messages(
+                    name, messages or [], transport=plan["transport"], replace=replace,
+                    language=language or None)
+                if isinstance(out, dict) and out.get("ok"):
+                    out["transport"] = plan["transport"]
+                return out
         return {"ok": False, "error": "bad_action",
                 "message": f"unknown action '{action}' (read | create | write)"}
     except Exception as exc:
@@ -3456,56 +4833,121 @@ def adt_message_class(name: str, action: str = "read", description: str = "",
 def adt_generate_adobe(interface: str = "", form: str = "", devclass: str = "$TMP",
                        transport: str = "", language: str = "", if_text: str = "",
                        form_text: str = "", template: str = "", mode: str = "WRITE",
-                       fm_name: str = "", layout_base64: str = "",
+                       fm_name: str = "", layout_file: str = "", layout_base64: str = "",
+                       layout_out: str = "", layout_type: str = "", lint: bool = True,
+                       locale: str = "",
                        param1_name: str = "", param1_type: str = "",
-                       param2_name: str = "", param2_type: str = "") -> dict:
-    """Build/inspect Adobe Interfaces (SFPI) and Forms (SFPF) — what ADT cannot do.
+                       param2_name: str = "", param2_type: str = "",
+                       values: str = "", values2: str = "", country: str = "TR",
+                       pdf_out: str = "", min_bytes: int = 0,
+                       recreate: bool = False,
+                       add_task: bool = False) -> dict:
+    """Build/inspect/render Adobe Interfaces (SFPI) and Forms (SFPF) — what ADT cannot do.
 
     ADT does not know these object types at all: they are absent from its supported-type
-    list, so read/write/create all fail. This calls an RFC-enabled generator FM over the
-    SOAP-RFC channel, wrapping SAP's own SAFPAPI workbench API. If the generator is missing it is
-    installed into $TMP automatically (already Remote-Enabled) and the call retries;
-    the result then carries an `installed` note. Defaults to ZND_FM_ADOBE_GEN.
+    list, so read/write/create all fail. This calls RFC-enabled FMs over the SOAP-RFC
+    channel, wrapping SAP's own SAFPAPI workbench API, on this engine's session. A missing
+    FM is installed into $TMP automatically (already Remote-Enabled) and the call retries;
+    the result then carries `installed`. Defaults to ZND_FM_ADOBE_GEN.
 
     NEVER TRUST THE SUCCESS MESSAGE. ADT cannot show these objects, so the only real
-    verification is reading back through the same API. Apparent success has differed from
-    reality three times on these objects (active-but-state=I, written-but-unchanged,
-    added-but-context-empty). After any write, call mode="STATUS".
+    verification is reading back through the same API, and a form is done only when it
+    has been RENDERED and the PDF looked at. After any write, call mode="STATUS".
 
-    Production modes: WRITE (create + activate) · READ · DELETE · SET_LAYOUT (needs
-    layout_base64 — an XDP is an xstring and must travel base64) · GET_LAYOUT (returns
-    layout_base64) · SET_PARAMS (param1_*/param2_* = NAME + DDIC type) · SYNC_CONTEXT
-    (builds the form's context tree from those parameters; adding parameters does NOT do
-    this, and without it SFP's Context tab stays empty).
-    Verification modes: STATUS (real A/I state + visible param count) · GET_PARAMS ·
-    RTTI_DEBUG (a DDIC type's runtime kind/row type).
+    mode (writing):
+      WRITE           create interface + form, activate both (no `template`: a blank
+                      layout is applied, since SAP will not activate a form without one).
+      DELETE          form then interface.  DEQUEUE_DELETE  release this session's locks first.
+      SET_LAYOUT      upload `layout_file` (an .xdp in the project; or `layout_base64`).
+                      It is linted first and REFUSED on a lint error (`lint=false` uploads
+                      anyway; `locale` e.g. tr_TR); warnings come back in `lint`. A fresh
+                      root uuid/timeStamp is written (ADS caches a template by it).
+                      `layout_type` S (default) / Z / A.
+      SET_LAYOUT_TYPE fix only the layout type (FPUIFB101).
+      SET_PARAMS      up to two import parameters: param1_*/param2_* = NAME + DDIC type.
+      SYNC_CONTEXT    build the form's context tree from them -- once, on an EMPTY context.
+                      With fm_name="ZND_FM_ADOBE_CTX" it ADDS new fields to a populated one
+                      (that FM's STATUS is its dry run).
+      INSTALL         install the missing FMs (ZND_FM_ADOBE_GEN, ZND_FM_ADOBE_CTX,
+                      ZND_FM_FORM_PDF) into $TMP; `recreate=true` also updates an older
+                      one and REFUSES one extended on this system.
+    mode (reading):
+      READ · STATUS (real A/I state, layout type, field-level context/interface check)
+      · GET_PARAMS · GET_CONTEXT · RTTI_DEBUG (param1_type) · CHECK (which FMs are
+      installed and whether they match the kit) ·
+      GET_LAYOUT      returns layout_base64, or writes it to `layout_out` (an .xdp).
+      RENDER          fill param1 with `values` ("F=v|F=v") and param2 with `values2`
+                      (a table: rows separated by '#'), run the form through ADS
+                      (ZND_FM_FORM_PDF, DOCPARAMS `country`), write the PDF to `pdf_out`
+                      and judge it: empty, another document (`layout_file` = the uploaded
+                      .xdp, its labels looked for in the PDF), or plausible. Stores nothing.
+    Files (layout_file, layout_out, pdf_out) must be inside the project folder, not a
+    dot-file, no dot-folder except .axet-code/tmp/.
 
-    Guardrail: customer (Z/Y) namespace only, on writing modes. A transportable devclass
-    without `transport` warns — never fabricate a request.
+    Guardrails: writing modes are refused on a read-only connection (ADT_READONLY, QA/PRD
+    tier) and outside the customer namespace; a read never installs a missing FM there.
+    RENDER runs Z/Y forms only. Never fabricate a request. Without `transport`, mode WRITE
+    in a package that records changes takes the session pin or is refused; the other writing
+    modes take the request that holds the form/interface, then the pin, else refused.
     EV_RC=0 done · 4 already existed and was LEFT UNTOUCHED · 8 failed (read EV_MESSAGE).
     On a partial failure the objects left behind are INACTIVE, and a form will not activate
     over an inactive interface — run mode="DELETE" before retrying.
     """
     try:
-        # The caller (adobe-gen skill) lives in a sibling skill dir.
-        adobe_gen_scripts = _SCRIPTS_DIR.parents[1] / "adobe-gen" / "scripts"
-        if str(adobe_gen_scripts) not in sys.path:
-            sys.path.insert(0, str(adobe_gen_scripts))
-        from generate_adobe import generate_adobe as _generate_adobe
+        # The caller (adobe-gen skill) lives in a sibling skill dir; its CHECK/INSTALL
+        # reuse screen-gen's generator check.
+        for skill in ("adobe-gen", "screen-gen"):
+            scripts = _SCRIPTS_DIR.parents[1] / skill / "scripts"
+            if str(scripts) not in sys.path:
+                sys.path.insert(0, str(scripts))
+        import adobe_tool as _adobe_tool
+        from guardrails import require_writable, GuardrailViolation
+
+        wanted = (mode or "WRITE").strip().upper()
+        writes = wanted in _adobe_tool.WRITING_MODES or wanted not in _adobe_tool.MODES
+        try:
+            require_writable(what=f"Adobe generator ({wanted})")
+            writable = True
+        except GuardrailViolation as gv:
+            if writes:
+                return gv.as_dict()
+            writable = False  # a read stays a read: no FM is installed on the way
+
+        call = dict(
+            interface=interface, form=form, devclass=devclass, transport=transport,
+            language=language, if_text=if_text, form_text=form_text, template=template,
+            mode=mode, fm_name=fm_name, layout_file=layout_file, layout_base64=layout_base64,
+            layout_out=layout_out, layout_type=layout_type, lint=lint, locale=locale,
+            param1_name=param1_name, param1_type=param1_type, param2_name=param2_name,
+            param2_type=param2_type, values=values, values2=values2, country=country,
+            pdf_out=pdf_out, min_bytes=min_bytes, recreate=recreate)
+        try:  # a malformed call (and a lint error) is answered before any logon
+            _adobe_tool.normalise(project_dir=_project_dir(), **call)
+        except _adobe_tool.BadArguments as exc:
+            return {"ok": False, "error": "bad_args", "message": str(exc)}
 
         client = _get_client()
+        # A write into an existing form or interface with no transport: chosen here as
+        # adt_push chooses it. Mode WRITE creates, and the central create gate chose.
+        chosen = None
+        if writes and wanted not in ("WRITE", "INSTALL") and not transport.strip():
+            first, other = (interface, form) if wanted == "SET_PARAMS" else (form, interface)
+            names = [(n, "") for n in (first, other) if n.strip()]
+            if names:
+                with _quiet():
+                    plan = client.resolve_write_transport(names, None)
+                if plan.get("refusal"):
+                    return plan["refusal"]
+                chosen = plan["transport"]
+                call["transport"] = chosen or ""
         with _quiet():
-            result = _generate_adobe(
-                client.adt_client, interface=interface, form=form,
-                devclass=devclass, transport=transport or None,
-                language=language or None, if_text=if_text or None,
-                form_text=form_text or None, template=template or None,
-                mode=mode, fm_name=fm_name or None,
-                layout_base64=layout_base64 or None,
-                param1_name=param1_name or None, param1_type=param1_type or None,
-                param2_name=param2_name or None, param2_type=param2_type or None,
-            )
-        return result if isinstance(result, dict) else {"ok": bool(result)}
+            result = _adobe_tool.run(
+                client.adt_client, project_dir=_project_dir(), writable=writable,
+                sql_rows=lambda query: _sql_rows(client, query, 20), **call)
+        result = result if isinstance(result, dict) else {"ok": bool(result)}
+        if chosen:
+            result.setdefault("transport", chosen)
+        return result
     except ImportError as exc:
         return {"ok": False, "error": "adobe_gen_unavailable",
                 "message": f"adobe-gen skill not found alongside sap-adt: {exc}"}
@@ -3616,13 +5058,20 @@ def adt_syntax_check(name: str, object_type: str = "class", source_file: str = "
 
 
 @mcp.tool()
-def adt_atc_check(name: str, object_type: str = "class", variant: str = "DEFAULT") -> dict:
+def adt_atc_check(name: str, object_type: str = "class", variant: str = "DEFAULT",
+                  include_exempted: bool = False) -> dict:
     """Run ATC (ABAP Test Cockpit) quality checks on an object or package — READ-ONLY
-    analysis. Returns {ok, findings:[{priority, check, message, location}...]}."""
+    analysis. Returns {ok, findings:[{priority, check, message, location, exemption?}...], truncated}.
+    truncated=true: the limit was reached, there may be more findings.
+
+    include_exempted=true also returns findings that carry a requested or approved exemption
+    (each with `exemption`): the default view hides them, so a before/after count of a clean-up
+    must use it or a waved-through finding reads as fixed."""
     try:
         client = _get_client()
         with _quiet():
-            res = client.run_atc_check(object_name=name, object_type=object_type, variant=variant)
+            res = client.run_atc_check(object_name=name, object_type=object_type, variant=variant,
+                                       include_exempted=bool(include_exempted))
         if not isinstance(res, dict):
             return {"ok": False, "error": "no_result", "message": "ATC returned no result object"}
         return {"ok": True, **res}
@@ -3631,7 +5080,7 @@ def adt_atc_check(name: str, object_type: str = "class", variant: str = "DEFAULT
 
 
 @mcp.tool()
-def adt_unit_test(name: str, object_type: str = "class") -> dict:
+def adt_unit_test(name: str, object_type: str = "class", coverage: bool = False) -> dict:
     """Run ABAP Unit tests for an object.
 
     IMPORTANT: this EXECUTES ABAP code on the SAP system (runs the object's test
@@ -3642,12 +5091,19 @@ def adt_unit_test(name: str, object_type: str = "class") -> dict:
     not to this tool).
 
     Returns {ok, object, passed, failed, errors,
-    alerts:[{kind, severity, title, message, location}...], duration}.
+    alerts:[{kind, severity, title, message, location, level}...], duration, coverage?,
+    warning?, skipped_classes?:[{name, risk_level}...]}.
+    Zero passed and zero failed means NOTHING RAN, never a pass: `warning` says why as
+    far as SAP tells (often a test class above the client's risk level limit). Report it;
+    do not relabel a risky test as HARMLESS to get past the limit.
+    `coverage=True` asks for a statement-coverage measurement too (best effort; the
+    key is absent when the system does not answer it) -- a test document reports it.
     """
     try:
         client = _get_client()
         with _quiet():
-            res = client.run_unit_tests(object_name=name, object_type=object_type)
+            res = client.run_unit_tests(object_name=name, object_type=object_type,
+                                        coverage=bool(coverage))
         if not isinstance(res, dict):
             return {"ok": False, "error": "no_result", "message": "Unit test run returned no result object"}
         return res
@@ -3776,12 +5232,22 @@ def adt_revision_diff(name: str, object_type: str = "class", from_version: str =
 
 
 @mcp.tool()
-def adt_inactive_objects() -> dict:
-    """List all inactive (not yet activated) objects in the system — READ-ONLY.
-    Useful before mass activation or to see what a failed activation left behind.
-    Returns {ok, count, objects:[{name, type, uri, user}]}."""
+def adt_inactive_objects(all_users: bool = False) -> dict:
+    """Inactive (not yet activated) objects — READ-ONLY. By default YOURS only, which is
+    what SAP answers: before mass activation, or to see what a failed one left behind.
+    all_users=True reads everybody's from DWINACTIV (type is then the CTS sub-object,
+    e.g. CPUB or METH; `name` is the object it belongs to).
+    Returns {ok, scope, count, objects:[{name, type, uri, user}]}."""
     try:
         client = _get_client()
+        if all_users:
+            with _quiet():
+                rows = client.adt_client._table_rows(
+                    "SELECT object, obj_name, uname FROM dwinactiv", 5000)
+            objs = [{"name": r.get("OBJ_NAME", "").split("=")[0].split(" ")[0],
+                     "type": r.get("OBJECT", ""), "uri": "", "user": r.get("UNAME", "")} for r in rows]
+            return {"ok": True, "scope": "all users", "count": len(objs), "objects": objs,
+                    "truncated": len(objs) >= 5000}
         with _quiet():
             res = client.list_inactive_objects()
         if res is None:
@@ -3789,21 +5255,21 @@ def adt_inactive_objects() -> dict:
             # do NOT report it as "zero inactive objects".
             return {"ok": False, "error": "no_result",
                     "message": "Inactive-object read failed (connection?). Retry; adt_logon re-validates."}
-        return {"ok": True, "count": len(res), "objects": res}
+        return {"ok": True, "scope": "your objects", "count": len(res), "objects": res}
     except Exception as exc:
         return _err(exc)
 
 
 @mcp.tool()
 def adt_badi_discovery(badi_definition: str, max_implementations: int = 15) -> dict:
-    """Discover a classic BAdI's full cross-reference graph — READ-ONLY table reads:
-    definition header (SXS_ATTR) -> interface (SXS_INTER) -> implementations (SXC_EXIT)
-    -> active flag (SXC_ATTR) -> implementing class (SXC_CLASS). Far richer than a flat
-    list: you immediately see which class implements the BAdI and whether it's active.
-    Classic BAdIs only (new-style enhancement-spot BAdIs live in ENH* tables).
-    Returns {ok, badi_definition, interface, multi_use, filter_dependent, implementations}."""
+    """One BAdI whose name you know: interface, implementations, which are active — READ-ONLY.
+    Classic BAdIs with the implementing class and filter value; new-style (enhancement spot)
+    BAdIs with their spot, interface methods and implementations, the customer's first.
+    Do not know the name? adt_find_enhancement.
+    Returns {ok, badi_definition, interface, implementation_count, implementations, ...}."""
     try:
         client = _get_client()
+        import enhancement_finder
         _e = lambda v: str(v or '').upper().replace("'", "''")
         badi = _e(badi_definition)
 
@@ -3816,13 +5282,20 @@ def adt_badi_discovery(badi_definition: str, max_implementations: int = 15) -> d
             # data element -> filter-dependent if set), INTERNAL, DEVCLASS, MIG_ENHSPOTNAME.
             hdr = _q(f"SELECT exit_name, internal, mltp_use, flt_type, devclass, mig_enhspotname "
                      f"FROM sxs_attr WHERE exit_name = '{badi}'", 2)
+            try:
+                new = enhancement_finder.describe(client.adt_client._table_rows, badi, max_implementations)
+            except Exception as exc:
+                if not hdr:
+                    raise
+                new = {"not_read": f"its new-style implementations were not read: {str(exc)[:200]}"}
             if not hdr:
+                if new:
+                    return {"ok": True, **new}
                 return {"ok": False, "error": "not_found",
-                        "message": (f"No classic BAdI definition '{badi}' in SXS_ATTR. "
-                                    f"If it is a new-style (enhancement-spot) BAdI it lives in "
-                                    f"ENH* tables — check SE18/SE20.")}
+                        "message": f"No BAdI definition '{badi}', classic or new-style, in this system. "
+                                   f"adt_find_enhancement(words=...) searches by what it is for."}
             inter = _q(f"SELECT inter_name FROM sxs_inter WHERE exit_name = '{badi}'", 2)
-            impls = _q(f"SELECT imp_name, flt_val FROM sxc_exit WHERE exit_name = '{badi}'", 50)
+            impls = _q(f"SELECT imp_name, flt_val FROM sxc_exit WHERE exit_name = '{badi}'", 1000)
 
             implementations = []
             for row in impls[:max_implementations]:
@@ -3840,7 +5313,9 @@ def adt_badi_discovery(badi_definition: str, max_implementations: int = 15) -> d
                 })
 
         h = (hdr[0] + [None] * 6)[:6]
-        return {"ok": True, "badi_definition": badi,
+        return {"ok": True, "badi_definition": badi, "style": "classic",
+                # Migrated to an enhancement spot: its live implementations are usually there.
+                **({"new_style": new} if new else {}),
                 "interface": (inter[0][0] or '').strip() if inter and inter[0] else '',
                 "internal": (h[1] or '').strip() == 'X',
                 "multi_use": (h[2] or '').strip() == 'X',
@@ -3850,6 +5325,28 @@ def adt_badi_discovery(badi_definition: str, max_implementations: int = 15) -> d
                 "implementation_count": len(impls),
                 "implementations": implementations,
                 "truncated": len(impls) > max_implementations}
+    except Exception as exc:
+        return _err(exc)
+
+
+@mcp.tool()
+def adt_find_enhancement(target: str = "", words: str = "", max_results: int = 12) -> dict:
+    """Where can custom logic be added? BAdIs (new-style and classic) and customer exits,
+    ranked — READ-ONLY. `target`: transaction, program, function group, class or package.
+    `words`: what it should do, in ENGLISH, comma-separated ("check, post"; a term may be a
+    phrase: "goods receipt") — SAP's texts are searched. Give either or both.
+
+    Ranking: called in the target's own program (SAP's cross-reference), then same package,
+    then text match; each word found in the name, text or a method adds to it. Each candidate
+    carries `why`, `interface` with its `methods`, `matching_methods`, how many implementations
+    are active and the customer's own by name. SAP-internal BAdIs are left out by name (SAP
+    refuses an implementation). `not_searched` says what else exists: check it before
+    answering "there is no BAdI"."""
+    try:
+        import enhancement_finder
+        client = _get_client()
+        with _quiet():
+            return enhancement_finder.find(client.adt_client._table_rows, target, words, max_results)
     except Exception as exc:
         return _err(exc)
 
@@ -3907,21 +5404,62 @@ def adt_jobs(job_name: str = "*", user: str = "", status: str = "", days: int = 
             j["status"] = _JOB_STATUS.get(str(j.get("status") or ""), j.get("status"))
             jobs.append(j)
         if steps and jobs:
-            keys = (nl + "OR ").join(
-                f"( jobname = '{esc(j['job'])}' AND jobcount = '{esc(j['count'])}' )"
-                for j in jobs[:50])
-            with _quiet():
-                sres = client.run_sql_query(
-                    "SELECT jobname, jobcount, stepcount, progname, variant, authcknam" + nl
-                    + "FROM tbtcp" + nl + "WHERE " + keys, 500) or {}
             by = {}
-            for r in sres.get("data", []) or []:
-                by.setdefault((r[0], r[1]), []).append(
-                    {"step": str(r[2] or "").strip(), "program": r[3], "variant": r[4], "run_as": r[5]})
+            todo = [jobs[start:start + 50] for start in range(0, len(jobs), 50)]   # a WHERE of 50 keys at a time
+            while todo:
+                part = todo.pop(0)
+                keys = (nl + "OR ").join(
+                    f"( jobname = '{esc(j['job'])}' AND jobcount = '{esc(j['count'])}' )" for j in part)
+                try:
+                    with _quiet():
+                        sres = client.run_sql_query(
+                            "SELECT jobname, jobcount, stepcount, progname, variant, authcknam" + nl
+                            + "FROM tbtcp" + nl + "WHERE " + keys, 1000) or {}
+                except Exception as exc:
+                    # 2026-12-26, live on S25: SAP refused a long WHERE ("only one SELECT statement is allowed")
+                    # that it takes in halves; it depends on the names in it. One key alone has to work.
+                    if len(part) == 1 or getattr(exc, "status_code", None) != 400:
+                        raise
+                    half = len(part) // 2
+                    todo[:0] = [part[:half], part[half:]]
+                    continue
+                for r in sres.get("data", []) or []:
+                    by.setdefault((r[0], r[1]), []).append(
+                        {"step": str(r[2] or "").strip(), "program": r[3], "variant": r[4], "run_as": r[5]})
             for j in jobs:
                 j["steps"] = sorted(by.get((j["job"], j["count"]), []),
                                     key=lambda x: int(x["step"] or 0) if str(x["step"]).isdigit() else 0)
-        return {"ok": True, "count": len(jobs), "since": since, "jobs": jobs}
+        return {"ok": True, "count": len(jobs), "since": since, "jobs": jobs,
+                "truncated": len(jobs) >= max(1, min(int(max_rows), 500))}
+    except Exception as exc:
+        return _err(exc)
+
+
+@mcp.tool()
+def adt_runtime_errors(kind: str, key: str = "", name: str = "", user: str = "", text: str = "",
+                       days: int = 2, max_rows: int = 50) -> dict:
+    """Run-time failures that leave no short dump — READ-ONLY. `kind`:
+    idoc    failed and waiting IDocs with the message SAP recorded (WE02)
+    queue   tRFC / qRFC entries that did not go through, grouped with a count (SM58, SMQ1, SMQ2)
+    update  unfinished or failed update tasks and the module that failed (SM13)
+    applog  application logs holding errors (SLG1)
+    odata   SAP Gateway errors: service, request, user (/IWFND/ERROR_LOG)
+
+    Without `key`: the list, newest first, over the last `days` days. With `key` (an entry's
+    own `key`, or an IDoc / log number): that one in detail — status history, messages, error
+    context. `name` narrows by what the kind is about, `*` allowed: message type (idoc),
+    function module (queue), transaction or program (update), log object or OBJECT/SUBOBJECT
+    (applog), service (odata). `user` narrows by user, `text` by the application log's external ID.
+    Messages can hold business data: quote what the analysis needs, nothing more."""
+    try:
+        import runtime_errors
+        client = _get_client()
+        lib = client.adt_client
+        with _quiet():
+            return runtime_errors.read(
+                kind, lib._table_rows,
+                lambda path: lib._stateless_request("GET", f"{lib.url}{path}", headers=lib._get_headers("*/*")),
+                key=key, name=name, user=user, text=text, days=days, max_rows=max_rows)
     except Exception as exc:
         return _err(exc)
 
@@ -4010,6 +5548,8 @@ import threading as _threading
 import time as _time
 
 _HTTP_CALL_LOCK = _threading.Lock()  # serialize tool calls: ONE SAPClient session
+# Which call holds the lock, so a refused caller can say what it is waiting for.
+_HTTP_RUNNING: dict = {}
 
 # 1 MiB. Tool arguments are source code at worst; anything larger is a mistake or a
 # way to make the server allocate for free.
@@ -4161,6 +5701,7 @@ def run_http(host: str = "127.0.0.1", port: int = 8787) -> None:
                 return self._send(200, {"ok": True, "server": "sap-consultant-sap-adt-http",
                                         "auth": "none" if not token else "bearer",
                                         "busy": _HTTP_CALL_LOCK.locked(),
+                                        "approval": _APPROVAL_ASKS,   # this server's writes ask in AXET Studio
                                         "tool_count": len(specs), "tools": sorted(specs)})
             if self.path == "/tools":
                 return self._send(200, {"ok": True, "tools": [
@@ -4212,13 +5753,28 @@ def run_http(host: str = "127.0.0.1", port: int = 8787) -> None:
                 # read "no such tool" and gave up on something it could have had.
                 gate = (globals().get("_HTTP_GATED_TOOLS") or {}).get(name)
                 if gate:
+                    # Pinned by the workspace (QA, customer production) is a different
+                    # answer from merely closed: opening it is not on offer here, and an
+                    # agent told to "set the variable and restart" asked the consultant
+                    # for a restart that would have come back shut (2026-11-14).
+                    if gate.get("pinned"):
+                        return self._send(403, {
+                            "ok": False, "error": "tool_gated_pinned",
+                            "message": (f"{name} is CLOSED FOR THIS WORKSPACE and cannot be "
+                                        f"opened here: the project pins {gate['var']} shut "
+                                        f"because {gate['why']}. Do not restart the server "
+                                        f"and do not offer to -- it would come back closed. "
+                                        f"Say so and go on without this tool."),
+                            "env_var": gate["var"], "pinned": True})
                     return self._send(403, {
                         "ok": False, "error": "tool_gated",
                         "message": (f"{name} exists on this surface but is closed. "
                                     f"It is not registered because {gate['why']}. "
-                                    f"Set {gate['var']}=true (exactly that string) "
-                                    f"before starting the server to open it."),
-                        "env_var": gate["var"]})
+                                    f"Opening it is the person's decision, not yours: "
+                                    f"{gate['var']}=true (exactly that string) must be set "
+                                    f"before the server starts. Ask; never restart it "
+                                    f"yourself."),
+                        "env_var": gate["var"], "pinned": False})
                 return self._send(404, {"ok": False, "error": "unknown_tool",
                                         "message": f"no tool {name!r}; GET /tools for the list"})
             try:
@@ -4236,13 +5792,20 @@ def run_http(host: str = "127.0.0.1", port: int = 8787) -> None:
             # changing. Refusing immediately keeps the failure legible.
             if not _HTTP_CALL_LOCK.acquire(blocking=False):
                 _http_audit({"event": "busy", "tool": name, "client": self.client_address[0]})
+                running = dict(_HTTP_RUNNING)
                 return self._send(503, {
                     "ok": False, "error": "sap_session_busy",
                     "message": ("another call owns the SAP session; this server is "
-                                "single-session by design. Retry when it is free.")},
-                    {"Retry-After": "1"})
+                                "single-session by design. Retry when it is free."),
+                    "running": running.get("tool", ""),
+                    "running_s": int(_time.time() - running["since"]) if running.get("since") else 0},
+                    {"Retry-After": "2"})
             started = _time.time()
+            _HTTP_RUNNING.update({"tool": name, "since": started})
             try:
+                import approval_gate as _ag
+                _ag.set_peer(self.client_address[1], self.server.server_address[1],
+                             self.headers.get("X-Axet-Studio-Run") == "1")
                 result = spec["fn"](**kwargs)
                 status = "ok"
             except TypeError as exc:
@@ -4276,6 +5839,7 @@ def run_http(host: str = "127.0.0.1", port: int = 8787) -> None:
                 except Exception:
                     result = {"ok": False, "error": "tool_exception", "message": str(exc)}
             finally:
+                _HTTP_RUNNING.clear()
                 _HTTP_CALL_LOCK.release()
             # Values would put ABAP source, SQL text and business data in the log.
             _http_audit({"event": "call", "tool": name, "outcome": status,

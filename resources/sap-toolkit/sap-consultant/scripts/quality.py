@@ -26,8 +26,10 @@ Design rules that must not regress:
 
   * `--gate unit --tests 0` can never be `pass`. It is coerced to `warn`.
     "passed 0, failed 0" is the most dangerous green in the ABAP toolchain — it
-    reads as a pass to every junior who has ever seen it, and it means there are
-    no tests at all.
+    reads as a pass to every junior who has ever seen it, and it means nothing
+    ran: there are no tests, or SAP skipped them (risk level above the client's
+    limit). A raw result with a `warning` or `skipped_classes` cannot be `pass`
+    either, however many other tests ran, and the board names the classes.
 
   * An ATC run on variant DEFAULT is flagged. DEFAULT is SAP's variant, not the
     customer's; a clean DEFAULT run says nothing about the customer's rules.
@@ -95,6 +97,12 @@ TEXT = {
         "v_cond": "ŞARTLI — UYARILAR OKUNMALI", "v_ok": "RELEASE EDİLEBİLİR",
         "g_syntax": "Sözdizimi", "g_atc": "ATC", "g_unit": "Birim testi", "g_cleancore": "Clean Core",
         "g_conventions": "Standartlar", "g_impact": "Etki alanı",
+        "n_zero": "0 test çalıştı — bu bir GEÇTİ değil.",
+        "n_no_tests": "0 test çalıştı — bu bir GEÇTİ değil. Nesnenin birim testi yok ya da SAP testleri atladı.",
+        "n_skipped": "SAP'nin çalıştırmadığı test sınıfları",
+        "n_warned": "SAP bu test koşusu için uyarı verdi — araç çıktısındaki warning okunmalı.",
+        "n_default": "ATC varyantı DEFAULT — müşterinin kendi varyantı değil. "
+                     "Temiz sonuç, müşteri kurallarına uygunluğu kanıtlamaz.",
     },
     "en": {
         "title": "Code Quality Board", "result": "RESULT", "gate": "Gate", "outcome": "Result",
@@ -107,6 +115,12 @@ TEXT = {
         "v_cond": "CONDITIONAL — READ THE WARNINGS", "v_ok": "READY TO RELEASE",
         "g_syntax": "Syntax", "g_atc": "ATC", "g_unit": "Unit test", "g_cleancore": "Clean Core",
         "g_conventions": "Standards", "g_impact": "Impact",
+        "n_zero": "0 tests ran — this is not a PASS.",
+        "n_no_tests": "0 tests ran — this is not a PASS. The object has no unit tests, or SAP skipped them.",
+        "n_skipped": "Test classes SAP did not run",
+        "n_warned": "SAP warned about this test run — read the warning in the tool output.",
+        "n_default": "ATC variant DEFAULT — not the customer's own variant. "
+                     "A clean result does not prove the customer's rules are met.",
     },
 }
 _ICON = {"pass": "✅", "warn": "⚠️", "fail": "❌", "not-run": "⬜"}
@@ -118,6 +132,23 @@ def _t(lang: str, key: str) -> str:
 
 def _mark(lang: str, status: str) -> str:
     return f"{_ICON[status]}\u00a0{_t(lang, status)}"
+
+
+def _notes(lang: str, row: dict) -> list[str]:
+    """A gate row's notes in the board's language, with the skipped classes named.
+
+    Notes are stored as their Turkish text; one this table does not know (an older run)
+    is printed as stored."""
+    keys = {TEXT["tr"][k]: k for k in TEXT["tr"] if k.startswith("n_")}
+    out = []
+    for note in row.get("notes") or []:
+        key = keys.get(note)
+        text = _t(lang, key) if key else note
+        if key == "n_skipped":
+            text += ": " + ", ".join(row.get("skipped_classes") or [])
+        out.append(text)
+    return out
+
 
 SAFE_ID = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -181,8 +212,20 @@ def _store_raw(run: Path, raw: str, name: str) -> tuple[str | None, str | None]:
 def cmd_new(args: argparse.Namespace) -> int:
     run = Path(args.dir) / _slug(args.object)
     if run.exists() and not args.force:
-        print(f"refusing to overwrite existing run: {run}", file=sys.stderr)
+        print(f"refusing to overwrite existing run: {run}\n"
+              "  --force starts an empty run and keeps the old one beside it.", file=sys.stderr)
         return 2
+    if run.exists():
+        # A new run is about the code as it is NOW: a gate passed on the old version must be
+        # run again, so nothing of the old folder may stay in the new one (2026-12-22).
+        old = run.with_name(f"{run.name}.{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}")
+        try:
+            run.rename(old)
+        except OSError as exc:
+            print(f"the old run could not be moved aside, nothing was changed: {exc}\n"
+                  "  Close what has a file of it open and try again.", file=sys.stderr)
+            return 2
+        print(f"old run kept: {old}", file=sys.stderr)
     (run / "raw").mkdir(parents=True, exist_ok=True)
     _write_state(
         run,
@@ -204,6 +247,25 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def _unit_answer(raw: str) -> tuple[bool, list[str]]:
+    """(SAP warned, test classes it did not run) from a saved adt_unit_test answer.
+
+    Both keys are there only when they hold something. Read with patterns, not a JSON
+    parser: the file may be JSON or the answer pasted as text."""
+    path = Path(raw) if raw else None
+    if path is None or not path.is_file():
+        return False, []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    listed = re.search(r"""["']?skipped_classes["']?\s*:\s*\[(.*?)\]""", text, re.S)
+    skipped = []
+    for item in re.findall(r"\{(.*?)\}", listed.group(1), re.S) if listed else []:
+        found = dict(re.findall(r"""["']?(name|risk_level)["']?\s*:\s*["']([^"']*)["']""", item))
+        name, risk = found.get("name") or "?", found.get("risk_level")
+        skipped.append(f"{name} ({risk})" if risk else name)
+    warned = bool(re.search(r"""["']warning["']\s*:\s*["']""", text))
+    return warned or bool(skipped), skipped
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
     run = Path(args.run)
     if args.gate not in GATES:
@@ -215,14 +277,20 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
     status, notes = args.status, []
 
-    # "passed 0, failed 0" is a pass-shaped result that means no tests exist.
-    # Coerce it before it ever reaches a board a human will read as green.
+    # "passed 0, failed 0" is a pass-shaped result that means nothing ran.
+    # Coerce it before it ever reaches a board a human will read as green. The same for a
+    # run SAP warned about: some classes passed, others never ran, and the count alone
+    # would hide the second half.
+    warned, skipped = _unit_answer(args.raw) if args.gate == "unit" else (False, [])
     if args.gate == "unit" and args.tests is not None and args.tests == 0:
-        if status == "pass":
-            notes.append(
-                "0 test çalıştı — bu bir GEÇTİ değil. Nesnenin birim testi yok."
-            )
-            status = "warn"
+        if status == "pass" or skipped:
+            notes.append(_t("tr", "n_zero" if skipped else "n_no_tests"))
+    if skipped:
+        notes.append(_t("tr", "n_skipped"))
+    elif warned:
+        notes.append(_t("tr", "n_warned"))
+    if args.gate == "unit" and status == "pass" and (warned or args.tests == 0):
+        status = "warn"
 
     # A machine gate cannot be passed on the model's word.
     if args.gate in MACHINE_GATES and status == "pass" and not args.raw:
@@ -239,10 +307,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     if args.gate == "atc":
         variant = (args.variant or "").strip()
         if not variant or variant.casefold() == "default":
-            notes.append(
-                "ATC varyantı DEFAULT — müşterinin kendi varyantı değil. "
-                "Temiz sonuç, müşteri kurallarına uygunluğu kanıtlamaz."
-            )
+            notes.append(_t("tr", "n_default"))
             if status == "pass":
                 status = "warn"
 
@@ -257,12 +322,13 @@ def cmd_gate(args: argparse.Namespace) -> int:
             "variant": args.variant,
             "tests": args.tests,
             "notes": notes,
+            "skipped_classes": skipped,
             "raw": rel,
             "sha256": sha,
         },
     )
     print(f"{args.gate}: {status}" + (f"  ({args.status} → {status})" if status != args.status else ""))
-    for n in notes:
+    for n in _notes("tr", {"notes": notes, "skipped_classes": skipped}):
         print(f"  ⚑ {n}")
     return 0
 
@@ -386,7 +452,7 @@ def cmd_board(args: argparse.Namespace) -> int:
         label = _t(lang, "g_" + key)
         row = gates[key]
         note = (row.get("detail") or "").replace("|", "\\|")
-        for n in row.get("notes") or []:
+        for n in _notes(lang, row):
             note = (note + " · " if note else "") + n.replace("|", "\\|")
         print(f"| G{i} | {label} | {_mark(lang, row['status'])} | `{source}` | {note} |")
 

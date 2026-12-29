@@ -22,6 +22,7 @@ a lot of noise.
 | What configuration changed | `adt_sql` → `CDHDR` / `CDPOS` filtered on the object class and date range |
 | Which Z-objects changed, by whom, in which transport | `adt_revisions` on candidates from `adt_search` |
 | What started dumping | `adt_dumps(group=True)`: families by error + program, `new` = first seen in the last 24 h |
+| What fails without a dump | `adt_runtime_errors(kind=...)`: `idoc`, `queue`, `update`, `applog`, `odata` — pick the kind the symptom points at |
 | Anything left unactivated | `adt_inactive_objects` |
 
 ### `E070-AS4DATE` is not an import date
@@ -89,12 +90,48 @@ Filter to objects that plausibly touch the symptom — do not print the whole tr
 
 A dump names where it *died*, almost never where it went wrong. Walk up the callers.
 
+### Interface: "IDoc düştü", "karşı sisteme gitmedi", "gelmedi"
+
+1. `adt_runtime_errors(kind="idoc", name="<message type>", days=7)` → failed (`state: error`)
+   and never-picked-up (`waiting`) IDocs, each with the sentence WE02 shows. One IDoc:
+   `key=<number>` → its whole status history, with the program that set each status.
+2. Nothing there, or the IDoc says 03 "passed to port"? The call itself is stuck:
+   `adt_runtime_errors(kind="queue", days=7)` → SM58 / SMQ1 / SMQ2 grouped by destination,
+   function module and message. `CPICERR` is the connection; `SYSFAIL` is the other side's code.
+3. The message id goes to `adt_code_search`: custom code that raises it, exactly as in "Wrong output".
+4. Status 51 on ONE document is usually data; the same status on every document since a date is
+   a change. The dates in the list decide which.
+
+### "Kaydettim, belge yok" — the update died after the screen said saved
+
+1. `adt_runtime_errors(kind="update", user="<user>")` → the update record, the module that
+   failed, its message id (SM13).
+2. `adt_dumps` at the same minute: a failed update nearly always leaves one.
+3. The failing module is often a custom one called `IN UPDATE TASK` — `adt_where_used` on it.
+
+### Standard process stops with a vague message ("işlem hatalarla tamamlandı")
+
+1. `adt_runtime_errors(kind="applog", name="<object>", user="<user>")` → logs holding errors;
+   `key=` on one → its messages. Object unknown: leave `name` empty and narrow by user and day; the
+   answer's `object` names the log object.
+
+### Fiori / OData: "uygulama açılmıyor", "liste boş geliyor", red message strip
+
+1. `adt_runtime_errors(kind="odata", user="<user>")` → service, error text, the request as sent.
+   Then `key=` → the exception chain and the call stack, i.e. the class and line that raised it.
+2. A `Backend Error` and a `Frontend Error` at the same second are ONE error seen twice.
+3. `adt_get_source` on the raising class (`grep=` the message), then "Wrong output" from step 4.
+4. No entry at all? The request never reached SAP: browser network tab, Web Dispatcher, or the
+   tile's target mapping. Say that instead of "no error found".
+
 ### Job / background processing failure
 
 1. `adt_dumps` in the job's window first — most "job failed" is a dump.
 2. No dump? `adt_jobs(job_name=)` for the step and its run-as user, then `adt_spool_list(job=)` and `adt_spool_read(number)`: what the job itself printed is often the error message.
-3. `adt_search` the job's program, then `adt_revisions`.
-4. `adt_sql` on the application tables for the selection the job would have made: is the
+3. `adt_runtime_errors(kind="applog", user="<run-as user>")` around the job's time: many
+   programs log their real error there and end green.
+4. `adt_search` the job's program, then `adt_revisions`.
+5. `adt_sql` on the application tables for the selection the job would have made: is the
    input set empty, or is the processing wrong? Different tickets entirely.
 
 ### Authorization

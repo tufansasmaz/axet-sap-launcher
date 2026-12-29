@@ -6,10 +6,15 @@ to invoke.
 
 The suite has two families:
 
-- **Excel family** (`office-excel-*`, `office-slides`) — read/transform/report/
-  compare spreadsheets and build Marp decks. Pandas / OpenPyXL.
+- **Excel family** (`office-excel-read`, `office-excel-transform`,
+  `office-excel-report`) — read and compare, transform, and write/report
+  spreadsheets (plus pulling embedded pictures out). Pandas / OpenPyXL.
 - **Document family** (`office-pdf`, `office-pptx`, `office-docx`) — turn a
-  Markdown file or a JSON spec into a branded deliverable.
+  Markdown file, a JSON spec or a data table into a branded deliverable.
+
+Since 2026-11-19 there are three Excel skills, not six: compare is a mode of
+`office-excel-read`; write and images are modes of `office-excel-report`; the
+Marp data deck (`office-slides`) is a mode of `office-pptx`.
 
 ---
 
@@ -28,7 +33,7 @@ User gives you an Excel file
    office-excel-report        ← styled .xlsx with headers, colours, charts, print setup
         │
         ▼
-   office-slides              ← Marp PDF/PPTX presentation from the same data
+   office-pptx (data deck)    ← Marp PDF/PPTX presentation from the same data
 
 
 Or: a Markdown report  ──►  office-pdf    (branded PDF, Chromium — Turkish/emoji/tables)
@@ -37,7 +42,7 @@ Or: a Markdown report  ──►  office-pdf    (branded PDF, Chromium — Turki
 ```
 
 You do not have to use every step. If the data is already clean, skip to
-`office-excel-report`. If only a presentation is needed, go straight to `office-slides`.
+`office-excel-report`. If only a presentation is needed, go straight to `office-pptx` (data deck).
 If the user has a Markdown report and wants a polished file, use `office-pdf`
 (flat PDF) or `office-docx` (editable Word); for an editable deck use `office-pptx`.
 
@@ -64,9 +69,10 @@ Always run `office-excel-read` first — column names vary between extracts and 
 | "what's in this file", "show me columns", "analyze" | `office-excel-read` |
 | "filter by team", "group by region", "pivot", "dedupe", "sort" | `office-excel-transform` |
 | "create a formatted report", "add colors", "make it professional" | `office-excel-report` |
-| "save this data as Excel", "convert CSV/JSON to xlsx" | `office-excel-write` |
-| "what changed between these two files", "compare before/after" | `office-excel-compare` |
-| "create a presentation from data", "slide deck from this Excel" | `office-slides` |
+| "save this data as Excel", "convert CSV/JSON to xlsx" | `office-excel-report` (write mode) |
+| "extract the images from this Excel" | `office-excel-report` (images mode) |
+| "what changed between these two files", "compare before/after" | `office-excel-read` (compare mode) |
+| "create a presentation from data", "slide deck from this Excel" | `office-pptx` (data deck) |
 | "make a PDF", "branded PDF", "export this Markdown report to PDF" | `office-pdf` |
 | "PowerPoint", "editable pptx", "deck I can edit in PowerPoint" | `office-pptx` |
 | "Word document", "docx", "editable Word report" | `office-docx` |
@@ -79,7 +85,7 @@ Always run `office-excel-read` first — column names vary between extracts and 
 | Flat PDF from Markdown (max fidelity, Turkish/emoji) | `office-pdf` |
 | Editable Word doc from Markdown | `office-docx` |
 | Editable PowerPoint from a spec | `office-pptx` |
-| Deck rendered from tabular data (Marp) | `office-slides` |
+| Deck rendered from tabular data (Marp) | `office-pptx` (data deck) |
 
 **KVKK / PII:** `office-pdf`, `office-pptx`, and `office-docx` all accept
 `--redact-pii`, which masks standalone 10-11 digit IDs (TCKN / vergi no) via the
@@ -104,7 +110,7 @@ If `.venv/` does not exist, create it once:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r plugins/office-tools/requirements.txt   # pandas, openpyxl, markdown, python-pptx, python-docx
-npm install -g @marp-team/marp-cli                               # for office-slides --render
+npm install -g @marp-team/marp-cli                               # for office-pptx data deck --render
 
 # office-pdf only — headless Chromium engine, installed ON DEMAND (~130 MB):
 .venv/bin/python -m pip install playwright
@@ -126,7 +132,7 @@ npm install -g @marp-team/marp-cli                               # for office-sl
   --output /tmp/by_team.xlsx \
   --groupby "Team" \
   --agg "Executions=count(Ticket ID),Avg_Duration=mean(Actual Total Duration),Avg_Deviation=mean(Total Duration Deviation)" \
-  --sort "Executions desc"
+  --sort "Executions desc" --force
 
 # 3. Styled Excel report with chart
 .venv/bin/python3 plugins/office-tools/skills/office-excel-report/scripts/report_excel.py \
@@ -139,7 +145,7 @@ npm install -g @marp-team/marp-cli                               # for office-sl
   --print-setup --force
 
 # 4. PDF slide deck
-.venv/bin/python3 plugins/office-tools/skills/office-slides/scripts/generate_slides.py \
+.venv/bin/python3 plugins/office-tools/skills/office-pptx/scripts/generate_slides.py \
   --input /tmp/by_team.xlsx \
   --output /tmp/se_deck.md \
   --title "SE Weekly Report — CW17" \
@@ -163,7 +169,7 @@ npm install -g @marp-team/marp-cli                               # for office-sl
   --input "monthly_closing.xlsx" --sheet "Regional Summary" \
   --output /tmp/regional.xlsx \
   --filter "Region != 'TOTAL'" \
-  --sort "Achievement_% desc"
+  --sort "Achievement_% desc" --force
 
 # 3. Formatted Excel
 .venv/bin/python3 plugins/office-tools/skills/office-excel-report/scripts/report_excel.py \
@@ -176,7 +182,7 @@ npm install -g @marp-team/marp-cli                               # for office-sl
   --print-setup --force
 
 # 4. Management PDF
-.venv/bin/python3 plugins/office-tools/skills/office-slides/scripts/generate_slides.py \
+.venv/bin/python3 plugins/office-tools/skills/office-pptx/scripts/generate_slides.py \
   --input /tmp/regional.xlsx \
   --output /tmp/board_deck.md \
   --title "Board Report — Apr 2025" \

@@ -80,7 +80,7 @@ def main() -> int:
         st = (r.get("status") or "").strip().upper()
         if not code:
             continue
-        st = st if st in STATUSES else "?"
+        st = st if st in STATUSES else "?"          # empty or unknown: planned, not run
         if kind in kind_names:
             by_key[(kind, code)][st] += 1
         else:
@@ -102,8 +102,13 @@ def main() -> int:
     lines = [f"# Test kapsamı — {scan['module']} modülü", ""]
     total_types = tested_types = 0
 
+    failed_scans = [k["what"] for k in scan.get("kinds", []) if k.get("error")]
+    not_run = set()
     for kind in scan.get("kinds", []):
         types = kind.get("types") or []
+        if kind.get("error"):
+            lines += [f"## {kind['what']} ({kind.get('table', '')})", "",
+                      "**TARANAMADI** — bu belge türünün kullanımdaki kodları okunamadı; kapsamı bilinmiyor.", ""]
         if not types:
             continue
         lines += [f"## {kind['what']} ({kind['table']}.{kind['code_field']})", "",
@@ -113,9 +118,11 @@ def main() -> int:
             total_types += 1
             c = counter_for(kind["what"], t["code"])
             if c:
-                tested_types += 1
-                verdict = ("FAIL" if c["FAIL"] else
-                           "BLOCKED" if c["BLOCKED"] and not c["PASS"] else "PASS")
+                verdict = next((s for s in ("FAIL", "PASS", "BLOCKED") if c[s]), "**SONUÇ YOK**")
+                if c["FAIL"] or c["PASS"]:
+                    tested_types += 1
+                else:
+                    not_run.add(verdict.strip("*"))
                 cell = f"{sum(c.values())} senaryo"
             else:
                 verdict, cell = "**TEST EDİLMEDİ**", "—"
@@ -128,10 +135,12 @@ def main() -> int:
     untested = total_types - tested_types
     lines[1:1] = [
         f"Sistemde kullanılan **{total_types} belge türü** var. "
-        f"**{tested_types}** tanesi için senaryo çalıştırıldı (%{pct:.0f}).",
+        f"**{tested_types}** tanesi için senaryo çalıştırıldı "
+        + (f"(oran verilemiyor: {', '.join(failed_scans)} TARANAMADI)." if failed_scans else f"(%{pct:.0f})."),
         "",
         (f"**{untested} belge türü hiç test edilmedi** — aşağıda "
-         f"\"TEST EDİLMEDİ\" satırları." if untested else
+         + ", ".join(f'"{s}"' for s in ["TEST EDİLMEDİ", *sorted(not_run)]) + " satırları." if untested else
+         "Taranabilen her belge türü en az bir senaryoyla karşılandı; taranamayanlar bilinmiyor." if failed_scans else
          "Her belge türü en az bir senaryoyla karşılandı."),
         "",
         f"Kaynak: `{args.scan}`" + (f" + `{args.results}`" if args.results else
@@ -169,7 +178,9 @@ def main() -> int:
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
         print(f"written: {args.out}")
-        print(f"{tested_types}/{total_types} document type(s) covered ({pct:.0f}%)")
+        print(f"{tested_types}/{total_types} document type(s) covered "
+              + (f"(no percentage: {len(failed_scans)} document kind(s) could not be scanned)" if failed_scans
+                 else f"({pct:.0f}%)"))
     else:
         print(text)
     return 0

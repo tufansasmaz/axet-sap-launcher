@@ -205,3 +205,31 @@ describe("sap-tcode-tmg-gen / sap-badi-impl-gen — RFC üreteçleri onaylı sun
     }
   });
 });
+
+describe("sap-enduser-doc — sürücüler SAP'ta kaydetmiyor (2026-12-28 kit senkronu)", () => {
+  // Yukarı akışta bir yürüyüş `"allowSave": true` ile SAP'ta test belgesi kaydedebiliyor
+  // (ajan anahtarı sohbetteki "evet"ten sonra kendisi koyuyor). Bu skill modül danışmanına
+  // da kuruluyor ve NTT Studio'nun onay penceresinden geçmiyor: NTT Studio'da anahtar yok
+  // sayılıyor, kaydeden / deftere nakleden / ters kayıt yapan her adım reddediliyor.
+  const dir = ["sap-consultant", "skills", "sap-enduser-doc", "scripts"];
+
+  it("save_guard.js allowSave'i yok sayıyor (WebGUI/Fiori, capture.js)", async () => {
+    const src = read(...dir, "save_guard.js");
+    expect(src).toContain("const NTT_STUDIO_SAVE_LOCKED = true;");
+    expect(src).not.toContain("if (cfg.allowSave === true)");
+    const { createRequire } = await import("node:module");
+    const req = createRequire(__filename);
+    const guard = req(path.join(TOOLKIT, ...dir, "save_guard.js"));
+    const msg = guard.checkSaves({ allowSave: true, steps: [{ action: "press", key: "Control+S" }] });
+    expect(msg).toContain("Nothing was sent");
+    expect(guard.checkSaves({ allowSave: true, steps: [{ action: "press", key: "Enter" }] })).toBe("");
+  });
+
+  it("SAP GUI ve masaüstü sürücüleri allowSave'i yok sayıyor", () => {
+    for (const file of ["sapgui_drive.py", "desktop_drive.py"]) {
+      const src = read(...dir, file);
+      expect(src, file).toContain('allow_save = False and bool(spec.get("allowSave"))');
+      expect(src, file).not.toMatch(/^\s*allow_save = bool\(spec\.get\("allowSave"\)\)/m);
+    }
+  });
+});

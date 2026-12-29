@@ -42,6 +42,7 @@ sys.path.insert(0, str(HERE.parents[3] / "office-tools" / "lib"))
 # yol orada yok. Bu satir o lib'i buluyor.
 sys.path.insert(0, str(Path(__file__).resolve().parent.joinpath("..", "..", "..", "lib")))
 import xlsx_theme as xt  # noqa: E402
+import docs_layout  # noqa: E402  -- beside this script
 
 BASE = ["Question ID", "Industry", "Reference Project", "SAP Module", "Business Process Area",
         "Question Category", "Fast Scan Question", "Purpose", "Expected Customer Input",
@@ -147,6 +148,15 @@ def columns(keys, rows, lang, status_lang):
     return cols
 
 
+def save(wb, path: Path) -> None:
+    """Save, keeping a workbook the customer or the consultant has written in."""
+    kept = docs_layout.keep_edited(path)
+    wb.save(path)
+    docs_layout.written(path)
+    if kept:
+        print(f"NOTE: {path.name} was not as last written (answers in it?); that version is kept as {kept}")
+
+
 def main() -> int:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -185,7 +195,7 @@ def main() -> int:
     xt.add_table_sheet(wb, txt["sheet"], columns(CUSTOMER, rows, a.lang, tl), rows,
                        meta=meta, legend=txt["cust_legend"], table_name="FastScan")
     cust = a.out_dir / f"{a.name}.xlsx"
-    wb.save(cust)
+    save(wb, cust)
 
     imeta = {**meta, "title": a.name + txt["int_suffix"]}
     wb = xt.new_workbook(imeta)
@@ -205,7 +215,7 @@ def main() -> int:
         xt.add_table_sheet(wb, txt["trace"], [{"key": "n", "header": txt["no_trace"], "width": 60}],
                            [], meta=imeta, legend=txt["int_legend"], table_name="Izlenebilirlik")
     internal = a.out_dir / f"{a.name}{txt['int_suffix']}.xlsx"
-    wb.save(internal)
+    save(wb, internal)
 
     print(f"customer workbook: {cust.name} ({len(rows)} questions)")
     print(f"internal workbook: {internal.name} ({len(trace)} traceability rows)")

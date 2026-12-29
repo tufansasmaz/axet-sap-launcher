@@ -16,6 +16,14 @@ Requirements:
 
 After running, add to .conn_adt:
     ADT_SAML_COOKIES_FILE=.saml_cookies.json
+
+Two identities on Public Cloud (2026-12-10). The IdP form wants the person's SSO e-mail;
+ADT and the transport owner check want the SAP user ID (CB...). One field held both, so
+consultants edited .conn_adt before every sign-in and back after it. Now:
+    ADT_SAP_USER=CB9980000000          SAP user ID: ADT calls, transport owner
+    ADT_SAP_SSO_MAIL=name@company.com  only typed into the IdP form, here
+An empty ADT_SAP_SSO_MAIL keeps the old behaviour (the form gets ADT_SAP_USER). This
+script never writes .conn_adt.
 """
 import sys
 import os
@@ -48,6 +56,24 @@ sys.path.insert(0, str(script_dir))
 from sap_adt_lib import set_explicit_working_dir, find_conn_file
 
 
+def identity_warnings(user, sso_mail):
+    """Mix-ups of the two identities, said before the IdP is tried. Warnings, not a stop:
+    a .conn_adt with the e-mail in ADT_SAP_USER signs in today and must keep doing so."""
+    out = []
+    if '@' in user and not sso_mail:
+        out.append('ADT_SAP_USER is an e-mail. Sign-in works, but ADT and the transport owner '
+                   'check need the SAP user ID (CB...): put the e-mail in ADT_SAP_SSO_MAIL and '
+                   'the SAP user ID in ADT_SAP_USER.')
+    elif '@' in user:
+        out.append('ADT_SAP_USER is an e-mail: it must be the SAP user ID (CB...); the e-mail '
+                   'belongs in ADT_SAP_SSO_MAIL only.')
+    if sso_mail and '@' not in sso_mail:
+        out.append('ADT_SAP_SSO_MAIL has no @: it must be the e-mail typed into the sign-in '
+                   'form, not the SAP user ID. Fix the field before trying again: repeated '
+                   'failed sign-ins can lock the account.')
+    return out
+
+
 def load_config(cwd=None):
     """Load SAP connection config from .conn_adt."""
     if cwd:
@@ -62,7 +88,8 @@ def load_config(cwd=None):
     load_dotenv(conn_file, override=True)
 
     url = os.getenv('ADT_SAP_URL', '').rstrip('/')
-    user = os.getenv('ADT_SAP_USER', '')
+    user = os.getenv('ADT_SAP_USER', '').strip()
+    sso_mail = os.getenv('ADT_SAP_SSO_MAIL', '').strip()
     password = os.getenv('ADT_SAP_PASSWORD', '')
 
     if not url:
@@ -72,9 +99,14 @@ def load_config(cwd=None):
     explicit_dir = Path(cwd) if cwd else conn_file.parent
     cookies_file = explicit_dir / '.saml_cookies.json'
 
+    for line in identity_warnings(user, sso_mail):
+        print(f'[WARN] {line}')
+
     return {
         'url': url,
-        'username': user,
+        'username': sso_mail or user,       # what the IdP form gets
+        'login_source': 'ADT_SAP_SSO_MAIL' if sso_mail else 'ADT_SAP_USER',
+        'adt_user': user,                   # what ADT and the transport owner check use
         'password': password,
         'cookies_file': cookies_file,
         'host': urlparse(url).netloc,
@@ -275,7 +307,8 @@ def main():
         return 1
 
     print(f'[INFO] System URL : {config["url"]}')
-    print(f'[INFO] Username   : {config["username"] or "(not set)"}')
+    print(f'[INFO] Login user : {config["username"] or "(not set)"} ({config["login_source"]})')
+    print(f'[INFO] ADT user   : {config["adt_user"] or "(not set)"} (ADT_SAP_USER)')
     print(f'[INFO] Cookie file: {config["cookies_file"]}')
     print()
 

@@ -47,8 +47,11 @@ one; any local process or visited web page can reach `127.0.0.1`):
   rebinding. No CORS headers, ever.
 - Bodies capped at 1 MiB, JSON object only; chunked encoding rejected.
 - **One call at a time, refused not queued:** a concurrent call gets **`503
-  sap_session_busy`** immediately. (This serializes individual calls — it does not give
-  one caller exclusive ownership of a multi-call workflow.)
+  sap_session_busy`** immediately, naming the running call (`running`, `running_s`).
+  (This serializes individual calls — it does not give one caller exclusive ownership of
+  a multi-call workflow.) `adt_call.py` waits and resends on that refusal, for up to
+  `ADT_CALL_BUSY_WAIT` seconds (180): the refusal comes before the tool runs, so a resend
+  cannot double a write (2026-11-25).
 - Every request is audit-logged to stderr (`[adt-audit]`), and to a file when
   `ABAP_HTTP_AUDIT=<path>` is set — arguments **by key only** (values carry ABAP source,
   SQL and business data).

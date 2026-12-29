@@ -248,7 +248,13 @@ def main(argv: list[str]) -> int:
         return 2
     data = json.loads(Path(argv[1]).read_text(encoding="utf-8-sig"))
     out = Path(argv[2])
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import docs_layout  # noqa: E402
+    kept = docs_layout.keep_edited(out)      # the integration team fills this sheet in
     res = build(data, out, lang)
+    docs_layout.written(out)
+    if kept:
+        print(f"note: the sheet was edited after the last run; that version is kept: {kept}")
     print(f"written: {out}")
     print(f"fields filled {res['filled']}, proposals {res['proposal']}, open {res['open']}; mapping rows {res['mapping']}")
     return 0

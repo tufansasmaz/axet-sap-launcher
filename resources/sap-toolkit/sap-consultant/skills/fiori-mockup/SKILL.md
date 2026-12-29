@@ -23,11 +23,16 @@ and the list of annotations a RAP developer needs to make that picture real.
 
 **It connects to no system and writes no code.** One `.html` file comes out, and pictures of every screen and
 dialog (desktop, phone and annotated) for the FS. The sibling **`screen-mockup`** does the same for classic
-SAP GUI; pick by the target, not by habit.
+SAP GUI; pick by the target, not by habit. The project brief's `clean_core:` line decides it
+without asking: **`public` is always this skill** — Public Cloud has no Dynpro — and on
+`s4-strict` a new GUI screen needs a reason. The profiles are the `clean-core` skill's
+`references/PROFILES.md`; do not restate them here.
 
 ---
 
 ## 1 · Read the description, then say what you understood
+
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
 
 Before drawing anything, write back what you extracted, briefly and factually:
 
@@ -98,10 +103,13 @@ one screen to the next.
 
 ## 3 · Finish it, photograph it, hand over the paths
 
-Write `fiori-maketi-<subject>.src.html` into the project folder, then:
+Write `fiori-maketi-<subject>.src.html` into the `Mockup/<Module>/<development>/` folder of the
+project's one docs layout ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)) —
+`py <SCRIPTS>/docs_layout.py dir --type Mockup --dev <ID> --jira <ID>` (or `--from <the FS>`)
+prints it; exit 2 = no ID known, ask. Then:
 
 ```bash
-py <SCRIPTS>/mockup.py fiori-maketi-<subject>.src.html
+py <SCRIPTS>/mockup.py "<Mockup folder>/fiori-maketi-<subject>.src.html" --fs-dir "<the FS folder>"
 ```
 
 It writes `fiori-maketi-<subject>.html` — one self-contained file — and three pictures per screen and dialog:
@@ -114,8 +122,8 @@ on what the screen is for; keep the `.html` path beside them for the clickable v
 them (`--fs-dir` pointed at its output folder).
 
 Screenshots use Playwright with Playwright's Chromium, or the Chrome or Edge already on the machine. Without
-any of them the `.html` is still written and the script prints the install line; say so rather than leaving
-the FS without pictures silently.
+any of them the `.html` is still written; say so rather than leaving the FS without pictures silently.
+**Chromium** is installed by the kit (first setup and every update). If a script still reports it missing, ask the user one question, *"Chromium eksik, kurayım mı?"*, and on yes run `py -m pip install playwright` and then `py -m playwright install chromium` yourself. Never show these commands to the user or ask them to run anything.
 
 **Do not print copy-and-paste instructions** — the agent has a file system.
 

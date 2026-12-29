@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import re
 import os
 import sys
 from pathlib import Path
@@ -46,6 +47,14 @@ def fresh(**env):
     os.environ.update(env)
     for mod in ("adt_readonly_server", "adt_mcp_server", "guardrails"):
         sys.modules.pop(mod, None)
+    # NTT Studio: the wrapper also pins the origin of its own modules (ntt_tier,
+    # ntt_binding, sap_adt_lib, ...). A test that copies both skills elsewhere must
+    # import those from the copy too, so every module of the two script folders goes.
+    for name, mod in list(sys.modules.items()):
+        f = getattr(mod, "__file__", None) or ""
+        parts = Path(f).resolve().parts if f else ()
+        if len(parts) >= 3 and parts[-2] == "scripts" and parts[-3] in ("sap-adt", "sap-adt-readonly"):
+            sys.modules.pop(name, None)
     return importlib.import_module("adt_readonly_server")
 
 
@@ -96,9 +105,14 @@ def t_covers_engine():
     # 62 since 2026-11-12: adt_find_definition (ALLOW).
     # 63 since 2026-11-12: adt_transport_diff (ALLOW).
     # 65 since 2026-11-12: adt_spool_list (ALLOW), adt_spool_read (GATED).
-    # +1 since 2026-10-16: adt_dump_detail, registered by NTT Studio's own
-    # ntt_dump_detail.py (not upstream) -- GATED, reads one dump's sections.
-    assert len(registered) == 66, f"engine registers {len(registered)} tools, expected 66"
+    # 66 since 2026-12-14: adt_set_description (DENY).
+    # 67 since 2026-12-15: adt_write_function_group_include (DENY).
+    # 68 since 2026-12-18: adt_odata (DENY: entity sets are business data).
+    # 69 since 2026-12-22: adt_runtime_errors (GATED: error messages quote field values).
+    # 70 since 2026-12-22: adt_find_enhancement (ALLOW).
+    # 71 since 2026-12-26: adt_add_transport_task (a write: denied here).
+    # +1 (NTT Studio): adt_dump_detail, registered by ntt_dump_detail.py (not upstream) -- GATED.
+    assert len(registered) == 72, f"engine registers {len(registered)} tools, expected 72"
 
 
 # --- 2: default surface is reads only ----------------------------------------
@@ -115,7 +129,8 @@ def t_default_surface():
     # 25 since 2026-11-12: adt_find_definition.
     # 26 since 2026-11-12: adt_transport_diff.
     # 27 since 2026-11-12: adt_spool_list.
-    assert len(keep) == 27, f"expected 27 tools on install, got {len(keep)}"
+    # 28 since 2026-12-22: adt_find_enhancement.
+    assert len(keep) == 28, f"expected 28 tools on install, got {len(keep)}"
     live = set(ro.engine.mcp._tool_manager._tools)
     assert live == keep, f"registry != surface: {sorted(live ^ keep)}"
 
@@ -166,8 +181,61 @@ def t_gate_opens():
     # All five together (four upstream + NTT Studio's adt_dump_detail).
     ro = fresh(**{g["var"]: "true" for g in ro0.GATED.values()})
     keep = quiet(ro.build)
-    assert len(keep) == 32, f"expected 32 tools with every gate open, got {len(keep)}"
+    assert len(keep) == 34, f"expected 34 tools with every gate open (+ adt_dump_detail), got {len(keep)}"
     assert not (ro.DENY & keep), "opening the gates exposed a write tool"
+
+
+def t_pinned_gate_says_so():
+    """A gate the PROJECT pins shut is reported as pinned, not as "set this and restart".
+
+    2026-11-14: in a QA or customer-production workspace the installer pins these
+    variables to false, and the agent -- told only "set the variable" -- offered the
+    consultant a server restart that would have come back closed.
+    """
+    import shutil
+    import tempfile
+    ro0 = fresh()
+    var = ro0.GATED["adt_sql"]["var"]
+    src = Path(ro0.__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as d:
+        # Both skills, side by side: the read-only entrypoint resolves the engine
+        # relative to its own file and refuses to start without it.
+        skill = Path(d) / "sap-adt-readonly"
+        shutil.copytree(src, skill / "scripts")
+        shutil.copytree(src.parent.parent / "sap-adt" / "scripts",
+                        Path(d) / "sap-adt" / "scripts")
+        (skill / "SKILL.md").write_text("\n".join([
+            "---", "name: sap-adt-readonly", "---",
+            "> PROJECT ENV PINS - set these in the environment of every tool:",
+            f">   {var}=false", ">   ADT_RO_ALLOW_DUMPS=false", ""]), encoding="utf-8")
+        sys.path.insert(0, str(skill / "scripts"))
+        try:
+            ro = fresh()
+            pins = ro._pinned_shut()
+            assert var in pins, f"the project's pin was not read: {pins}"
+            keep = quiet(ro.build)
+            assert "adt_sql" not in keep, "a pinned gate must stay closed"
+            engine = sys.modules["adt_mcp_server"]
+            gate = engine._HTTP_GATED_TOOLS["adt_sql"]
+            assert gate.get("pinned") is True, "the caller is not told the gate is pinned"
+            assert engine._HTTP_GATED_TOOLS["adt_unit_test"].get("pinned") is False,                 "a gate the project does not pin must not be reported as pinned"
+        finally:
+            sys.path.remove(str(skill / "scripts"))
+    fresh()
+
+
+def t_pinned_reply_forbids_a_restart():
+    """The words the agent reads: a pinned gate must not invite a restart."""
+    eng = (Path(__file__).resolve().parent.parent.parent / "sap-adt" / "scripts"
+           / "adt_mcp_server.py").read_text(encoding="utf-8", errors="replace")
+    i = eng.index("tool_gated_pinned")
+    # The message is written as adjoining f-strings over several lines; join them
+    # back the way the caller reads it before looking for a phrase.
+    flat = lambda t: " ".join(re.sub(r'"\s*f?"', "", t).replace('"', " ").split())  # noqa: E731
+    said = flat(eng[i:i + 700])
+    assert "cannot be opened here" in said and "Do not restart the server" in said,         "the pinned reply does not forbid a restart"
+    plain = flat(eng[eng.index('"error": "tool_gated"', i):][:700])
+    assert "never restart it" in plain and "person's decision" in plain,         "the merely-closed reply still reads as an instruction to the agent"
 
 
 def t_each_gate_is_a_distinct_variable():
@@ -305,9 +373,22 @@ def t_adt_dumps_pii_gate():
     finally:
         ro.guardrails.get_active_tier = saved
     assert isinstance(r, dict) and r.get("ok") is False and r.get("code") == "GR_PII", f"PRD: {r!r}"[:300]
+def t_read_tools_shared():
+    """Both ADT skills carry the same read palette: a technical install has no sap-adt-readonly
+    and a functional one has no sap-adt, so each needs its own copy, and the copies stay equal."""
+    here = Path(__file__).resolve().parents[1]
+    sibling = here.parent / "sap-adt"
+    for name in ("READ_TOOLS.md", "ANALYSIS_RECIPES.md"):
+        mine, theirs = here / "references" / name, sibling / "references" / name
+        assert mine.is_file() and theirs.is_file(), f"{name} missing in one of the two skills"
+        assert mine.read_bytes() == theirs.read_bytes(), f"{name} differs between sap-adt and sap-adt-readonly"
+    for skill in (here, sibling):
+        assert "references/READ_TOOLS.md" in (skill / "SKILL.md").read_text(encoding="utf-8"), \
+            f"{skill.name}/SKILL.md no longer points at references/READ_TOOLS.md"
 
 
 CHECKS = [
+    ("read palette shared", "a role losing its read-tool table because only the other skill has it", t_read_tools_shared),
     ("classification covers the engine", "a tool the engine has but nobody classified", t_covers_engine),
     ("default surface is the 20 reads", "an accidental change to the allowlist", t_default_surface),
     ("no write tool in stdio or HTTP", "a write tool surviving the prune", t_no_write_tools),
@@ -315,6 +396,8 @@ CHECKS = [
     ("gates ignore 1/yes/on", "a gate opened by an unrelated truthy env value", t_gate_rejects_truthy_spellings),
     ("each gate opens only itself", "one opt-in quietly widening the surface past what was asked for", t_gate_opens),
     ("gates have distinct variables", "one variable opening three tools at once", t_each_gate_is_a_distinct_variable),
+    ("a pinned gate says so", "an agent offering a restart that cannot open it", t_pinned_gate_says_so),
+    ("the pinned reply forbids a restart", "wording that invites the agent to restart the server", t_pinned_reply_forbids_a_restart),
     ("belt in effect", "suspenders-only, with call-time guardrails disarmed", t_belt_set),
     ("refuses if belt cleared", "an env wipe silently re-enabling writes", t_refuses_if_belt_cleared),
     ("drift pin: new tool", "a new upstream write tool silently exposed", t_drift_new_tool_refuses),

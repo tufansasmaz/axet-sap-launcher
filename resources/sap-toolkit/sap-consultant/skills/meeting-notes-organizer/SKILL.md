@@ -59,6 +59,8 @@ paragraph each follows (a weighbridge slip, a screenshot, a table pasted as a pi
 **Nothing reads a picture.** Whatever they hold is missing from the note, so the note
 says they exist (Step 4b, rule 6) rather than letting that loss pass unseen.
 
+Every `.docx` entry also carries `attachments`: what Word embeds (an HTML mock-up, an Excel list, a nested Word file), each `{name, kind, text}`, read by `scripts/doc_text.py`. Their text is part of the source.
+
 Dependencies: `python-docx`, `openpyxl` (`plugins/sap-consultant/requirements.txt`).
 
 ## Step 2 — Classify each file by CONTENT, not filename
@@ -125,23 +127,34 @@ into a technical term the speaker never used. Every rule below answers one of th
    system names keep the spelling, case and diacritics the sources use — even when the
    spelling looks like a typo or is also a common word ("Güres" never becomes
    "Güreş"). When the sources spell one name two ways, use the more frequent one and say
-   so in *Açık Konular*.
+   so in *Açık Konular*. Names only; plain words are rule 7.
 3. **No term the sources did not use.** Add no SAP term, transaction, movement type,
    abbreviation or technical interpretation a source does not state. Use the speaker's
    own words ("satıcı deposu", not a guessed SAP concept — a subcontractor's stock and a
-   consignment stock are opposites). An abbreviation you cannot read ("MGFG") is copied as
-   written and listed in *Açık Konular* as "Kısaltma teyit edilecek: MGFG", never expanded.
+   consignment stock are opposites). An abbreviation is copied as written, never expanded
+   by you, and is **not** an open item: the team that wrote it knows it, and a "Kısaltma
+   teyit edilecek" row reads as a gap in the meeting. It becomes an *Açık Konular* row
+   only when a source itself says it, or the thing behind it, is unclear. Look in the
+   sources for its meaning first ("X (MGFG)", "MGFG: X", an expansion with those
+   initials). An abbreviation no source explains goes in your closing report (Step 8).
 4. **No invented commitments or sequence.** Do not write that something "will be
    redesigned", "is in scope", or happens "before"/"after" another step unless a source
    says so.
-5. **Cite the source.** Every decision, development need and open item ends with where it
-   came from: the file and, where the file has one, the heading or section it sits under,
-   as written there ("Kaynak: 15.10 Toplantı Notları · Mal giriş hareketleri"). A transcript
-   or chat without sections is cited by file name alone.
+5. **Cite the place, never the file.** Every decision, development need and open item
+   says where in the sources it came from: the heading or section it sits under, as
+   written there ("Mal giriş hareketleri", "Sayım"). The note goes to the customer, to
+   whom a file name means nothing; the heading shows how items group. A source with no
+   headings is cited by its kind ("Teams transkripti", "Sohbet dökümü"); a single source
+   with no headings leaves the *Kaynak* column out. File names go in your closing report.
 6. **Say what you could not read.** For every source with `images`, the note's *Kaynaklar*
    line (or, when there is no künye, an *Açık Konular* row) states that the file holds
    N pictures that were not read and, from `images.items[].after`, which part of the file
    they follow.
+7. **Plain spelling mistakes are corrected.** A misspelt ordinary word is written
+   correctly ("nakliyeti" → "nakliyesi", a missing diacritic, a wrong suffix) when the
+   intended word is unmistakable. Never names (rule 2),
+   abbreviations, codes, SAP or project terms, or a word you are unsure of. List the
+   corrections (before → after) in the closing report.
 
 ## Step 5 — Build the note
 
@@ -219,8 +232,9 @@ project keeps sources that way, otherwise delete it after rendering.
 
 Before rendering, run the checker on the Markdown you wrote. It does what a prompt rule
 cannot promise: puts a name back to the source's spelling when the draft changed it only by
-diacritics ("Güreş" → "Güres"), and lists the abbreviations and SAP words the note uses that
-no source contains.
+diacritics ("Güreş" → "Güres"), removes any source file name left in a table cell
+("20261104-x.docx · Sayım" → "Sayım"; a *Kaynak* column of file names only is dropped), and lists
+the abbreviations and SAP words the note uses that no source contains.
 
 ```bash
 py <skill>/scripts/note_fidelity.py --extracted .tmp/extracted.json --note note.md --fix
@@ -239,9 +253,9 @@ numbering.
 
 Adopt it only when one of these is true:
 
-1. A registry file already exists in the project's notes folder —
-   `_Integration_WRICEF_Registry.md` (or the equivalent the project already uses).
-   Search the folder and its parent before deciding.
+1. A registry file already exists in the project's `docs/_Project/Meeting-Notes/` folder or its notes
+   folder — `_Integration_WRICEF_Registry.md` (or the equivalent the project already
+   uses). Search those and the parent before deciding.
 2. The project's brief says so. If a `project-kb` skill is installed for this customer,
    its `SKILL.md` is where the customer's own naming and tagging convention lives —
    read it rather than guessing.
@@ -263,16 +277,22 @@ Otherwise just name the artifact in plain text.
 
 ## Step 7 — Output naming and location
 
-**Follow the project folder's own precedent when one exists** — look at the sibling
-`.docx` files next to the sources and keep their pattern, including the subfolder
-layout. With no precedent, default to:
+**Location: the project's `docs/_Project/Meeting-Notes/` folder** — the one docs layout every document
+skill writes into ([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md);
+`py <SCRIPTS>/docs_layout.py dir --type Meeting-Notes` prints it, `<SCRIPTS>` being this skill's
+`scripts/` folder). The working Markdown goes to `work/meeting-notes/`; the
+`_Integration_WRICEF_Registry.md` of Step 6 lives in `docs/_Project/Meeting-Notes/` too. A path the user
+names wins.
+
+**Name: follow the project's own precedent when one exists** — look at the meeting notes
+already in `docs/_Project/Meeting-Notes/` (or the sibling `.docx` files next to the sources) and keep their
+pattern. With no precedent, default to:
 
 ```
 <Client> <Module> Workshop <N> - Meeting Notes.docx
 ```
 
-saved next to the source files, and adopt whatever pattern the user confirms for
-later runs on that project.
+and adopt whatever pattern the user confirms for later runs on that project.
 
 ## Step 8 — Report back
 
@@ -287,7 +307,10 @@ what the consultant checks before sending the note on:
 - what `note_fidelity.py` changed (names put back) and what it listed (terms not in the
   sources) and how each was handled;
 - pictures that were not read: file, how many, which part they follow;
-- abbreviations copied as written and awaiting confirmation;
+- abbreviations copied as written whose meaning no source gives (the consultant knows
+  them; they are **not** in the note — Step 4b rule 3);
+- spelling mistakes corrected, as before → after (Step 4b rule 7);
+- the source file behind each *Kaynak* heading, once (the note itself names headings only);
 - open items with no owner (count).
 
 ## Gotchas learned from prior runs
@@ -303,6 +326,8 @@ what the consultant checks before sending the note on:
   "satıcı deposu" became "konsinyasyon". Step 4b, the new table headings and
   `note_fidelity.py` came out of it. A prompt rule alone would not have stopped the name
   change, which is why the checker is code.
+- 2026-11-05, same workshop re-run: file names in the *Kaynak* cells, the team's own
+  "MGFG" as an open item, a copied typo ("nakliyeti"). Step 4b rules 3, 5 and 7.
 - Teams recap ≠ Copilot summary. Two files, two contents, both full sources.
 - Asked later for another language version of an already-generated note: regenerate the
   same structure translated. The structural rules above are language-independent.

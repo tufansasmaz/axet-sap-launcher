@@ -9,6 +9,7 @@ description: >
   Triggers on raw symptom language, not method jargon: "ticket geldi",
   "müşteri hata bildirdi", "hata alıyor", "çalışmıyor", "geçen hafta çalışıyordu",
   "kısa dump", "çıktı yanlış", "job düştü", "yetki hatası", "bakabilir misin",
+  "IDoc hata verdi", "kuyruk takıldı", "Fiori uygulaması hata veriyor", "SM13", "SM58", "SLG1",
   "customer reported", "production issue", "stopped working", "wrong output",
   "root cause", "RCA", "incident analysis".
   NOT for building something new, a change request, or writing a functional specification —
@@ -71,6 +72,8 @@ an Interim Findings Note, which is at least as common an outcome.
 
 Accept whatever arrives: Turkish or English, a pasted e-mail, a one-liner, screenshots.
 Open the case immediately:
+
+`case.py` is a plugin-root script: `${CLAUDE_PLUGIN_ROOT}/scripts/case.py` under Claude Code, `<PLUGIN_ROOT>/scripts/case.py` in an installed copy (aXet.code; the managed block at the top names `PLUGIN_ROOT`).
 
 ```bash
 py "${CLAUDE_PLUGIN_ROOT}/scripts/case.py" new \
@@ -136,7 +139,7 @@ Every time the third row fires, write the gap down before moving on:
 
 ```bash
 py .../case.py limit --case support/TCK-10482 \
-  --what "Gece işinin logu okunmadı" --why "İş logu ADT'de görünmez" \
+  --what "Gece işinin iş logu okunmadı" --why "SM37 iş logu metni ADT'de görünmez" \
   --where "SM37 · ZSD_PRINT_NIGHTLY · 28.07.2026"
 ```
 
@@ -164,9 +167,9 @@ Anything else, get it yourself.
 
 Ask at most two at a time, each with a default and a legal "bilmiyorum".
 
-**A fifth thing is not a question but a hand-off:** when the trail runs into a log, a trace,
-a queue or a monitor, you cannot get there from ADT and neither can the consultant by
-asking you harder. Say which transaction and which team, record it as a limit, and keep
+**A fifth thing is not a question but a hand-off:** when the trail runs into a trace, a lock
+or a monitor no tool reads ([`references/limits-and-escalation.md`](references/limits-and-escalation.md)),
+neither can the consultant get you there by asking harder. Say which transaction and which team, record it as a limit, and keep
 going on everything that does not depend on it.
 
 ## 5 · Hypotheses — at least two, each with a refutation
@@ -240,5 +243,6 @@ One page, plain language, no evidence IDs on the front — format and worked exa
 - **Never `SELECT *` on a gated table.** Document keys, status and control fields only —
   never name/address columns. Record the authorisation once with `case.py scope`.
 - **Incident or CR?** Restoring lost behaviour is an incident. Adding behaviour is a change
-  request — say so in the report and hand it to **`sap-cr-scope`**, or it gets absorbed
-  unbilled into the support contract.
+  request — say so in the report and hand it on, or it gets absorbed unbilled: to
+  **`sap-cr-scope`** on the support desk; in a project, where that skill is not installed, to
+  the project lead as a new development (**`fs-generator`**).

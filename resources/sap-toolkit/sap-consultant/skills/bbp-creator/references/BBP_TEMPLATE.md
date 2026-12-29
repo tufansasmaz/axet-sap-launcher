@@ -236,8 +236,9 @@ sınırlı:
 | Belge / Nesne | Amaç | Oluşturma Yöntemi | Temel Kontroller | Entegrasyon Etkisi |
 |---|---|---|---|---|
 
-**4.6 Workflow, Onay ve Yetki Tasarımı** — onay gerekmiyorsa bu **açıkça**
-yazılır; başlık boş bırakılmaz.
+**4.6 Workflow, Onay ve Yetki Tasarımı** — onay gerekmiyorsa ya da kaynaklar bir
+onay süreci tarif etmiyorsa başlık yazılmaz; doküman sonundaki
+`Kapsam dışı bölümler` satırında bir kez adlandırılır.
 
 | Workflow Adımı | Tetikleyici | Onaylayan / Sorumlu Rol | Karar | Sonraki İşlem |
 |---|---|---|---|---|
@@ -319,3 +320,8 @@ Tahmini kapsam:
 - **Açık Konular** — `2.1.10`'un özeti; yeni madde eklenmez, oraya işaret eder.
 - **Karşılanmayan İsterler** — ister listesi verildiyse, hiçbir bölümün ele
   almadığı ister numaraları. Kapsam dışı mı, atlanmış mı — kararı okuyan verir.
+
+Dokümanın son satırı, yalnız bir başlık dışarıda bırakıldıysa (FS ve TS ile aynı
+kural): `Kapsam dışı bölümler: 4.6 Workflow, Onay ve Yetki Tasarımı · 4.8 Raporlama`.
+Kaynakların doldurmadığı başlık yazılmaz, "yoktur" cümlesi de yazılmaz; burada bir
+kez adlandırılır.

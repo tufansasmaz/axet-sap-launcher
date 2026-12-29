@@ -41,6 +41,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from note_fidelity import docx_images  # noqa: E402  (the same helper Kokpit uses)
+import doc_text  # noqa: E402  (the kit's one document reader, synced from office-tools/lib)
 
 # Signature probes -- reported as counts, never as a verdict.
 DUR_RE = re.compile(r"^\s*(\d{1,2}:\d{2}(:\d{2})?|\d+\s*dakika\s*\d+\s*saniye)", re.I)
@@ -55,12 +56,47 @@ def die(msg: str) -> None:
     sys.exit(f"ERROR: {msg}")
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Controls Word fills by itself: their lines would count as source paragraphs.
+_GENERATED = {"Table of Contents", "Cover Pages"}
+
+
+def open_up(body) -> None:
+    """Put the text of content controls and tracked insertions where python-docx reads it.
+
+    It walks only the direct children of the body, a row and a paragraph, so whatever Word
+    wrapped in a control (w:sdt) or in a tracked insertion was missing without a word
+    (2026-12-23). The wrapper is replaced by what it holds, so nothing is read twice;
+    deleted text (w:del) stays out. The document in memory changes, the file never does.
+    """
+    def unwrap(el, inner) -> None:
+        for child in list(inner):
+            el.addprevious(child)
+        el.getparent().remove(el)
+
+    for sdt in list(body.iter(_W + "sdt")):
+        gallery = sdt.find(f"{_W}sdtPr/{_W}docPartObj/{_W}docPartGallery")
+        content = sdt.find(_W + "sdtContent")
+        if content is None or (gallery is not None and gallery.get(_W + "val") in _GENERATED):
+            sdt.getparent().remove(sdt)
+            continue
+        if sdt.find(f"{_W}sdtPr/{_W}showingPlcHdr") is not None:
+            for t in content.iter(_W + "t"):    # "click here to enter text" is not a source
+                t.text = ""
+        unwrap(sdt, content)
+    for tag in ("ins", "moveTo"):
+        for el in list(body.iter(_W + tag)):
+            if len(el):                         # an empty one only marks a paragraph or a row
+                unwrap(el, el)
+
+
 def read_docx(path: Path) -> dict:
     try:
         from docx import Document
     except ImportError:
         die("python-docx is not installed: py -m pip install python-docx")
     doc = Document(str(path))
+    open_up(doc.element.body)
     paragraphs = []
     for p in doc.paragraphs:
         text = p.text.strip()
@@ -78,7 +114,13 @@ def read_docx(path: Path) -> dict:
     # Pictures (a weighbridge slip, a screenshot, a table pasted as an image) carry content
     # nothing here reads. They are listed with the paragraph each follows, so the note can say
     # they exist instead of silently losing them (note_fidelity.py, SKILL.md Step 1).
-    return {"paragraphs": paragraphs, "tables": tables, "images": docx_images(path)}
+    # What Word embeds (an HTML mock-up, an Excel list, a nested Word file) is source text too;
+    # python-docx never sees it (2026-11-20). A broken one is reported inside, never fatal.
+    try:
+        attached = [{k: a[k] for k in ("name", "kind", "text", "error")} for a in doc_text.attachments(path)]
+    except Exception as exc:  # noqa: BLE001 -- the paragraphs above were read; say what was not
+        attached = [{"name": "", "kind": "okunamadi", "text": "", "error": f"{type(exc).__name__}: {exc}"[:300]}]
+    return {"paragraphs": paragraphs, "tables": tables, "images": docx_images(path), "attachments": attached}
 
 
 def read_xlsx(path: Path) -> dict:
@@ -103,7 +145,14 @@ def read_xlsx(path: Path) -> dict:
 
 
 def read_text(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    # UTF-8, else cp1254: a Turkish Windows program writes that, and names cannot be put
+    # back from replacement characters (2026-12-23).
+    data = path.read_bytes()
+    text = doc_text._decode(data)
+    utf8 = data.decode("utf-8", "replace")
+    bad = utf8.count("\ufffd")
+    if 0 < bad < sum(ch > "\x7f" for ch in utf8) - bad:   # UTF-8 with a stray byte, not cp1254
+        text = utf8
     paragraphs = [{"text": ln.strip(), "style": "", "bold": False}
                   for ln in text.splitlines() if ln.strip()]
     return {"paragraphs": paragraphs, "tables": []}

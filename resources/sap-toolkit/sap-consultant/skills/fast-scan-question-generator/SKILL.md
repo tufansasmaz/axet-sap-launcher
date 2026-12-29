@@ -134,6 +134,8 @@ treat every row as reference.
 
 ## Reading the library
 
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
+
 Find it with the bundled helper; it locates the synced folder by its **content**,
 not by a shortcut name.
 
@@ -226,9 +228,13 @@ could not be.
 
 **Two workbooks, always written by `scripts/write_workbook.py`** — never by hand
 and never by `office-excel-*`, so every Fast Scan looks the same and carries the
-house look (office-tools/lib/xlsx_theme.py):
+house look (office-tools/lib/xlsx_theme.py). Both go into the project's `docs/_Project/Fast-Scan/` folder —
+the one docs layout every document skill writes into
+([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)); `<work>` below is `work/fast-scan/`
+under the project root:
 
 ```bash
+py <SCRIPTS>/docs_layout.py dir --type Fast-Scan    # prints <dir>: the project's docs/_Project/Fast-Scan/
 py <SCRIPTS>/write_workbook.py --merged <fast_scan_questions_merged.txt> --out-dir <dir>    --name "<Müşteri> - <Kapsam> Fast Scan Soru Seti" --customer "<Müşteri>" --project "<Proje>"    --lang tr --trace <traceability.json>
 ```
 
@@ -243,6 +249,9 @@ Write the traceability rows (wizard §12 Sheet 2) as a JSON list of objects to
 `<work>/traceability.json` and pass it with `--trace`. Bilingual data keeps
 `<column> (EN)` / `<column> (TR)` keys; `--lang bilingual` lays them side by side.
 Tell the person which file goes to the customer.
+
+Running it again starts both workbooks with empty answer columns. A workbook somebody has written in is
+first copied to `work/edited/<time>/`, and a `NOTE:` line says so: pass it on, the answers are in that copy.
 
 ## Plain language is a hard rule
 

@@ -11,7 +11,6 @@ header, A4 print setup and footer, and the chart the house palette.
 """
 
 import argparse
-import json
 import os
 import re
 import sys
@@ -31,6 +30,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "lib"))
+from xl_data import asked_as_numbers, load_json, number_formats, read_csv, read_excel  # noqa: E402
 
 # Words this script writes itself, in the report's language.
 WORDS = {
@@ -49,6 +49,7 @@ SHARE_NAME = re.compile(r"(oran|rate|ratio|pct|percent|yüzde|share|pay)", re.I)
 
 
 def load_data(args):
+    """(table, columns kept as text because a number would lose their leading zeros)."""
     import pandas as pd
     path = Path(args.input)
     if not path.exists():
@@ -56,17 +57,16 @@ def load_data(args):
         sys.exit(1)
     suffix = path.suffix.lower()
     if suffix == ".json":
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return pd.DataFrame(data if isinstance(data, list) else data.get(args.json_key, data))
+        data = load_json(path.read_bytes())
+        return pd.DataFrame(data if isinstance(data, list) else data.get(args.json_key, data)), []
     # --input-sheet controls which sheet to READ; --sheet controls the output sheet name
     in_sheet = getattr(args, "input_sheet", None) or 0
     if suffix in (".xlsx", ".xlsm"):
-        return pd.read_excel(path, sheet_name=in_sheet, engine="openpyxl")
+        return read_excel(path, sheet_name=in_sheet, engine="openpyxl")
     if suffix == ".xls":
-        return pd.read_excel(path, sheet_name=in_sheet, engine="xlrd")
+        return read_excel(path, sheet_name=in_sheet, engine="xlrd")
     sep = "\t" if suffix in (".tsv", ".txt") else ","
-    return pd.read_csv(path, sep=sep)
+    return read_csv(path, sep=sep)
 
 
 def pretty(name) -> str:
@@ -135,10 +135,7 @@ def build(df, args):
                 c.number_format = "#,##0"
 
     if args.number_format:
-        for part in args.number_format.split(","):
-            if "=" not in part:
-                continue
-            name, fmt = (x.strip() for x in part.split("=", 1))
+        for name, fmt in number_formats(args.number_format, col_of).items():
             if name in col_of:
                 for r in range(first, last + 1):
                     ws.cell(r, col_of[name]).number_format = fmt
@@ -282,7 +279,12 @@ def main():
         print(f"ERROR: {out_path} exists. Use --force to overwrite.", file=sys.stderr)
         sys.exit(1)
 
-    df = load_data(args)
+    df, kept = load_data(args)
+    formats = number_formats(args.number_format or "", df.columns)
+    df = asked_as_numbers(df, kept, [
+        *(n for n, fmt in formats.items() if fmt != "@"),
+        *(c.strip() for c in (args.chart_cols or "").split(",")[1:]),
+        *(re.split("[<>=]", rule)[0].strip() for rule in (args.cond_format or "").split(";"))])
     wb = build(df, args)
     wb.save(out_path)
     size_kb = out_path.stat().st_size / 1024

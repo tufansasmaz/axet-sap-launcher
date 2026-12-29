@@ -125,7 +125,7 @@ flowchart LR
     E --> A
 ```
 
-See [`SKILL.md`](./SKILL.md) for the full manual-cycle workflow.
+See [`SKILL.md`](../SKILL.md) for the full manual-cycle workflow.
 
 ---
 
@@ -154,6 +154,6 @@ Bootstrap-time export is read-only — it doesn't lock anything. The first impor
 
 ## See also
 
-- [`SKILL.md`](./SKILL.md) — ongoing manual ZIP-cycle workflow
+- [`SKILL.md`](../SKILL.md) — ongoing manual ZIP-cycle workflow
 - [`folder-layout.md`](./folder-layout.md) — what files abapGit writes per object type
 - [abapGit docs: reference](https://docs.abapgit.org/) — authoritative for folder layouts, object-type support, edge cases

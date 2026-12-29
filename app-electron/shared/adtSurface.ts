@@ -7,6 +7,6 @@
 // "salt okunur araç seti". Kit senkronunda sayı değişirse yalnız burası değişir.
 
 /** DEV'de açılan onaylı yazma sunucusu (adt_gated_server.py). */
-export const ADT_WRITE_TOOL_COUNT = 68;
+export const ADT_WRITE_TOOL_COUNT = 74;
 /** Diğer her durumda açılan salt okunur sarmalayıcı (SQL + dump okuma açık). */
-export const ADT_READONLY_TOOL_COUNT = 30;
+export const ADT_READONLY_TOOL_COUNT = 31;

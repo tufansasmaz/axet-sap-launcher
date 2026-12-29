@@ -36,7 +36,7 @@ Ham ERP tablolarından OCPM modeli kur. Sırayla ilerle, her fazı doğrulamadan
   öksüz tablolarla sonuçlandı).
 - **pycelonis: extraction YOK.** Kaynak veri çekimi UI connector işi.
 - **Obje/event/relationship yaratma → belgelenmemiş REST API** (`/bl/api/v2/...`, §2). AppKey
-  Bearer ile çalışır.
+  ile çalışır (başlık için bkz. §2).
 - **Obje/event tipine SQL bağlama → SQL Factory, ayrı belgelenmemiş REST API** (§6). Bu da
   DevTools capture ile bulundu, pycelonis'te karşılığı yok.
 - **PQL sorgu endpoint'i Objects&Events REST yüzeyinde YOK.** `CREATE_EVENTLOG` doğrulaması
@@ -202,7 +202,7 @@ Bir endpoint/şema bilinmiyorsa uydurma — bunları kullan:
    her denemede aynı generic hata gelir. O noktada durup UI'da işlemi bir kez elle yap,
    F12 → Network → Fetch/XHR → giden POST → *Copy as cURL*. Tek doğru kaynak budur.
    **Kör tahminde ısrar etme; 3 denemede alan-bazlı hataya düşemiyorsan capture iste.**
-5. **Yakalanan cURL cookie/session auth kullanır.** Ajan için Bearer AppKey'e çevir; önce
+5. **Yakalanan cURL cookie/session auth kullanır.** Ajan için `Authorization: AppKey <token>` başlığına çevir; önce
    `GET` ile 200 aldığını doğrula.
 
 ---
@@ -496,7 +496,6 @@ PUT /types/events/{eventId}?environment=develop&strictMode=true
   "fields": [
     {"name":"ID","namespace":"custom","dataType":"CT_UTF8_STRING"},
     {"name":"Time","namespace":"custom","dataType":"CT_INSTANT"},
-    {"name":"SUPPLIERINVOICE_ID","namespace":"custom","dataType":"CT_UTF8_STRING"},
     {"name":"POSTED_BY","namespace":"custom","dataType":"CT_UTF8_STRING"}
   ],
   "relationships": [
@@ -687,9 +686,9 @@ POST /bl/api/packages/pig-{pigId}/deploy
 
 **GÜVENLİK — asla varsayma, izin sınırı:**
 - `environment: "develop"` → **serbest**, ajan tarafından çalıştırılabilir.
-- `environment: "production"` → **YASAK**. Bunu sadece kullanıcı kendi yapar. Ajan asla
-  `"production"` ile bu endpoint'i çağırmaz, kullanıcı açıkça talep etse bile bir kez daha
-  teyit almadan tetiklemez.
+- `environment: "production"` → **YASAK**. Bunu sadece kullanıcı kendi yapar, Celonis ekranından.
+  Ajan `"production"` ile bu endpoint'i hiçbir zaman çağırmaz; kullanıcı açıkça istese ya da
+  onay verse bile.
 
 ---
 

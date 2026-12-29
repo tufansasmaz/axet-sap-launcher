@@ -5,8 +5,8 @@ Subcommands:
                  ConfidenceJudge -> ZipBundler -> deliverables.
   - ``bundle`` — read the agent's drafted patches back and redo the second half.
   - ``verify`` — ingest the post-import recheck XML from
-                 ``inputs/recheck-results/<batch_id>*`` and compare to the
-                 original findings, appending a Verification section to the
+                 ``inputs/recheck-results/`` and compare it, for the batch's
+                 objects, to the original findings, appending a Verification section to the
                  remediation report.
 
 Where the ABAP comes from
@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,7 @@ from scripts.schemas import (
     Cluster,
     Patch,
     RoutedFinding,
+    SchemaUnknown,
 )
 from scripts.source_splice import SourceIndex
 from scripts.verifier import verify as verifier_verify
@@ -97,6 +99,54 @@ def _find_one(folder: Path, suffix: str) -> Path | None:
         return None
     candidates = sorted(folder.glob(f"*{suffix}"))
     return candidates[0] if candidates else None
+
+
+def _recheck_files(folder: Path, batch_id: str) -> list[Path]:
+    """Recheck files naming the batch anywhere, ZIPs first, names that start with it first.
+
+    Anywhere, because the guide and the prompt hook both say so and give
+    ``PRD_after_b-0007.xml`` as the example, which a ``b-0007*`` glob never found
+    (2026-12-23). ``b-0007`` must not take ``b-00071``.
+    """
+    if not folder.is_dir():
+        return []
+    named = re.compile(re.escape(batch_id) + r"(?!\d)", re.I)
+    hits = [p for p in folder.iterdir()
+            if p.suffix.lower() in (".zip", ".xml") and named.search(p.name)]
+    return sorted(hits, key=lambda p: (p.suffix.lower() != ".zip",
+                                       not p.name.lower().startswith(batch_id), p.name))
+
+
+_RECHECK_OBJECT_RE = re.compile(r"obj_name\s*=\s*'([^']+)'", re.I)
+
+
+def _batch_objects(output_dir: Path, batch_id: str) -> set[str] | None:
+    """The names of the objects a batch shipped, or None when nothing says so.
+
+    Read from the recheck report inside the batch's own ZIP, which lists them. The
+    audit trail is the fallback only: each ``bundle`` rewrites it, so it knows the
+    last round alone.
+    """
+    names: set[str] = set()
+    for path in sorted((output_dir / "patches").glob(f"*__{batch_id}.zip")):
+        try:
+            with zipfile.ZipFile(path) as zf:
+                for member in zf.namelist():
+                    if "/zatc_recheck_" in member and member.endswith(".abap"):
+                        body = zf.read(member).decode("utf-8", "replace")
+                        names.update(_RECHECK_OBJECT_RE.findall(body))
+        except (OSError, zipfile.BadZipFile):
+            continue
+    trail = output_dir / "audit-trail.jsonl"
+    if not names and trail.is_file():
+        for line in trail.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if row.get("batch_id") == batch_id and ":" in str(row.get("object")):
+                names.add(row["object"].split(":", 1)[1])
+    return names or None
 
 
 def _read_state(state_path: Path) -> dict[str, Any]:
@@ -616,15 +666,13 @@ def verify(project: Path, batch_id: str) -> None:
         sys.exit(2)
 
     after_dir = inputs_dir / "recheck-results"
-    # Match either `<batch_id>*.xml` or `<batch_id>*.zip` (consultants drop
-    # either format, depending on whether SAP wraps the recheck output).
-    after_candidates: list[Path] = []
-    if after_dir.is_dir():
-        after_candidates.extend(sorted(after_dir.glob(f"{batch_id}*.zip")))
-        after_candidates.extend(sorted(after_dir.glob(f"{batch_id}*.xml")))
+    # .zip or .xml: consultants drop either format, depending on whether SAP
+    # wraps the recheck output.
+    after_candidates = _recheck_files(after_dir, batch_id)
     if not after_candidates:
         click.echo(
-            f"HARD ERROR: no recheck file matching {batch_id}* under {after_dir}.",
+            f"HARD ERROR: no recheck file (.zip or .xml) with {batch_id} in its name "
+            f"under {after_dir}.",
             err=True,
         )
         sys.exit(2)
@@ -632,18 +680,39 @@ def verify(project: Path, batch_id: str) -> None:
 
     before = FindingsIngester().load(before_zip)
     after: list[ATCFinding]
-    if after_path.suffix == ".zip":
-        after = FindingsIngester().load(after_path)
-    else:
-        # Raw XML — wrap as a one-member ZIP-equivalent via FindingsIngester._parse_xml
-        xml_bytes = after_path.read_bytes()
-        after = FindingsIngester()._parse_xml(xml_bytes)
+    try:
+        if after_path.suffix.lower() == ".zip":
+            after = FindingsIngester().load(after_path)
+        else:
+            # Raw XML — wrap as a one-member ZIP-equivalent via FindingsIngester._parse_xml
+            xml_bytes = after_path.read_bytes()
+            after = FindingsIngester()._parse_xml(xml_bytes)
+    except SchemaUnknown as exc:
+        # What the bundled ZATC_RECHECK report writes is an ABAP serialisation
+        # (<asx:abap>), not an ATC export; it ended here as a bare traceback.
+        click.echo(
+            f"HARD ERROR: {after_path.name} is not an ATC export (root element "
+            f"{exc.unknown_root}). The file the ZATC_RECHECK report writes cannot be "
+            "compared. Run ATC for the batch's objects, export it with Manage Results -> "
+            "Export to -> File for SAP Readiness Check, and drop that file in its place.",
+            err=True,
+        )
+        sys.exit(2)
 
+    objects = _batch_objects(output_dir, batch_id)
+    if objects is None:
+        click.echo(
+            f"WARNING: no ZIP of {batch_id} under {output_dir / 'patches'}, so its objects "
+            "are not known and every finding is compared. With a recheck of the batch's "
+            "objects only, the rest of the project then reads as resolved.",
+            err=True,
+        )
     summary = verifier_verify(
         before=before,
         after=after,
         batch_id=batch_id,
         report_path=report_path,
+        objects=objects,
     )
     click.echo(json.dumps(summary, indent=2, sort_keys=True))
 

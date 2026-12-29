@@ -12,7 +12,8 @@ import {
   SKILL_CATALOG,
   isSkillProfile,
   orphanedProfileSkills,
-  planSkills
+  planSkills,
+  RETIRED_SKILLS
 } from "../app-electron/main/skillProfiles";
 
 describe("isSkillProfile", () => {
@@ -146,6 +147,18 @@ describe("orphanedProfileSkills — rol degisince temizlik", () => {
 
   it("ayni rol iki kez kurulunca hicbir sey kaldirilmaz", () => {
     expect(orphanedProfileSkills(namesOf("sandbox"), namesOf("sandbox"))).toEqual([]);
+  });
+
+  it("yukari akista kaldirilan paket yetenekleri de kaldirilir (2026-12-28 kit senkronu)", () => {
+    // Katalogdan cikan ad `SKILL_CATALOG`'da olmadigi icin eski kurulumlarda sonsuza dek
+    // kaliyordu: ajan birlesmis `office-excel-report` yaninda eski `office-excel-write`'i goruyordu.
+    const installed = ["dev-walkthrough", "office-excel-write", "office-excel-compare", "office-excel-images",
+      "office-slides", "kendi-yetenegim"];
+    const orphans = orphanedProfileSkills(installed, namesOf("technical-consultant"));
+    expect(orphans).toEqual(installed.filter((n) => n !== "kendi-yetenegim"));
+    for (const name of RETIRED_SKILLS) expect(SKILL_CATALOG[name], name).toBeUndefined();
+    // Katalogdan kurulmus ayni adli kayit yine korunur.
+    expect(orphanedProfileSkills(["office-slides"], [], ["office-slides"])).toEqual([]);
   });
 
   it("bizim paketimizden GELMEYEN klasore dokunmaz", () => {

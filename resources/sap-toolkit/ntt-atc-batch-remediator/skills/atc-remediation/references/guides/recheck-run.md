@@ -15,9 +15,9 @@ estimated_time: "5-30 min depending on path"
 
 # Recheck run
 
-Two paths — pick the one that matches what's possible on the customer system:
+Two paths. The verifier reads an ATC export, so Path B is the one that ends in a Verification section; it may cover the batch's objects only. Path A is a quick look inside SAP:
 
-## Path A (preferred): focused Z-report
+## Path A (quick look): focused Z-report
 
 ### TCODE
 
@@ -28,9 +28,9 @@ Two paths — pick the one that matches what's possible on the customer system:
 1. The `ZipBundler` inlines a `ZATC_RECHECK_<batch_id>` Z-report into every patch ZIP. After import, it lives in the same package as the patched objects.
 2. Open it in SE38 → F8.
 3. The report runs ATC against ONLY the objects that were in the imported batch, using the same check variant captured in `PROJECT_PLAN.md`.
-4. It writes the result XML to the application server transport directory; SAP will surface a download link in the report output.
+4. It writes the result XML to the application server, to the path on its selection screen. That file is not an ATC export and `verify` does not read it.
 
-## Path B (fallback): full ATC re-export
+## Path B (what `verify` reads): ATC re-export
 
 ### TCODE
 
@@ -38,15 +38,15 @@ Two paths — pick the one that matches what's possible on the customer system:
 
 ### What to do
 
-Same as the original `atc-findings-export` step, but on the imported system. Slower (full custom-code scope), but the only option if `ZATC_RECHECK_<batch-id>` failed to import or was edited out of the patch.
+Same as the original `atc-findings-export` step, but on the imported system. The full custom-code scope is slower than a run over the batch's objects; both work, because the verifier compares the batch's objects only. It is also the only option if `ZATC_RECHECK_<batch-id>` failed to import or was edited out of the patch.
 
 ## Why
 
-The focused report (Path A) is dramatically faster and produces an XML you can drop straight into the recheck-results folder. SAP Note 2754597 must be applied on BOTH the checked system AND the central ATC system before either path will produce stable results.
+SAP Note 2754597 must be applied on BOTH the checked system AND the central ATC system before either path will produce stable results.
 
 ## Expected output
 
-- An XML file (`<batch-id>_recheck.xml`) ready to be dropped at `./remediation/inputs/recheck-results/`.
+- An ATC export (`<batch-id>_recheck.zip` or `.xml`) ready to be dropped at `./remediation/inputs/recheck-results/`.
 
 ## Pitfalls
 

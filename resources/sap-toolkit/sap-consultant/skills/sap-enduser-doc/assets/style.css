@@ -84,10 +84,13 @@ body {
 
 .toc { page-break-after: always; }
 .toc h2 { margin-top: 0; }
-.toc ol { list-style: none; padding-left: 0; }
-.toc li { margin: 1.2mm 0; }
-.toc a { color: var(--text); text-decoration: none; }
-.toc .toc-l2 { padding-left: 6mm; color: var(--muted); font-size: 9.5pt; }
+/* A real contents: link, dotted leader, page number. Every entry jumps to its heading. */
+.toc a { display: flex; align-items: baseline; color: var(--text); text-decoration: none; line-height: 1.7; }
+.toc a .t { flex: 0 1 auto; }
+.toc a .dots { flex: 1 1 auto; border-bottom: 1px dotted var(--muted); margin: 0 1.5mm 1mm; min-width: 6mm; }
+.toc a .n { flex: 0 0 auto; min-width: 6mm; text-align: right; font-variant-numeric: tabular-nums; }
+.toc .toc-l1 { font-weight: 600; margin-top: 2mm; }
+.toc .toc-l2 { padding-left: 6mm; color: var(--muted); font-size: 9.5pt; font-weight: 400; margin-top: 0; }
 
 /* ---------- Headings ---------- */
 

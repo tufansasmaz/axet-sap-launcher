@@ -3,7 +3,7 @@
 > **Bu dosya, TS içindeki her Z/Y nesnesinin adının üretildiği TEK kaynaktır.**
 > Kaynaklar:
 > - `ai-naming-standard-07072026-yek.xlsx` (Standart + RAP + Kılavuz sayfaları) — proje-özel RAP/CDS detay formülleri
-> - `NTTDATA_Development_Naming_Guideline_2.2.docx` (07.11.2026; 2.0 14.08, 2.1 12.10) — NTT DATA/TR kurumsal geliştirme
+> - `NTTDATA_Development_Naming_Guideline_2.3.docx` (17.11.2026; 2.0 14.08, 2.1 12.10, 2.2 07.11) — NTT DATA/TR kurumsal geliştirme
 >   standardı. Nereden ne geldiği **bölüm başlıklarındaki [K] / [K!] / [P] işaretlerinde** yazılı
 >   (hemen aşağıda).
 >
@@ -13,7 +13,7 @@
 > bu dosya kazanır.
 >
 > Düzenlenebilir: satır ekle/çıkar/düzelt. Değiştirdikten sonra agent'lar otomatik bu dosyayı okur.
-> Son güncelleme: 2026-11-09 (kılavuz 2.1 / 2.2). Kaynağı katalogdur (2026-08-02'de FS-to-TS projesinden `ts-generator`
+> Son güncelleme: 2026-12-01 (kılavuz 2.3; 2.1 / 2.2 2026-11-09). Kaynağı katalogdur (2026-08-02'de FS-to-TS projesinden `ts-generator`
 > skill'ine alındı); değişiklikler bu dosyada yönetilir. Reçetenin (CLAUDE.md) "Namespace / paket"
 > alanı `<Prefix1>` ve `<PkgNo>` varsayılanlarını proje bazında belirler; çelişkide reçete kazanır.
 
@@ -185,6 +185,13 @@ gerçek ad sanılır, son ikisi ikame edilecek yeri belirsiz bırakır.
 > söylemez; yukarıdaki kapsam kuralı bizimdir. v2.0'ın BAdI örneği (`ZSD000_IMP_PO_CUST`) bu
 > okumayı doğruluyor.
 
+> **[K] Entegrasyon paketleri (v2.3).** Entegrasyon geliştirmeleri modül ağacında değil, kökün
+> altındaki **`ZINT`** (entegrasyona özel ana paket) altında durur; her üçüncü taraf firma için bir
+> paket açılır: **`Z3RD1`**, **`Z3RD2`** … (`<3. taraf firma>`). v2.2'nin `ZHUMA` örneği v2.3'te
+> `Z3RD` oldu. Bir entegrasyon paketinin içinde (ör. `ZINT` altında `ZEFAB`) nesne, kendi tipinin
+> kalıbını paket adıyla da kurabilir: `ZCL_EFAB_*`, `ZIF_EFAB_*` (§3 tablosundaki
+> `<Module><PkgNo>` yerine paket adı).
+
 **Numaralandırma kuralları:**
 - Numaradan önce alt çizgi YOK: `ZSD001`, `ZSD_001` DEĞİL.
 - **`000` modül genel paketine ayrılmıştır**; kalem paketleri `001`'den başlar.
@@ -221,7 +228,7 @@ gerçek ad sanılır, son ikisi ikame edilecek yeri belirsiz bırakır.
 | 2 | Report / Program | Z | P | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_P_INVOICE_REPORT` | **[K!]** Kılavuz `P / R` veriyor, biz `P`'ye daralttık — bkz. not altta. ⚠ Classic — **dil sürümü** |
 | 3 | Include | Z | I | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>_<Suffix>` | `ZMM001_I_INVOICE_REPORT_TOP` | **[K!]** `<Suffix>` rol kodu bizim eklememiz (§3.1); kılavuzda suffix yok. ⚠ Classic — **dil sürümü** |
 | 4 | OData Service | Z | ODS | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>_<Suffix>` | `ZSD001_ODS_CUSTOMER_O2` | Suffix `O2` ya da `O4` |
-| 5 | Function Group | Z | FG | SD | 26 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_FG_INVOICE` | ⚠ Classic — **dil sürümü**. Cloud-ready değil, class'a sarmalanmalı |
+| 5 | Function Group | Z | FG | SD | 26 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_FG_INVOICE` | ⚠ Classic — **dil sürümü**. Cloud-ready değil, class'a sarmalanmalı. v2.3: açıklamasız `ZSD001_FG` de kabul (paketin tek fonksiyon grubu) |
 | 6 | Function Module | Z | FM | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZMM001_FM_INVOICE_OUTPUT` | ⚠ Classic — **dil sürümü**. Cloud-ready değil |
 | 7 | Class | Z | CL | SD | 30 | `<Prefix1><Prefix2>_<Module><PkgNo>_<Description>` | `ZCL_SD001_SALES_ORDER` | |
 | 8 | Interface | Z | IF | SD | 30 | `<Prefix1><Prefix2>_<Module><PkgNo>_<Description>` | `ZIF_SD001_SALES_API` | |
@@ -235,8 +242,8 @@ gerçek ad sanılır, son ikisi ikame edilecek yeri belirsiz bırakır.
 | 16 | Domain | Z | D | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_D_STATUS` | |
 | 17 | Search Help | Z | SH | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_SH_CUSTOMER` | CDS view alternatifi tercih edilmeli |
 | 18 | Message Class | Z | MC | SD | 20 | `<Prefix1><Module><PkgNo>_<Prefix2>` | `ZSD001_MC` | |
-| 19 | Number Range | Z | NR | SD | 10 | `<Prefix1><Module><PkgNo>_<Prefix2>` | `ZSD001_NR` | v2.0 ile alt çizgi eklendi (eski: `ZSD001NR`) |
-| 20 | Transaction Code | Z | — | SD | 20 | `<Prefix1><Module><TcodeNo>` | `ZSD007` | ⚠ Numara **tcode'un kendi sırasıdır**, paket numarası değil — bkz. not altta. Cloud-ready değil |
+| 19 | Number Range | Z | — | SD | 10 | `<Prefix1><Module><PkgNo>_<Description>` | `ZSD001_INV` | **[K]** v2.3: `NR` eki kalktı, yerine açıklama (10 karakter sınırı yüzden en çok 3 harf). Eski `ZSD001_NR` (v2.0–2.2) ve `ZSD001NR` |
+| 20 | Transaction Code | Z | — | SD | 20 | `<Prefix1><Module><TcodeNo>` | `ZSD007` | **[P]** v2.3 bu satırı kılavuzdan çıkardı; kural bizde kaldı (2026-12-01 kararı) → [H14](NAMING_STANDARD_HISTORY.md#h14). ⚠ Numara **tcode'un kendi sırasıdır**, paket numarası değil — bkz. not altta. Cloud-ready değil |
 | 21 | Maintenance Table | Z | T | SD | 15 | `<Prefix1><Module><PkgNo>T` | `ZSD001T` | **[P]** Kılavuzda satırı yok |
 | 22 | Custom Field | Z | ZZ1_ | — | 30 | `<Prefix1><Prefix2><Description>` | `ZZ1_DESC` | Kurumsal kılavuzla eklendi |
 | 23 | Customizing Include (EEW*, CI_*) | Z | ZZ_ | — | 30 | `<Prefix1><Prefix2><Description>` | `ZZ_DESC` | Kurumsal kılavuzla eklendi |
@@ -259,6 +266,28 @@ gerçek ad sanılır, son ikisi ikame edilecek yeri belirsiz bırakır.
 | 40 | IDoc Segment Type | Z | Z1 | — | 27 | `Z1<Description>` | `Z1ORDER` | **[K!]** v2.2. Ad `Z1` ile başlar (sistem `Z2` tanımını üretir, elle değiştirilmez); kılavuz örneği `ZORDER` ama notu `Z1` diyor → [H13](NAMING_STANDARD_HISTORY.md#h13) |
 | 41 | View Cluster | Z | VC | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZFI001_VC_SIZE` | **[K]** v2.1 |
 | 42 | Logo | Z | LG | SD | 30 | `<Prefix1><Module><PkgNo>_<Prefix2>_<Description>` | `ZSD001_LG_INVOICE` | **[K]** v2.1. Form logosu (Smart Form / Adobe) |
+| 43 | Classic BAdI Impl. Class | Z | CL_IM | SD | 30 | `<Prefix1><Prefix2>_<Module><PkgNo>_<Description>` | `ZCL_IM_SD001_ORDER_CHECK` | **[K]** v2.3. Klasik BAdI'nin (SE19) implementasyon sınıfı; SE19'un önerdiği `ZCL_IM_<impl adı>` yerine bu kalıp. BAdI implementasyonu gibi genelde modül genel paketine girer (§2): `ZCL_IM_SD000_...` |
+
+> **[K] İsimlendirme istisnaları (v2.3, kılavuz 4.10).** Adını SAP'ın ya da bir SAP aracının
+> verdiği nesneler bu tabloya göre **denetlenmez**: kod incelemesi ve ATC bunları kural ihlali
+> saymaz, TS bunlar için kalıp üretmez.
+>
+> | Nesne | Ad kalıbı | Örnek | Neden |
+> |---|---|---|---|
+> | Custom Fields and Logic | `ZZ1_*` | `ZZ1_CLOSE_REASON` | SAP üretir (madde 22, 33) |
+> | Program (include) | `ZX*` | `ZXQEEU12` | CMOD exit include'u, adı SAP'tan (madde 32) |
+> | Her nesne tipi | `ZND*` | `ZND005_P_CFG` | NTT DATA iç araçları (kit araçları dahil, yukarıdaki not) |
+> | Class | `ZCL_*INFOTYPE*` | `ZCL_HRPA_INFOTYPE_9020` | SAP'ın ürettiği HR infotip sınıfı |
+> | Class | `ZCL*SWF*` | `ZCL_SWF_90200008` | SAP'ın ürettiği workflow sınıfı |
+> | Class | `Z*CL*HRP9*` | `Z_CL_IMP_HRP9_DATA` | HR PD infotip sınıfı |
+> | Data Definition (CDS) | `Z*SWFC*` | — | SAP'ın ürettiği workflow CDS view'ı |
+>
+> Kılavuzun aynı bölümdeki notu: enhancement implementasyonu (ENHO) `<PKG>_ENH_*`, içindeki BAdI
+> implementasyonu `<PKG>_IMP_*` (madde 24, 25); BAdI enhancement implementasyonunda kap adı olarak
+> `<PKG>_IMP_*` de kabul edilir.
+>
+> **PI/PO (kılavuz bölüm 5) bu dosyada yok** (2026-12-01 kararı): kitte PI/PO geliştiren rol yok →
+> [H14](NAMING_STANDARD_HISTORY.md#h14).
 
 ### 3.1 [P] Include Rol Suffix'leri (klasik program) — eklendi 2026-08-04
 

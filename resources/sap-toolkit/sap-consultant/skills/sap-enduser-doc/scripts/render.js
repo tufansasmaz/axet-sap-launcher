@@ -4,6 +4,11 @@
  *
  * Usage:
  *   node scripts/render.js work/document.md work/output.pdf [--logo path/to/logo.png] [--accent "#0a6ed1"]
+ *   node scripts/render.js work/document.md --diagrams work/word/diagrams
+ *
+ * --diagrams <dir> (2026-11-25): writes every Mermaid diagram as diagram-<n>.png into <dir>,
+ * n counting from 1 in document order, for the Word edition (scripts/to_word.py), where a
+ * Mermaid block cannot be drawn. Without an output .pdf it prints no PDF.
  *
  * Expects the Markdown to start with a frontmatter block:
  *   --- title / subtitle / customer / version / date / system / transaction / author ---
@@ -25,12 +30,14 @@ const { marked } = requireDep('marked'); // requires marked >= 13 (token-object 
 
 // ---------- CLI ----------
 const args = process.argv.slice(2);
-if (require.main === module && args.length < 2) {
-  console.error('Usage: node render.js <input.md> <output.pdf> [--logo file] [--accent "#hex"]');
+const diagramsDir = args.includes('--diagrams') ? path.resolve(args[args.indexOf('--diagrams') + 1]) : null;
+if (require.main === module && (args.length < 2 || (!diagramsDir && String(args[1]).startsWith('--')))) {
+  console.error('Usage: node render.js <input.md> <output.pdf> [--logo file] [--accent "#hex"]\n' +
+                '       node render.js <input.md> --diagrams <dir>');
   process.exit(1);
 }
 const mdPath = args[0] ? path.resolve(args[0]) : null;
-const pdfPath = args[1] ? path.resolve(args[1]) : null;
+const pdfPath = args[1] && !String(args[1]).startsWith('--') ? path.resolve(args[1]) : null;
 const logoPath = args.includes('--logo') ? path.resolve(args[args.indexOf('--logo') + 1]) : null;
 const accent = args.includes('--accent') ? args[args.indexOf('--accent') + 1] : null;
 
@@ -150,15 +157,19 @@ function renderMarkdown(body) {
 }
 
 // ---------- HTML shell ----------
-function buildHtml(meta, contentHtml, toc) {
+function buildHtml(meta, contentHtml, toc, pages) {
   const css = fs.readFileSync(cssPath, 'utf8');
   const accentOverride = accent ? `:root { --accent: ${accent}; }` : '';
-  const logoImg = resolvedLogo
-    ? `<img class="logo" src="file://${resolvedLogo}" alt="logo">` : '';
+  // One logo. The running page header already carries it (the cover page included), and a
+  // second copy on the cover read as a mistake (2026-11-13). The cover keeps its brand bar.
 
-  const tocHtml = toc.map(t =>
-    `<li class="${t.depth === 2 ? 'toc-l2' : ''}"><a href="#${t.id}">${t.text}</a></li>`
-  ).join('\n');
+  // Contents: a real one -- every entry a link to its heading, a dotted leader, the page.
+  const top = Math.min(2, ...toc.map(t => t.depth));
+  const tocHtml = toc.map((t, k) => {
+    const n = pages && pages[k] ? pages[k] : '';
+    return `<a class="toc-l${t.depth - top + 1}" href="#${t.id}"><span class="t">${t.text}</span>` +
+           `<span class="dots"></span><span class="n">${n}</span></a>`;
+  }).join('\n');
 
   // Prefer the locally installed mermaid (works in closed/VPN networks); fall
   // back to the CDN.
@@ -206,7 +217,6 @@ function buildHtml(meta, contentHtml, toc) {
 <section class="cover">
   <div>
     <div class="brand-bar"></div>
-    ${logoImg}
     <h1>${meta.title || meta.transaction || ''}</h1>
     <p class="subtitle">${meta.subtitle || 'Kullanıcı Dokümanı'}</p>
     <p class="customer">${meta.customer || ''}</p>
@@ -221,10 +231,10 @@ function buildHtml(meta, contentHtml, toc) {
   </table>
 </section>
 
-<section class="toc">
+<nav class="toc">
   <h2>İçindekiler</h2>
-  <ol>${tocHtml}</ol>
-</section>
+${tocHtml}
+</nav>
 
 ${contentHtml}
 
@@ -242,6 +252,67 @@ ${contentHtml}
 </script>
 </body>
 </html>`;
+}
+
+// ---------- Page numbers for the contents ----------
+// Print once, read where every heading landed from the PDF's bookmarks (Chromium writes them
+// from the headings, as plain PDF 1.4 objects: no PDF library needed), print again with the
+// numbers. They take no extra line, so the second pass lands exactly like the first.
+function utf16Title(hex) {
+  let out = '';
+  for (let i = 4; i + 3 < hex.length; i += 4) out += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16));
+  return out;
+}
+
+/** [{title, page}] in reading order, page 1-based; null when the file cannot be read that way. */
+function readOutlinePages(buf) {
+  try {
+    const txt = buf.toString('latin1');
+    const objs = new Map();
+    for (const m of txt.matchAll(/(\d+) 0 obj\s*([\s\S]*?)endobj/g)) objs.set(Number(m[1]), m[2]);
+    const cat = [...objs.values()].find(b => /\/Type \/Catalog/.test(b));
+    if (!cat) return null;
+    const order = [];
+    (function walk(n) {
+      const b = objs.get(n) || '';
+      if (/\/Type \/Pages/.test(b)) {
+        const kids = (b.match(/\/Kids \[([^\]]*)\]/) || [])[1] || '';
+        for (const k of kids.matchAll(/(\d+) 0 R/g)) walk(Number(k[1]));
+      } else order.push(n);
+    })(Number((cat.match(/\/Pages (\d+) 0 R/) || [])[1]));
+    const pageOf = new Map(order.map((n, i) => [n, i + 1]));
+    const out = [];
+    function walkOutline(first) {
+      for (let cur = first; cur; ) {
+        const b = objs.get(cur) || '';
+        const t = (b.match(/\/Title <([0-9A-Fa-f]+)>/) || [])[1];
+        const d = (b.match(/\/Dest \[(\d+) 0 R/) || [])[1];
+        if (t && d && pageOf.has(Number(d))) out.push({ title: utf16Title(t), page: pageOf.get(Number(d)) });
+        const child = (b.match(/\/First (\d+) 0 R/) || [])[1];
+        if (child) walkOutline(Number(child));
+        cur = Number((b.match(/\/Next (\d+) 0 R/) || [])[1]) || 0;
+      }
+    }
+    const root = objs.get(Number((cat.match(/\/Outlines (\d+) 0 R/) || [])[1])) || '';
+    walkOutline(Number((root.match(/\/First (\d+) 0 R/) || [])[1]) || 0);
+    return out.length ? out : null;
+  } catch (_) { return null; }
+}
+
+/** One page number per contents entry, matched to the bookmarks by text, in order. null if any
+ *  entry goes unmatched: a wrong number is worse than none. */
+function matchPages(toc, marks) {
+  const norm = t => t.replace(/\s+/g, ' ').trim().toLowerCase();
+  const pages = [];
+  let j = 0;
+  for (const t of toc) {
+    const want = norm(t.text);
+    while (j < marks.length && !norm(marks[j].title).startsWith(want)) j++;
+    if (j === marks.length) return null;
+    pages.push(marks[j].page);
+    j++;
+  }
+  return pages;
 }
 
 // ---------- Main ----------
@@ -262,17 +333,30 @@ async function main() {
   const { meta, body } = parseFrontmatter(raw);
   meta.title = resolveCoverTitle(meta);
   const { html: contentHtml, toc } = renderMarkdown(body);
-  const fullHtml = buildHtml(meta, contentHtml, toc);
 
   // Write HTML next to the md so relative image paths (shots/...) resolve.
   const htmlPath = mdPath.replace(/\.md$/, '.render.html');
-  fs.writeFileSync(htmlPath, fullHtml, 'utf8');
 
   const browser = await chromium.launch({ executablePath });
-  const page = await browser.newPage();
-  await page.goto('file://' + htmlPath, { waitUntil: 'networkidle' });
-  await page.waitForFunction('window.__mermaidDone === true', { timeout: 30000 });
-  await page.waitForTimeout(300); // settle fonts/layout
+  const page = await browser.newPage({ deviceScaleFactor: 2 });  // sharp diagram PNGs for Word
+  async function load(pages) {
+    fs.writeFileSync(htmlPath, buildHtml(meta, contentHtml, toc, pages), 'utf8');
+    await page.goto('file://' + htmlPath, { waitUntil: 'networkidle' });
+    await page.waitForFunction('window.__mermaidDone === true', { timeout: 30000 });
+    await page.waitForTimeout(300); // settle fonts/layout
+  }
+  await load(null);
+
+  if (diagramsDir) {
+    fs.mkdirSync(diagramsDir, { recursive: true });
+    const blocks = await page.$$('pre.mermaid');
+    for (let i = 0; i < blocks.length; i++) {
+      const svg = (await blocks[i].$('svg')) || blocks[i];
+      await svg.screenshot({ path: path.join(diagramsDir, `diagram-${i + 1}.png`), scale: 'device' });
+    }
+    console.log(`${blocks.length} diagram(s) written to`, diagramsDir);
+    if (!pdfPath) { await browser.close(); return; }
+  }
 
   const headerLogo = logoDataUri();
   const headerTemplate = `
@@ -288,15 +372,26 @@ async function main() {
       <span>Sayfa <span class="pageNumber"></span> / <span class="totalPages"></span></span>
     </div>`;
 
-  await page.pdf({
+  const pdfOptions = {
     path: pdfPath,
     format: 'A4',
     printBackground: true,
     displayHeaderFooter: true,
+    outline: true,   // bookmarks = the headings: where the contents' page numbers come from
+    tagged: true,
     headerTemplate,
     footerTemplate,
     margin: { top: '24mm', bottom: '18mm', left: '14mm', right: '14mm' },
-  });
+  };
+  await page.pdf(pdfOptions);
+  const marks = readOutlinePages(fs.readFileSync(pdfPath));
+  const pages = marks && toc.length ? matchPages(toc, marks) : null;
+  if (pages) {
+    await load(pages);
+    await page.pdf(pdfOptions);
+  } else if (toc.length) {
+    console.warn('NOTE: page numbers could not be read from the PDF; the contents has links but no numbers.');
+  }
 
   await browser.close();
   console.log('PDF written to', pdfPath);
@@ -306,4 +401,4 @@ if (require.main === module) {
   main().catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { parseFrontmatter, renderMarkdown, buildHtml, resolveCoverTitle };
+module.exports = { parseFrontmatter, renderMarkdown, buildHtml, resolveCoverTitle, readOutlinePages, matchPages };

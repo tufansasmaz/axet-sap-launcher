@@ -23,8 +23,8 @@ bound to `$record.IS_HEADER.TERMS_EN` then prints empty, and no error is raised.
 
 ## The generator: `ZND_FM_ADOBE_CTX` (`$TMP`, function group `ZND_FG_AUTO_GEN`, RFC)
 
-Same signature as `ZND_FM_ADOBE_GEN`, so `generate_adobe.py` calls it through `--fm-name`.
-Only the modes `STATUS` (dry run) and `SYNC_CONTEXT` exist; the default is `STATUS`.
+Same signature as `ZND_FM_ADOBE_GEN`, so the engine's `adt_generate_adobe` calls it through
+`fm_name`. Only the modes `STATUS` (dry run) and `SYNC_CONTEXT` exist; the default is `STATUS`.
 
 1. `CL_FP_WB_FORM=>LOAD` in write mode (no delayed loading).
 2. For each node named in `param1` / `param2` (a structure or a loop) it calls `REFRESH`
@@ -35,30 +35,23 @@ Only the modes `STATUS` (dry run) and `SYNC_CONTEXT` exist; the default is `STAT
 
 ## Install (once per system; say it writes to `$TMP`; never on PRD/QA)
 
-The default FM is installed automatically, this one is not:
-
-```
-python <skills>/screen-gen/scripts/bootstrap_fm.py \
-  --source-file bootstrap/ZND_FM_ADOBE_CTX.func.abap --fm-name ZND_FM_ADOBE_CTX \
-  --fg-name ZND_FG_AUTO_GEN --description "Adobe form context refresh (RFC)" --cwd <project>
-```
+Like the default FM it is installed on first use (a DEV connection only), or ahead of time with
+`py <ADT>/adt_call.py adt_generate_adobe '{"mode": "INSTALL"}'`; `CHECK` shows whether it is there.
 
 ## Use
 
-`--param1` / `--param2` name the context nodes to refresh. The CLI wants `NAME:DDIC_TYPE`; this
-FM uses only the name, so the type after the colon is not read.
+`param1_name` / `param2_name` name the context nodes to refresh. This FM uses only the name, so
+a `param*_type` is not needed and not read.
 
-```
+```bash
 # 1) dry run - lists the new fields, saves nothing
-python scripts/generate_adobe.py --form <FORM> --mode STATUS --fm-name ZND_FM_ADOBE_CTX \
-    --param1 IS_HEADER:<TYPE> --param2 IT_ITEMS:<TYPE> --cwd <project>
+py <ADT>/adt_call.py adt_generate_adobe '{"form": "<FORM>", "mode": "STATUS", "fm_name": "ZND_FM_ADOBE_CTX", "param1_name": "IS_HEADER", "param2_name": "IT_ITEMS"}'
 # 2) real run - the form must NOT be open in SFP
-python scripts/generate_adobe.py --form <FORM> --mode SYNC_CONTEXT --fm-name ZND_FM_ADOBE_CTX \
-    --param1 IS_HEADER:<TYPE> --param2 IT_ITEMS:<TYPE> --transport <REQUEST> --cwd <project>
-# 3) verify
-python scripts/generate_adobe.py --form <FORM> --mode GET_CONTEXT --cwd <project>   # new fields listed
-python scripts/generate_adobe.py --form <FORM> --mode STATUS --cwd <project>        # state A
-python scripts/generate_adobe.py --form <FORM> --mode GET_LAYOUT --layout-file out.xdp --cwd <project>  # layout unchanged
+py <ADT>/adt_call.py adt_generate_adobe '{"form": "<FORM>", "mode": "SYNC_CONTEXT", "fm_name": "ZND_FM_ADOBE_CTX", "param1_name": "IS_HEADER", "param2_name": "IT_ITEMS", "transport": "<REQUEST>"}'
+# 3) verify: new fields listed, state A, layout unchanged
+py <ADT>/adt_call.py adt_generate_adobe '{"form": "<FORM>", "mode": "GET_CONTEXT"}'
+py <ADT>/adt_call.py adt_generate_adobe '{"form": "<FORM>", "mode": "STATUS"}'
+py <ADT>/adt_call.py adt_generate_adobe '{"form": "<FORM>", "mode": "GET_LAYOUT", "layout_out": "work/out.xdp"}'
 ```
 
 Order: push the DDIC change, activate the structure, refresh the context, then upload the layout

@@ -21,6 +21,14 @@
    "asbuilt": {
     "tr": "Teknik Doküman (As-Built)",
     "en": "Technical Documentation (As-Built)"
+   },
+   "test": {
+    "tr": "Test Dokümanı",
+    "en": "Test Document"
+   },
+   "userguide": {
+    "tr": "Kullanıcı Dokümanı",
+    "en": "User Guide"
    }
   },
   "toc_title": {
@@ -103,6 +111,14 @@
     [
      "FS No",
      "FS No"
+    ],
+    [
+     "Geliştirme No",
+     "Development ID"
+    ],
+    [
+     "Jira No",
+     "Jira ID"
     ],
     [
      "Geliştirme Başlığı",
@@ -211,6 +227,30 @@
     [
      "Taslak",
      "Draft"
+    ],
+    [
+     "Kapsam Düzeyi",
+     "Scope Level"
+    ],
+    [
+     "FR / BR",
+     "FR / BR"
+    ],
+    [
+     "Veri Öğesi",
+     "Data Element"
+    ],
+    [
+     "Zorunlu",
+     "Required"
+    ],
+    [
+     "Varsayılan",
+     "Default"
+    ],
+    [
+     "Kapsam dışı bölümler",
+     "Out of scope sections"
     ]
    ]
   },
@@ -238,8 +278,8 @@
      "Clean Core Assessment"
     ],
     [
-     "Clean Core profili",
-     "Clean Core profile"
+     "Standart nesne kuralı",
+     "Standard object rule"
     ],
     [
      "Varsayımlar",
@@ -536,6 +576,102 @@
     [
      "Önem",
      "Severity"
+    ],
+    [
+     "Alan",
+     "Field"
+    ],
+    [
+     "Değer",
+     "Value"
+    ],
+    [
+     "Geliştirme No",
+     "Development ID"
+    ],
+    [
+     "Jira No",
+     "Jira ID"
+    ],
+    [
+     "Kapsam Düzeyi",
+     "Scope Level"
+    ],
+    [
+     "basit",
+     "simple"
+    ],
+    [
+     "orta",
+     "medium"
+    ],
+    [
+     "karmaşık",
+     "complex"
+    ],
+    [
+     "Karar",
+     "Decision"
+    ],
+    [
+     "FR / BR",
+     "FR / BR"
+    ],
+    [
+     "No",
+     "No"
+    ],
+    [
+     "Tip",
+     "Type"
+    ],
+    [
+     "Kaynak",
+     "Source"
+    ],
+    [
+     "Hedef",
+     "Target"
+    ],
+    [
+     "Kural",
+     "Rule"
+    ],
+    [
+     "Yetki Nesnesi",
+     "Authorization Object"
+    ],
+    [
+     "Kontrol Noktası",
+     "Check Point"
+    ],
+    [
+     "Konu",
+     "Topic"
+    ],
+    [
+     "Adım",
+     "Step"
+    ],
+    [
+     "Sorumlu",
+     "Owner"
+    ],
+    [
+     "Kim karar verir",
+     "Who decides"
+    ],
+    [
+     "Yer",
+     "Place"
+    ],
+    [
+     "Kapsam dışı bölümler",
+     "Out of scope sections"
+    ],
+    [
+     "Karar bekleyen nokta yok.",
+     "No point awaits a decision."
     ]
    ]
   },
@@ -882,6 +1018,10 @@
     [
      "Kapsam Dışı Bağımlılıklar",
      "Out-of-Scope Dependencies"
+    ],
+    [
+     "Kapsam dışı bölümler",
+     "Out of scope sections"
     ],
     [
      "Açık Konular",
@@ -1318,6 +1458,10 @@
      "Readability"
     ],
     [
+     "Uzunluk",
+     "Length"
+    ],
+    [
      "Bulgular",
      "Findings"
     ],
@@ -1477,6 +1621,641 @@
     [
      "hiçbir sınır kaydedilmedi — bu, her şeyin kontrol edildiği anlamına gelmez",
      "no limit was recorded — that does not mean everything was checked"
+    ]
+   ]
+  },
+  "test": {
+   "title": "Test document (abap-unit-test, process-test: scripts/test_report.py)",
+   "rows": [
+    [
+     "Test Dokümanı",
+     "Test Document"
+    ],
+    [
+     "Doküman Kontrolü",
+     "Document Control"
+    ],
+    [
+     "Test Kapsamı",
+     "Test Scope"
+    ],
+    [
+     "Test Ortamı",
+     "Test Environment"
+    ],
+    [
+     "Test Vakaları",
+     "Test Cases"
+    ],
+    [
+     "Teknik Test Sonuçları",
+     "Technical Test Results"
+    ],
+    [
+     "Süreç Testi Adımları ve Kanıtlar",
+     "Process Test Steps and Evidence"
+    ],
+    [
+     "Bulgular",
+     "Findings"
+    ],
+    [
+     "Değerlendirme",
+     "Assessment"
+    ],
+    [
+     "Onay",
+     "Approval"
+    ],
+    [
+     "Vaka No",
+     "Case ID"
+    ],
+    [
+     "Referans",
+     "Reference"
+    ],
+    [
+     "Açıklama",
+     "Description"
+    ],
+    [
+     "Beklenen Sonuç",
+     "Expected Result"
+    ],
+    [
+     "Gerçekleşen Sonuç",
+     "Actual Result"
+    ],
+    [
+     "Durum",
+     "Status"
+    ],
+    [
+     "Kanıt",
+     "Evidence"
+    ],
+    [
+     "Adım",
+     "Step"
+    ],
+    [
+     "İşlem",
+     "Action"
+    ],
+    [
+     "Girilen Değer",
+     "Input"
+    ],
+    [
+     "Test Sınıfı / Yöntem",
+     "Test Class / Method"
+    ],
+    [
+     "Kapsam",
+     "Coverage"
+    ],
+    [
+     "Sistem",
+     "System"
+    ],
+    [
+     "İstemci",
+     "Client"
+    ],
+    [
+     "Nesne",
+     "Object"
+    ],
+    [
+     "Transport",
+     "Transport"
+    ],
+    [
+     "Test Eden",
+     "Tested By"
+    ],
+    [
+     "Tarih",
+     "Date"
+    ],
+    [
+     "Ad Soyad",
+     "Name"
+    ],
+    [
+     "Rol",
+     "Role"
+    ],
+    [
+     "İmza",
+     "Signature"
+    ],
+    [
+     "GEÇTİ",
+     "PASSED"
+    ],
+    [
+     "KALDI",
+     "FAILED"
+    ],
+    [
+     "ENGELLENDİ",
+     "BLOCKED"
+    ],
+    [
+     "ÇALIŞTIRILMADI",
+     "NOT RUN"
+    ],
+    [
+     "Oluşturulan belge",
+     "Document created"
+    ],
+    [
+     "Toplam",
+     "Total"
+    ],
+    [
+     "Test Verisi",
+     "Test Data"
+    ],
+    [
+     "Ön Koşul",
+     "Precondition"
+    ],
+    [
+     "Belge No",
+     "Document No"
+    ],
+    [
+     "Nasıl Oluşturuldu",
+     "How Created"
+    ],
+    [
+     "Onaylayan",
+     "Approved By"
+    ],
+    [
+     "Kullanan Vakalar",
+     "Used By Cases"
+    ],
+    [
+     "Testi Olmayan Gereksinimler",
+     "Requirements Without a Test"
+    ],
+    [
+     "Gereksinim",
+     "Requirement"
+    ],
+    [
+     "Testte oluşturuldu",
+     "Created for the test"
+    ],
+    [
+     "Var olan",
+     "Existing"
+    ]
+   ]
+  },
+  "sf_mapping": {
+   "title": "SuccessFactors EC to HCM mapping (sf-hcm-integration: scripts/sf_mapping.py)",
+   "rows": [
+    [
+     "SuccessFactors EC → HCM Eşleme",
+     "SuccessFactors EC → HCM Mapping"
+    ],
+    [
+     "Bu belge sistem okunarak üretildi; sisteme hiçbir şey yazılmadı.",
+     "This document was produced by reading the system; nothing was written to it."
+    ],
+    [
+     "Sistem",
+     "System"
+    ],
+    [
+     "Tarih",
+     "Date"
+    ],
+    [
+     "Ülke",
+     "Country"
+    ],
+    [
+     "Replikasyon Kurulumu",
+     "Replication Setup"
+    ],
+    [
+     "Bilgi Tipleri",
+     "Infotypes"
+    ],
+    [
+     "Kod Değeri Eşlemesi",
+     "Code Value Mapping"
+    ],
+    [
+     "Anahtar Eşlemesi",
+     "Key Mapping"
+    ],
+    [
+     "Müşteri Alan Eşlemesi",
+     "Customer Field Mapping"
+    ],
+    [
+     "Ücret ve Tarih Eşlemesi",
+     "Pay and Date Mapping"
+    ],
+    [
+     "Ülkeye Özgü Alanlar",
+     "Country-Specific Fields"
+    ],
+    [
+     "Projenin Dolduracakları",
+     "What the Project Fills"
+    ],
+    [
+     "Hatalar",
+     "Errors"
+    ],
+    [
+     "Değer",
+     "Value"
+    ],
+    [
+     "Tablo",
+     "Table"
+    ],
+    [
+     "EC kod listesi",
+     "EC code list"
+    ],
+    [
+     "Eşleme biçimi",
+     "Mapping mode"
+    ],
+    [
+     "HCM alanı",
+     "HCM field"
+    ],
+    [
+     "SAP satırı",
+     "SAP rows"
+    ],
+    [
+     "Müşteri satırı",
+     "Customer rows"
+    ],
+    [
+     "Durum",
+     "Status"
+    ],
+    [
+     "EC tarafı",
+     "EC side"
+    ],
+    [
+     "Kanıt",
+     "Evidence"
+    ],
+    [
+     "SAP'nin",
+     "SAP's"
+    ],
+    [
+     "dolu",
+     "filled"
+    ],
+    [
+     "DOLDURULACAK",
+     "TO FILL"
+    ],
+    [
+     "aynen alınır",
+     "taken as is"
+    ],
+    [
+     "doldurulmazsa aynen alınır",
+     "taken as is unless filled"
+    ],
+    [
+     "boş",
+     "empty"
+    ],
+    [
+     "kit okumadı",
+     "not read by the kit"
+    ],
+    [
+     "filtre yok: her ülke",
+     "no filter: every country"
+    ],
+    [
+     "{0} → {1} (biçim {2}): müşteri satırı yok. Satır yoksa: {3}.",
+     "{0} → {1} (mode {2}): no customer row. Without one: {3}."
+    ],
+    [
+     "{0} boş ({1} → {2}). Satır yoksa: {3}.",
+     "{0} is empty ({1} → {2}). Without a row: {3}."
+    ],
+    [
+     "çalışana bir hata iletisi yazılır, alan boş kalır",
+     "an error message is collected for the employee and the field stays empty"
+    ],
+    [
+     "MASSG boş kalır (neden aktarılmaz)",
+     "MASSG stays empty (the reason is not replicated)"
+    ],
+    [
+     "EC değeri bir ileti ile aynen alınır",
+     "the EC value is taken as it is, with a message"
+    ],
+    [
+     "WERKS boş kalır ve HRSFEC_SERVICES 094 hatası verilir",
+     "WERKS stays empty and error HRSFEC_SERVICES 094 is raised"
+    ],
+    [
+     "'*' satırı, o da yoksa EC şirket kimliği (en çok 4 karakter) aynen alınır",
+     "the row '*', else the EC company ID (at most 4 characters) is taken as it is"
+    ],
+    [
+     "kit bunu okumadı",
+     "not read by the kit"
+    ],
+    [
+     "SAP'nin tablosu",
+     "SAP's table"
+    ],
+    [
+     "SAP'nin tablosu, yoksa EC değeri aynen",
+     "SAP's table, else the EC value as it is"
+    ],
+    [
+     "müşterinin tablosu",
+     "the customer's table"
+    ],
+    [
+     "müşterinin tablosu, yoksa EC değeri aynen",
+     "the customer's table, else the EC value as it is"
+    ],
+    [
+     "EC değeri aynen",
+     "the EC value as it is"
+    ],
+    [
+     "biçimi müşteri değiştirdi",
+     "mode changed by the customer"
+    ],
+    [
+     "EC düğümü",
+     "EC node"
+    ],
+    [
+     "Bilgi tipi",
+     "Infotype"
+    ],
+    [
+     "desteklenen bilgi tipleri",
+     "supported infotypes"
+    ],
+    [
+     "müşterinin eklediği bilgi tipleri",
+     "infotypes added by the customer"
+    ],
+    [
+     "replikasyonun dokunmadığı bilgi tipi / alt tipler",
+     "infotypes / subtypes the replication leaves alone"
+    ],
+    [
+     "müşteri alanının yazılabileceği bilgi tipleri",
+     "the infotypes a customer field may be written to"
+    ],
+    [
+     "ilk işe giriş tarihi",
+     "the first hire date"
+    ],
+    [
+     "Bakımı yapılmış satırlarda hata yok.",
+     "No error in the maintained rows."
+    ]
+   ]
+  },
+  "hr": {
+   "title": "HR section set (hr_sections.json: FS, BBP and test documents of an HR module)",
+   "rows": [
+    [
+     "Organizasyon Yapısı (PA / OM)",
+     "Organizational Structure (PA / OM)"
+    ],
+    [
+     "Bilgi Tipleri ve Ekranlar",
+     "Infotypes and Screens"
+    ],
+    [
+     "Personel İşlemleri",
+     "Personnel Actions"
+    ],
+    [
+     "Özellikler (Features)",
+     "Features"
+    ],
+    [
+     "Zaman Yönetimi",
+     "Time Management"
+    ],
+    [
+     "Bordro Şeması ve Kuralları",
+     "Payroll Schema and Rules"
+    ],
+    [
+     "Ücret Türleri",
+     "Wage Types"
+    ],
+    [
+     "Yasal Gereklilikler",
+     "Legal Requirements"
+    ],
+    [
+     "HR Yetkileri",
+     "HR Authorizations"
+    ],
+    [
+     "SuccessFactors Entegrasyonu",
+     "SuccessFactors Integration"
+    ],
+    [
+     "Unsur",
+     "Element"
+    ],
+    [
+     "Kod",
+     "Code"
+    ],
+    [
+     "Açıklama",
+     "Description"
+    ],
+    [
+     "Bilgi Tipi",
+     "Infotype"
+    ],
+    [
+     "Alt Tip",
+     "Subtype"
+    ],
+    [
+     "Zaman Kısıtı",
+     "Time Constraint"
+    ],
+    [
+     "Okuma / Yazma",
+     "Read / Write"
+    ],
+    [
+     "Alanlar",
+     "Fields"
+    ],
+    [
+     "Ekran Kontrolü",
+     "Screen Control"
+    ],
+    [
+     "İşlem",
+     "Action"
+    ],
+    [
+     "İşlem Nedeni",
+     "Action Reason"
+    ],
+    [
+     "Bilgi Grubu",
+     "Infogroup"
+    ],
+    [
+     "Statü",
+     "Employment Status"
+    ],
+    [
+     "Tetikleyen",
+     "Triggered By"
+    ],
+    [
+     "Özellik",
+     "Feature"
+    ],
+    [
+     "Amaç",
+     "Purpose"
+    ],
+    [
+     "Karar Alanları",
+     "Decision Fields"
+    ],
+    [
+     "Dönen Değer",
+     "Return Value"
+    ],
+    [
+     "Değişiklik",
+     "Change"
+    ],
+    [
+     "Nesne",
+     "Object"
+    ],
+    [
+     "Kural / Etki",
+     "Rule / Effect"
+    ],
+    [
+     "Şema",
+     "Schema"
+    ],
+    [
+     "Satır",
+     "Line"
+    ],
+    [
+     "Fonksiyon / Kural",
+     "Function / Rule"
+    ],
+    [
+     "Gerekçe",
+     "Rationale"
+    ],
+    [
+     "Ücret Türü",
+     "Wage Type"
+    ],
+    [
+     "Metin",
+     "Text"
+    ],
+    [
+     "Bilgi Tipi İzni",
+     "Infotype Permissibility"
+    ],
+    [
+     "İşleme Sınıfları",
+     "Processing Classes"
+    ],
+    [
+     "Kümülasyon",
+     "Cumulation"
+    ],
+    [
+     "Değerleme",
+     "Valuation"
+    ],
+    [
+     "Konu",
+     "Topic"
+    ],
+    [
+     "Yasal Dayanak",
+     "Legal Basis"
+    ],
+    [
+     "Tablo / Sabit",
+     "Table / Constant"
+    ],
+    [
+     "Geçerlilik",
+     "Effective Date"
+    ],
+    [
+     "Teyit Eden",
+     "Confirmed By"
+    ],
+    [
+     "Rol",
+     "Role"
+    ],
+    [
+     "Yetki Nesnesi",
+     "Authorization Object"
+    ],
+    [
+     "Alan",
+     "Field"
+    ],
+    [
+     "Değer",
+     "Value"
+    ],
+    [
+     "EC Tarafı",
+     "EC Side"
+    ],
+    [
+     "HCM Alanı",
+     "HCM Field"
+    ],
+    [
+     "Eşleme",
+     "Mapping"
+    ],
+    [
+     "Sahibi",
+     "Owner"
     ]
    ]
   }

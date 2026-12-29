@@ -69,10 +69,25 @@ def require_dev_tier(cwd: str | Path) -> None:
                 "yalnız DEV sisteminde yapılır. QA/PRD'ye transport taşır.")
 
 
+def write_refusal(cwd: str | Path, what: str) -> str | None:
+    """Yukarı akış betiklerinin SAP'a gitmeden önce sorduğu kapı (2026-12-28 kit).
+
+    NTT Studio'da bir string döndürmüyor: kademe DEV değilse `call_rfc` ile AYNI
+    biçimde çıkıyor (`REFUSED [GR_TIER]`, çıkış 2), betik dönüş değerini nasıl
+    işlerse işlesin. DEV ise None; asıl kapı yine `call_rfc` ve onaylı sunucu.
+    """
+    del what
+    require_dev_tier(cwd)
+    return None
+
+
 def call_rfc(
     cwd: str | Path, fm_name: str, params: dict[str, Any], timeout: int = 120,
-    source_file: str = "",
+    source_file: str = "", write: bool = True,
 ) -> dict[str, Any]:
+    # `write` (2026-12-28 kit) yukarı akışta okuma çağrılarını kapıdan muaf tutuyordu. Burada
+    # muafiyet yok: her çağrı onaylı sunucudan geçer, okuyan FM'i sunucunun izin listesi bilir.
+    del write
     require_dev_tier(cwd)
     token = os.environ.get("ABAP_HTTP_TOKEN", "")
     if not token:

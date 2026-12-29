@@ -24,13 +24,17 @@ standard, and you report findings; you never silently rewrite the document.
 
 ## Inputs
 
+**A Word or Excel document** (an FS, a TS, an analysis file) is read with `py <SCRIPTS>/doc_text.py "<file>" --out work/okunan/<name>.txt`, then the `.txt`: it also reads what Word embeds (HTML screen mock-ups, Excel field lists) that other readers drop; `--list` names them.
+
 - The FS or TS (Markdown, text, or PDF — extract PDFs with the fs/ts-generator
   `extract_pdf.js` script from the sibling skill's scripts directory).
 - The project brief (`CLAUDE.md`, auto-loaded) — the authority for project facts.
 - If available, the original requirement inputs (analysis notes) — enables grounding
   checks; without them, say plainly that grounding could only be partially verified.
-- For TS naming checks: `../ts-generator/references/NAMING_STANDARD.md` (installed
-  alongside this skill; in the NTT cache under the same plugins tree).
+- For TS naming checks: `NAMING_STANDARD.md` of the `sap-consultant` plugin's
+  `ts-generator` skill. Installed copy:
+  `<PLUGIN_ROOT>/../sap-consultant/skills/ts-generator/references/NAMING_STANDARD.md`
+  (`PLUGIN_ROOT`: the block at the top).
 
 ## Review dimensions
 
@@ -77,8 +81,10 @@ Work through ALL of these; every failure becomes a finding with a location:
    an Engelleyici.
 7. **Clean Core (TS)** — judged against the **brief's Clean Core profile** (front
    matter `clean_core:`; the rules are in the `clean-core` skill's
-   `references/PROFILES.md`, read them there). §1.3 names the profile and it is the
-   brief's — a TS written for another profile, or naming none, is an Engelleyici.
+   `references/PROFILES.md`, read them there). §1.3 opens with the
+   sentence that file gives for the brief's profile — another profile's rule, or none, is
+   an Engelleyici. So is the profile's **name** (`s4-legacy` …) anywhere in an FS or a TS:
+   it is the kit's own word and the document goes to the customer.
    Extensibility level justified per Gap; a technique the profile's row forbids is an
    Engelleyici (Level 4, a report, a Dynpro or a classic transport on `public`; a
    modification or implicit enhancement anywhere); where the profile asks for a
@@ -117,6 +123,19 @@ Work through ALL of these; every failure becomes a finding with a location:
    two different things). A required field left `Açık`, or an `Öneri` value, belongs on
    the TS's decision list — missing there is an Uyarı. A sample payload or an endpoint
    that carries a real password, token or customer personal data is an Engelleyici.
+11. **Uzunluk** — the page budget and the shortness rules, all in
+   `../ts-generator/references/SPEC_LENGTH.md` (read them there, they are not restated
+   here). Run `spec_length.py check` from the ts-generator skill's scripts on the document
+   and its render (`--fs` with the FS when reviewing a TS) and turn its output into
+   findings: over the scope's budget → Uyarı naming the longest sections it lists (say
+   whether it counted with Word, the PDF or an estimate); a section left out but missing
+   from the one `Kapsam dışı bölümler:` line, or a section "closed in one sentence"
+   instead → Uyarı; an always-written section left out → Engelleyici; a TS that copies FS
+   requirement/rule text instead of citing FR/BR → Uyarı (it will be wrong after the
+   first FS change); a boilerplate paragraph → Öneri. **Never** suggest meeting the
+   budget by dropping an object, a message, a test or an open point — suggest what to
+   shorten. A document written to the brief's `doc_template:` is judged on its own
+   headings; the budget and the content rules still apply.
 
 ## Output format (STRICT)
 
@@ -142,6 +161,12 @@ Never paste or rewrite the document. Produce exactly:
    the accepted fixes to the document, re-run the generator's self-check, and report
    the delta. Never apply fixes unasked.
 
+The report lives in the chat. When the person asks to keep it, write it beside the reviewed
+document, in the `FS/` or `TS/` folder (`<Type>/<Module>/<development>/`) of the project's one docs layout
+([`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)), as `<document stem> - Review.md`
+(the file name is the layout's, English; the report inside stays in the document's language): `py <this skill>/scripts/docs_layout.py dir --type FS
+--from <the reviewed document>` prints the folder (exit 2 = no ID found: ask).
+
 ## Hard rules
 
 - Same bar for human-written and AI-written documents — never soften a finding
@@ -155,7 +180,7 @@ Never paste or rewrite the document. Produce exactly:
 
 ## References
 
-- `../ts-generator/references/NAMING_STANDARD.md` — binding naming formulas (TS)
+- `NAMING_STANDARD.md` (path under "Inputs") — binding naming formulas (TS)
 - The `fs-generator` / `ts-generator` skills — the authoring counterparts; their
   self-checks are the first line of defence, this review is the independent second
 - The `clean-core` skill — verify SAP object release status when in doubt

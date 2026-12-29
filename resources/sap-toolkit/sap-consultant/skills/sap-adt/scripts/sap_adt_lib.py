@@ -3,6 +3,7 @@
 SAP ADT API Library
 Common functions for SAP ADT (ABAP Development Tools) API operations
 """
+import html
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -14,8 +15,10 @@ import sys
 from pathlib import Path
 from typing import Optional, Dict, Any
 from xml.sax.saxutils import escape as xml_escape
+from urllib.parse import quote, unquote
 from urllib3.exceptions import InsecureRequestWarning
 from dotenv import load_dotenv
+from object_types import adt_name
 
 # Ensure scripts directory is in path for imports
 _scripts_dir = Path(__file__).parent
@@ -55,6 +58,27 @@ if os.getenv('ADT_SAP_SSL_VERIFY', 'false').lower() not in ('true', '1', 'yes'):
 # =============================================================================
 # Custom Exception Classes
 # =============================================================================
+
+
+def _sap_said(text):
+    """SAP's own words in an ADT exception body: ' SAP said: <message> (<MSGID><MSGNO>)'.
+
+    Empty when the body carries neither. The activation errors used to drop the body
+    (a 400 pre-audit said only "HTTP 400"), and the lock texts were the kit's guess with
+    no trace of what SAP had answered (NR4, 2026-12-15: "second LIVE session" with SM12
+    empty) -- so a wrong guess could not be told from a right one.
+    """
+    text = text or ''
+    own = re.search(r'<message[^>]*>([^<]+)</message>', text)
+    # Both spellings occur: T100KEY-MSGID/-MSGNO, and T100KEY-ID/-NO on an editor
+    # lock (EU510, NS4 2026-12-15).
+    msg_id = re.search(r'<entry key=["\']T100KEY-(?:MSG)?ID["\']>([^<]*)</entry>', text)
+    msg_no = re.search(r'<entry key=["\']T100KEY-(?:MSG)?NO["\']>([^<]*)</entry>', text)
+    key = ''.join(x.group(1).strip() for x in (msg_id, msg_no) if x)
+    if not own and not key:
+        return ''
+    return (' SAP said: ' + (own.group(1).strip() if own else '(no message text)')
+            + (' (%s)' % key if key else ' (no T100 key)'))
 
 
 def _adt_reason(response):
@@ -113,6 +137,43 @@ def adt_reason_from_text(body: str) -> str:
     return ' '.join(text.split())[:300]
 
 
+def _no_resend_retry_class():
+    """urllib3's Retry, minus one case: a request that reached SAP and then timed out
+    waiting for the answer is never sent again (2026-11-25).
+
+    `total=3` with POST/PUT allowed resent a read timeout three times. An ATC run on a
+    package takes longer than the 60 s default, so every ATC was started four times on
+    SAP, held the project's one session for four minutes (every other call meanwhile got
+    sap_session_busy) and failed anyway. For a write it is worse: the first attempt may
+    have saved. A connect failure (nothing sent) and 429/502/503/504 are still retried.
+
+    A connection that drops is sent again, because a stale keep-alive looks the same -- but
+    not the POST that creates a transport request (2026-12-23): SAP may have made it, and
+    every repeat is one more request. DDIC creates may repeat: a name exists only once."""
+    from urllib3.exceptions import ProtocolError, ReadTimeoutError
+    from urllib3.util.retry import Retry
+
+    class NoResendAfterTimeout(Retry):
+        def increment(self, method=None, url=None, response=None, error=None,
+                      _pool=None, _stacktrace=None):
+            if isinstance(error, ReadTimeoutError):
+                raise error
+            if (isinstance(error, ProtocolError) and str(method).upper() == 'POST'
+                    and str(url).split('?')[0].endswith(('/cts/transportrequests', '/cts/transports'))):
+                raise error
+            return super().increment(method, url, response=response, error=error,
+                                     _pool=_pool, _stacktrace=_stacktrace)
+
+    return NoResendAfterTimeout
+
+
+_NoResendAfterTimeout = _no_resend_retry_class()
+
+
+# Source URLs whose PUT goes without If-Match: see set_object_source().
+DDIC_SOURCE_NO_ETAG = re.compile(r"/sap/bc/adt/ddic/(?:tables|structures)/[^/]+/source/main$")
+
+
 class SAPADTError(Exception):
     """Base exception for all SAP ADT errors"""
 
@@ -150,7 +211,27 @@ class SAPADTError(Exception):
 
 class SAPConnectionError(SAPADTError):
     """Error connecting to SAP system"""
+    maybe_done = False      # True: SAP had the request and may have carried it out; check before a repeat
+
+
+class SAPSessionExpiredError(SAPConnectionError):
+    """SAP answered a source read with its sign-in page (2026-12-10).
+
+    Not an authentication failure: no password was tried, so it does not latch the
+    auth breaker. The caller must not treat the body as source -- a backup taken
+    with --out held the IdP page, and pushing that backup back would have sent it."""
     pass
+
+
+class SAPSessionLostError(SAPConnectionError):
+    """SAP answered HTTP 400 "Session not found": it does not know the session we named.
+
+    The network and the password are fine, and SAP did not run the request."""
+    pass
+
+
+# SAP's web server on a request that names a session it does not have (HTTP 400).
+_SESSION_LOST = re.compile(r'session\s+(?:not\s+found|timed\s+out|no\s+longer\s+exists)', re.I)
 
 
 class SAPAuthenticationError(SAPADTError):
@@ -396,6 +477,29 @@ def validate_package_name(package):
 # This is checked BEFORE searching for .conn_adt
 _explicit_working_dir = None
 
+# What the loaded .conn_adt put in the environment: {key: (value before, value from the file)}.
+_from_conn_file = {}
+
+
+def _load_conn_env(override=False):
+    """Load conn_path into the environment, first taking out what the file before it put there.
+
+    A key the second file does not have (auth type, cookie file, language, tier) otherwise
+    kept the first system's value (2026-12-22). Only a value that is still the file's own is
+    taken out: what the person's environment or this process set stays."""
+    for key, (before, value) in _from_conn_file.items():
+        if os.environ.get(key) != value:
+            continue
+        if before is None:
+            del os.environ[key]
+        else:
+            os.environ[key] = before
+    _from_conn_file.clear()
+    if conn_path.exists():
+        had = dict(os.environ)
+        load_dotenv(dotenv_path=conn_path, override=override)
+        _from_conn_file.update({k: (had.get(k), v) for k, v in os.environ.items() if had.get(k) != v})
+
 
 def set_explicit_working_dir(path: str) -> None:
     """
@@ -425,7 +529,9 @@ def set_explicit_working_dir(path: str) -> None:
     ADT_SAP_CLIENT = None
     ADT_SAP_LANGUAGE = 'EN'
 
-    if conn_path.exists():
+    if not conn_path.exists():
+        _load_conn_env()   # nothing to read, but the previous file's values must go
+    else:
         # override=True is load-bearing. os.environ already holds whatever the
         # FIRST .conn_adt put there -- module import, or an earlier switch -- and
         # python-dotenv's default (override=False) leaves those values in place.
@@ -434,7 +540,7 @@ def set_explicit_working_dir(path: str) -> None:
         # system A and silently gets system B. Measured 2026-08-11 pointing at a
         # source system and reaching the target instead, which in a cross-system
         # transfer is the wrong-system write this whole engine guards against.
-        load_dotenv(dotenv_path=conn_path, override=True)
+        _load_conn_env(override=True)
         ADT_SAP_URL = os.getenv('ADT_SAP_URL')
         ADT_SAP_USER = os.getenv('ADT_SAP_USER')
         ADT_SAP_PASSWORD = os.getenv('ADT_SAP_PASSWORD')
@@ -528,8 +634,7 @@ def find_conn_file():
 conn_path = find_conn_file()
 
 # Load .conn_adt if it exists (uses ADT_ prefixed variables to avoid conflicts)
-if conn_path.exists():
-    load_dotenv(dotenv_path=conn_path)
+_load_conn_env()
 
 # SAP Connection Configuration - uses ADT_ prefix to avoid conflicts with other SAP tools
 # These will ONLY be set if loaded from .conn_adt file, not from system environment
@@ -682,7 +787,7 @@ ADT_SAP_LANGUAGE={sap_language}
     conn_path.write_text(conn_content)
 
     # Reload environment variables
-    load_dotenv(dotenv_path=conn_path, override=True)
+    _load_conn_env(override=True)
 
     # Update module-level variables
     global ADT_SAP_URL, ADT_SAP_USER, ADT_SAP_PASSWORD, ADT_SAP_CLIENT, ADT_SAP_LANGUAGE
@@ -885,25 +990,92 @@ def _elem_text(elem):
     return ''.join(elem.itertext()).strip()
 
 
+def _aunit_alert(al, level, location):
+    """One <alert> element as {'kind','severity','title','message','location','level'}.
+
+    `level` is where SAP hung it: 'method', 'class', 'program' or 'run'. `location` is
+    the default place; a stack entry with a URI is more exact and replaces it."""
+    title = ''
+    message_parts = []
+    for child in al.iter():
+        ctag = _local_tag(child.tag)
+        if ctag == 'title' and not title:
+            title = _elem_text(child)
+        elif ctag == 'detail':
+            text = _local_attr(child, 'text') or _elem_text(child)
+            if text:
+                message_parts.append(text)
+        elif ctag == 'stackEntry':
+            location = _local_attr(child, 'uri') or location
+    return {
+        'kind': _local_attr(al, 'kind') or '',
+        'severity': _local_attr(al, 'severity') or '',
+        'title': title,
+        'message': ' | '.join(message_parts) if message_parts else title,
+        'location': location,
+        'level': level,
+    }
+
+
+def _aunit_warning(result):
+    """What passed/failed alone would hide about a run, or None for a plain result.
+
+    A test class above the client's allowed risk level is skipped by SAP, and the run
+    still answers 200 with zero tests (measured on NS4, 2026-12-22)."""
+    above_method = [a for a in result['alerts'] if a['level'] != 'method']
+    executed = result['passed'] + result['failed']
+    if executed and not above_method and not result['skipped_classes']:
+        return None
+
+    parts = []
+    if not executed:
+        parts.append("No test was executed: this is NOT a pass.")
+    if result['skipped_classes']:
+        names = ', '.join(f"{c['name']} (risk level {c['risk_level'] or 'not given'})"
+                          for c in result['skipped_classes'])
+        parts.append(f"Test classes that ran no method: {names}.")
+    if above_method:
+        parts.append("SAP reports, outside any test method: "
+                     + '; '.join(f"{a['location']}: {a['title']}" for a in above_method) + '.')
+    elif not executed:
+        parts.append("SAP gave no reason. Possible causes: the object has no test class, the "
+                     "name is wrong, or the tests were skipped.")
+    if not executed or result['skipped_classes']:
+        parts.append("SAP skips a test class whose risk level is above the limit of the client "
+                     "(transaction SAUNIT_CLIENT_SETUP; without an entry a customer system "
+                     "allows only HARMLESS). Do not relabel a risky test to get past the "
+                     "limit: report the test as not run and let the owner of the system decide.")
+    return ' '.join(parts)
+
+
 def _parse_aunit_run_result(xml_text):
     """Parse an ABAP Unit abapunit/testruns result XML (v2) into pass/fail counts
-    plus a flat list of alerts (one per failing test method finding).
+    plus a flat list of alerts.
 
     Tolerant of the two observed alert shapes: a bare <alert kind="..."> directly
     under <testMethod>, or <testMethod><alerts><alert .../></alerts></testMethod> —
     both are found via a plain tag-name walk, so nesting doesn't matter.
 
-    Returns dict: {'passed', 'failed', 'errors', 'duration', 'alerts', 'coverage_uri'}
-    Never raises — malformed/empty XML degrades to an all-zero result.
+    Alerts on a test class, on the program or on the whole run are returned too, with
+    their `level`; `passed`/`failed`/`errors` count test METHODS only. SAP repeats a
+    method's runtime abortion on its class; that copy is left out.
+
+    Returns dict: {'passed', 'failed', 'errors', 'duration', 'alerts', 'coverage_uri',
+                   'skipped_classes', 'warning', 'unreadable'}
+    Never raises. An empty response, or one that is not a run result, sets `unreadable`
+    to the reason: its zeros mean "not known", never "no tests".
     """
     result = {'passed': 0, 'failed': 0, 'errors': 0, 'duration': 0.0,
-              'alerts': [], 'coverage_uri': None}
+              'alerts': [], 'coverage_uri': None,
+              'skipped_classes': [], 'warning': None, 'unreadable': None}
     if not xml_text or not xml_text.strip():
-        return result
+        return {**result, 'unreadable': 'the response is empty'}
     try:
         root = ET.fromstring(xml_text)
-    except ET.ParseError:
-        return result
+    except ET.ParseError as exc:
+        return {**result, 'unreadable': f'the response is not valid XML ({exc})'}
+    if _local_tag(root.tag) != 'runResult':
+        return {**result, 'unreadable': f'the response is <{_local_tag(root.tag)}>, not a run result'}
 
     # Coverage measurement URI, if this run was started with coverage="true".
     for elem in root.iter():
@@ -914,14 +1086,41 @@ def _parse_aunit_run_result(xml_text):
             break
 
     total_duration = 0.0
+
+    def own_alerts(elem, level, location):
+        """Alerts of `elem` itself, not those of a program, class or method below it."""
+        found = []
+        for child in elem:
+            tag = _local_tag(child.tag)
+            if tag == 'alert':
+                found.append(_aunit_alert(child, level, location))
+            elif tag not in ('program', 'testClass', 'testMethod'):
+                found.extend(own_alerts(child, level, location))
+        return found
+
+    result['alerts'].extend(own_alerts(root, 'run', 'run'))
+    for program in root.iter():
+        if _local_tag(program.tag) == 'program':
+            result['alerts'].extend(
+                own_alerts(program, 'program', _local_attr(program, 'name') or 'program'))
+
     for tc in root.iter():
         if _local_tag(tc.tag) != 'testClass':
             continue
         class_name = _local_attr(tc, 'name') or ''
+        methods = [tm for tm in tc.iter() if _local_tag(tm.tag) == 'testMethod']
+        if not methods:
+            result['skipped_classes'].append(
+                {'name': class_name, 'risk_level': _local_attr(tc, 'riskLevel') or ''})
 
-        for tm in tc.iter():
-            if _local_tag(tm.tag) != 'testMethod':
-                continue
+        # SAP's copy keeps the stack, so a class alert from another place is a different
+        # finding. Without a stack `location` is only our default and says nothing.
+        def alert_key(a, default_location):
+            place = '' if a['location'] == default_location else a['location']
+            return (a['kind'], a['title'], a['message'], place)
+
+        seen_in_methods = set()
+        for tm in methods:
             method_name = _local_attr(tm, 'name') or ''
             exec_time = _local_attr(tm, 'executionTime')
             try:
@@ -929,44 +1128,24 @@ def _parse_aunit_run_result(xml_text):
             except (TypeError, ValueError):
                 pass
 
-            method_alerts = []
-            for al in tm.iter():
-                if _local_tag(al.tag) != 'alert':
-                    continue
-                kind = _local_attr(al, 'kind') or ''
-                severity = _local_attr(al, 'severity') or ''
-                title = ''
-                message_parts = []
-                location = f"{class_name}->{method_name}" if class_name else method_name
-                for child in al.iter():
-                    ctag = _local_tag(child.tag)
-                    if ctag == 'title' and not title:
-                        title = _elem_text(child)
-                    elif ctag == 'detail':
-                        text = _local_attr(child, 'text') or _elem_text(child)
-                        if text:
-                            message_parts.append(text)
-                    elif ctag == 'stackEntry':
-                        st_uri = _local_attr(child, 'uri')
-                        if st_uri:
-                            location = st_uri
-                method_alerts.append({
-                    'kind': kind,
-                    'severity': severity,
-                    'title': title,
-                    'message': ' | '.join(message_parts) if message_parts else title,
-                    'location': location,
-                })
-
+            location = f"{class_name}->{method_name}" if class_name else method_name
+            method_alerts = [_aunit_alert(al, 'method', location)
+                             for al in tm.iter() if _local_tag(al.tag) == 'alert']
             if method_alerts:
                 result['failed'] += 1
                 if any(a['kind'] == 'exception' for a in method_alerts):
                     result['errors'] += 1
                 result['alerts'].extend(method_alerts)
+                seen_in_methods.update(alert_key(a, location) for a in method_alerts)
             else:
                 result['passed'] += 1
 
+        result['alerts'].extend(
+            a for a in own_alerts(tc, 'class', class_name)
+            if alert_key(a, class_name) not in seen_in_methods)
+
     result['duration'] = round(total_duration, 3)
+    result['warning'] = _aunit_warning(result)
     return result
 
 
@@ -986,10 +1165,24 @@ def _parse_coverage_measurement(xml_text):
     except ET.ParseError:  # audit: empty-ok None = coverage not measured, reported as such
         return None
 
-    coverages_elem = None
-    for child in root:
-        if _local_tag(child.tag) == 'coverages':
-            coverages_elem = child
+    def _own_coverages(elem):
+        for child in elem:
+            if _local_tag(child.tag) == 'coverages':
+                return child
+        return None
+
+    coverages_elem = _own_coverages(root)
+    if coverages_elem is None:
+        # S/4HANA (NS4, 2026-11-16) puts no aggregate on ADT_ROOT_NODE: it sits on the
+        # first <nodes>/<node>, the object itself (CLAS/OCI). Reading the root only made
+        # every coverage request come back None while SAP had measured 5/5 statements.
+        for child in root:
+            if _local_tag(child.tag) != 'nodes':
+                continue
+            for node in child:
+                if _local_tag(node.tag) == 'node':
+                    coverages_elem = _own_coverages(node)
+                    break
             break
     if coverages_elem is None:
         return None
@@ -1086,7 +1279,7 @@ def _parse_code_search_results(xml_text):
                     uri = _elem_text(child)
                 elif ctag == 'title':
                     title = _elem_text(child)
-            name = title or (uri.rstrip('/').split('/')[-1] if uri else '')
+            name = title or (unquote(uri.rstrip('/').split('/')[-1]) if uri else '')
             results.append({'uri': uri, 'name': name, 'type': '', 'description': '', 'matches': []})
         return results
 
@@ -1135,6 +1328,7 @@ CHECKRUN_SCOPE = (
     "'inactive' the pending version, 'active' the running one.")
 
 
+DUMP_PATH = '/sap/bc/adt/runtime/dump/'
 DUMP_DEFAULT_SECTIONS = ('short text', 'what happened', 'error analysis',
                          'how to correct', 'information on where terminated',
                          'source code extract', 'active calls')
@@ -1306,6 +1500,15 @@ def parse_deletion_check(xml_text):
     return out
 
 
+def _activation_outcome(result):
+    """(activated, why not) from activate_object's dict: it answers a refusal, it does not raise."""
+    if result.get('success'):
+        return True, None
+    said = [str(e.get('message') or '') if isinstance(e, dict) else str(e)
+            for e in result.get('errors') or []]
+    return False, '; '.join(s for s in said if s) or 'SAP did not activate it and gave no reason'
+
+
 def parse_enqueue_owner(text):
     """Owner of an ENQUEUE lock from ADT's refusal (message EU510, V1 = user), or None."""
     if not text or '>EU<' not in text or '>510<' not in text:
@@ -1398,13 +1601,12 @@ _TEXT_ELEMENT_COLLECTIONS = {'class': 'classes', 'program': 'programs',
 
 def text_elements_url(kind, name):
     """/sap/bc/adt/textelements/<collection>/<name> -- the pool, and its lock target."""
-    from urllib.parse import quote
     k = (kind or '').lower().replace('_', '')
     k = {'clas': 'class', 'prog': 'program', 'report': 'program', 'fugr': 'functiongroup',
          'functiongroups': 'functiongroup'}.get(k, k)
     if k not in _TEXT_ELEMENT_COLLECTIONS:
         raise ValueError(f"text elements exist for class, program, functiongroup -- not {kind!r}")
-    return f"/sap/bc/adt/textelements/{_TEXT_ELEMENT_COLLECTIONS[k]}/{quote(name.lower())}"
+    return f"/sap/bc/adt/textelements/{_TEXT_ELEMENT_COLLECTIONS[k]}/{adt_name(name)}"
 
 
 def parse_lock_result(text):
@@ -1417,8 +1619,14 @@ def parse_lock_result(text):
 
 
 def parse_text_elements(text):
-    """Raw text-pool part -> [{key, text, max_length}]; '@MaxLength:N' precedes its line."""
-    out, max_len = [], None
+    """Raw text-pool part -> [{key, text, max_length?, ddic_ref?}].
+
+    '@MaxLength:N' precedes a text symbol. '@DDICReference' precedes a selection
+    text that takes the field's dictionary label (TEXTPOOL flag 'D'); it carries no
+    '=' and used to be skipped, so a transferred selection screen lost the flag and
+    showed the stored text as plain text (DAD -> NR4 pilot, 2026-12-14).
+    """
+    out, max_len, ddic = [], None, False
     for line in (text or '').splitlines():
         line = line.rstrip('\r')
         if not line.strip():
@@ -1429,24 +1637,31 @@ def parse_text_elements(text):
             except ValueError:
                 max_len = None
             continue
+        if line.strip() == '@DDICReference':
+            ddic = True
+            continue
         key, sep, value = line.partition('=')
         if not sep:
             continue
         entry = {'key': key.strip(), 'text': value}
         if max_len is not None:
             entry['max_length'] = max_len
+        if ddic:
+            entry['ddic_ref'] = True
         out.append(entry)
-        max_len = None
+        max_len, ddic = None, False
     return out
 
 
 def render_text_elements(part, entries):
-    """[{key, text, max_length?}] -> the raw text SAP takes back for that part."""
+    """[{key, text, max_length?, ddic_ref?}] -> the raw text SAP takes back for that part."""
     lines = []
     for e in entries:
         if part == 'symbols':
             n = e.get('max_length') or max(len(e.get('text', '')), 1)
             lines += [f"@MaxLength:{n}", f"{e['key']}={e.get('text', '')}", '']
+        elif part == 'selections' and e.get('ddic_ref'):
+            lines += ['@DDICReference', f"{e['key']}={e.get('text', '')}", '']
         else:
             lines.append(f"{e['key']}={e.get('text', '')}")
     return '\n'.join(lines) + ('\n' if lines and lines[-1] != '' else '')
@@ -1568,8 +1783,13 @@ def parse_formatted_dump(text, sections=None, max_chars=6000):
             'truncated': truncated}
 
 
-def checkrun_body(object_uri, version='inactive', content=None):
+def checkrun_body(object_uri, version='inactive', content=None, context=None):
     """The check-run request body. `object_uri` is the object's root URI.
+
+    `context` is the URI of the program an include is compiled in. Without it SAP does not
+    check an include at all ("Select a master program for include ... in the properties
+    view", status notProcessed -- NS4, 2026-12-12, a Z include and a /ITETR/ one alike);
+    Eclipse sends it as `?context=<encoded main program URI>` on the object's URI.
 
     With `content`, SAP compiles that source AS IF it were stored at the URI, without
     writing it: an artifact with the base64 source under `<chkrun:artifacts>` (the body
@@ -1579,6 +1799,7 @@ def checkrun_body(object_uri, version='inactive', content=None):
     uri = (object_uri or '').split('?')[0]
     if uri.endswith('/source/main'):
         uri = uri[:-len('/source/main')]
+    target = uri + ('?context=' + quote(context, safe='') if context else '')
     esc = lambda v: (str(v).replace('&', '&amp;').replace('<', '&lt;')  # noqa: E731
                      .replace('>', '&gt;').replace('"', '&quot;'))
     if content is not None:
@@ -1589,11 +1810,11 @@ def checkrun_body(object_uri, version='inactive', content=None):
                 '<chkrun:artifact chkrun:contentType="text/plain; charset=utf-8" chkrun:uri="%s/source/main">'
                 '<chkrun:content>%s</chkrun:content></chkrun:artifact></chkrun:artifacts>'
                 '</chkrun:checkObject></chkrun:checkObjectList>'
-                % (CHECKRUN_NS, esc(uri), esc(version), esc(uri), encoded))
+                % (CHECKRUN_NS, esc(target), esc(version), esc(uri), encoded))
     return ('<?xml version="1.0" encoding="UTF-8"?>'
             '<chkrun:checkObjectList xmlns:chkrun="%s" xmlns:adtcore="http://www.sap.com/adt/core">'
             '<chkrun:checkObject adtcore:uri="%s" chkrun:version="%s"/></chkrun:checkObjectList>'
-            % (CHECKRUN_NS, esc(uri), esc(version)))
+            % (CHECKRUN_NS, esc(target), esc(version)))
 
 
 def _checkrun_position(uri):
@@ -1631,8 +1852,11 @@ def parse_checkrun(body, expected_uri=None, version='inactive'):
             sorted({r.get(ns + 'reporter') or '?' for r in reports}))
         return out
     if expected_uri:
-        target = expected_uri.split('?')[0].replace('/source/main', '').rstrip('/').lower()
-        ours = [r for r in ours if (r.get(ns + 'triggeringUri') or '').rstrip('/').lower() == target]
+        # SAP echoes the URI it was sent, `?context=...` included for an include.
+        def _bare(u):
+            return unquote((u or '').split('?')[0].replace('/source/main', '').rstrip('/')).lower()
+        target = _bare(expected_uri)
+        ours = [r for r in ours if _bare(r.get(ns + 'triggeringUri')) == target]
         if not ours:
             out['reason'] = 'object_not_reported'
             return out
@@ -1710,13 +1934,14 @@ class SAPADTClient:
         from requests.adapters import HTTPAdapter
         from urllib3.util.retry import Retry as _Retry
         self.session = requests.Session()
+        self.session.hooks['response'].append(self._refuse_html_source)
         ssl_verify = os.getenv('ADT_SAP_SSL_VERIFY', 'false').lower()
         self.session.verify = ssl_verify in ('true', '1', 'yes')
 
         _adapter = HTTPAdapter(
             pool_connections=4,
             pool_maxsize=10,
-            max_retries=_Retry(
+            max_retries=_NoResendAfterTimeout(
                 total=3,
                 backoff_factor=0.3,
                 # NOTE: 500 is deliberately NOT retried. An ADT HTTP 500 is almost
@@ -1757,13 +1982,14 @@ class SAPADTClient:
         self.timeout_short = int(os.getenv('ADT_TIMEOUT_SHORT', '30'))
         self.timeout_default = int(os.getenv('ADT_TIMEOUT_DEFAULT', '60'))
         self.timeout_long = int(os.getenv('ADT_TIMEOUT_LONG', '120'))
+        # An ATC run is answered when the checks are done: minutes for a package.
+        self.timeout_atc = int(os.getenv('ADT_TIMEOUT_ATC', '600'))
 
         # Retry configuration
         self.max_retries = 3
         self.retry_delay = 1.0  # Initial delay in seconds
         self.retry_on_timeout = True
         self.retry_on_csrf_fail = True
-        self.retry_on_5xx = True
         self.retry_on_lock_conflict = False  # Lock conflicts need manual intervention
 
         # Last lock CORRNR returned by SAP in the lock response XML.
@@ -2055,6 +2281,30 @@ class SAPADTClient:
             if session_id:
                 self._debug(f"[DEBUG] Applied SAML session cookies: SAP_SESSIONID=...{session_id[-20:]}")
 
+    def _reload_saml_cookies_if_changed(self) -> bool:
+        """A new sign-in (login_saml_sso.py rewrote the cookies file) reaches the running server.
+
+        Until 2026-11-24 the server read the file once, at start: after the cookies expired,
+        logon still passed on a public /discovery while every read landed on the SAML login
+        page, and restarting the server read the same expired file again. Now the next
+        request after a new sign-in carries the new cookies; the old session's cookies are
+        dropped so SAP does not see two sessions mixed. Never raises: a failure keeps the
+        cookies there are and the request reports what SAP answers.
+        """
+        prov = self._auth_provider
+        if not prov or getattr(prov, 'auth_type', '') != 'saml' or not hasattr(prov, 'reload_if_changed'):
+            return False
+        try:
+            if not prov.reload_if_changed():
+                return False
+            self.session.cookies.clear()
+            self._apply_saml_cookies()
+            if self.debug_enabled:
+                self._debug("[DEBUG] SAML cookies file changed: new sign-in applied")
+            return True
+        except Exception:  # audit: empty-ok a reload must never break the request it precedes
+            return False
+
     def set_saml_cookies(self, cookies: Dict[str, str]) -> None:
         """
         Set SAML session cookies from external source (e.g., browser automation).
@@ -2126,7 +2376,7 @@ class SAPADTClient:
         Returns:
             tuple: (should_retry: bool, reason: str)
         """
-        if attempt >= self.max_retries:
+        if attempt >= self.max_retries - 1:
             return False, "Max retries exceeded"
 
         status = response.status_code
@@ -2141,10 +2391,10 @@ class SAPADTClient:
             if self.retry_on_csrf_fail:
                 return True, f"CSRF token expired (attempt {attempt + 1})"
 
-        # 5xx server errors - retry with backoff
+        # SAP answered: its reason is in the body, and a create sent again after it (three
+        # times, until 2026-12-22) ended as "Unknown error" with that reason thrown away.
         if status >= 500:
-            if self.retry_on_5xx:
-                return True, f"Server error {status} (attempt {attempt + 1})"
+            return False, f"Server error {status}"
 
         # Lock conflicts - don't retry (requires manual intervention)
         if 'is locked by' in response.text.lower() or 'lock' in response.text.lower():
@@ -2199,6 +2449,17 @@ class SAPADTClient:
 
                 # Success or non-retryable error
                 return response
+
+            except requests.exceptions.ReadTimeout as e:
+                # SAP has the request and may still be working on it: a create sent again
+                # ran up to three times (2026-12-23). A connect timeout is retried below.
+                lost = SAPConnectionError(
+                    f"{operation}: SAP received the request but did not answer in time ({e}). It may "
+                    "have done it: check whether the object exists before sending it again.",
+                    url=self.url
+                )
+                lost.maybe_done = True
+                raise lost from e
 
             except requests.exceptions.Timeout as e:
                 last_error = e
@@ -2263,7 +2524,10 @@ class SAPADTClient:
         inner = self.session.request
 
         def request(method, url, **kw):
+            self._reload_saml_cookies_if_changed()
             response = inner(method, url, **kw)
+            if response.status_code == 400 and _SESSION_LOST.search(response.text or ''):
+                return self._after_lost_session(inner, method, url, kw, response)
             if (response.status_code != 403
                     or str(method).upper() not in ('POST', 'PUT', 'DELETE')
                     or self._csrf_healing
@@ -2286,6 +2550,47 @@ class SAPADTClient:
             return inner(method, url, headers=headers, **kw)
 
         self.session.request = request
+
+    def _session_cookie_withheld(self) -> bool:
+        """True when SAP marked its session cookie Secure and our address is http://.
+
+        Such a cookie is never sent over http, so SAP gets the context id without the
+        session it belongs to and refuses every call after the first."""
+        return (self.url or '').lower().startswith('http://') and any(
+            c.secure and c.name.lower().startswith('sap_sessionid') for c in self.session.cookies)
+
+    def _after_lost_session(self, inner, method, url, kw, response):
+        """Forget a session SAP no longer has; repeat a read once on a new one, else raise.
+
+        2026-12-22, a consultant's project: every call after the first answered "400 Session
+        not found" and logon said "Failed to obtain CSRF token", with a hint to check the VPN.
+        The dead cookies stayed in the jar, so only a restart helped. A write is not repeated:
+        its lock was in the lost session, and the object may have changed since it was read."""
+        withheld = self._session_cookie_withheld()
+        restored = self._session_is_restored()
+        for c in list(self.session.cookies):
+            n = c.name.lower()
+            # Behind SAML the session cookie IS the sign-in; only the context is dropped.
+            if n == 'sap-contextid' or (n.startswith('sap_sessionid') and not restored):
+                self.session.cookies.clear(c.domain, c.path, c.name)
+        said = dict(url=url, status_code=response.status_code,
+                    response_text=(response.text or '')[:4000])
+        if withheld:
+            raise SAPSessionLostError(
+                f"SAP does not find the session: it allows its session cookie only over https, "
+                f"and ADT_SAP_URL is {self.url}. Put the system's https address and port in "
+                f"ADT_SAP_URL (.conn_adt), then restart the ADT server.", **said)
+        if str(method).upper() == 'GET':
+            again = inner(method, url, **kw)
+            if again.status_code != 400 or not _SESSION_LOST.search(again.text or ''):
+                return again
+            raise SAPSessionLostError(
+                "SAP does not find the session, also not a new one. If the address leads to "
+                "several application servers, use the address of one of them in ADT_SAP_URL.",
+                **said)
+        raise SAPSessionLostError(
+            "SAP ended the session, so this change was not made and its locks are gone. The next "
+            "call opens a new session: read the object again, then repeat the change.", **said)
 
     def _session_is_restored(self) -> bool:
         """True when this process starts with the SAME SAP session it had before.
@@ -2414,8 +2719,10 @@ class SAPADTClient:
 
             if not self.csrf_token:
                 raise SAPConnectionError(
-                    "Failed to obtain CSRF token from SAP",
-                    url=f"{self.url}{csrf_endpoint}"
+                    "SAP answered the logon without a CSRF token",
+                    url=f"{self.url}{csrf_endpoint}",
+                    status_code=response.status_code,
+                    response_text=(response.text or '')[:4000]
                 )
 
             self._save_csrf_to_cache(self.csrf_token)
@@ -2431,6 +2738,23 @@ class SAPADTClient:
                 f"Cannot connect to SAP at {self.url}: {str(e)}",
                 url=self.url
             )
+
+    def _end_side_login(self, side) -> None:
+        """Sign off the login one side request opened, before its cookie is dropped.
+
+        Dropped only, it stayed open on SAP for 30 minutes: one per SQL. At 138 of them (S25,
+        2026-12-26) a new process got no session and could neither lock nor push. Not behind
+        SAML / SSO: there the sign-in is the person's own."""
+        if self._session_is_restored():
+            return
+        try:
+            import sap_signoff
+            jar = {c.name: c.value for c in side.cookies if c.name.lower().startswith('sap_sessionid')}
+            if jar:
+                sap_signoff.sign_off({'cookies': jar, 'verify': side.verify},
+                                     (self.url.rstrip('/'), '', self.client or ''))
+        except Exception:  # noqa: BLE001 -- SAP ends it by itself
+            pass
 
     def _stateless_request(self, method, url, headers=None, timeout=None, **kwargs):
         """A request that opens no stateful SAP context and joins none.
@@ -2474,6 +2798,7 @@ class SAPADTClient:
                     self._side_csrf = t.headers.get('x-csrf-token') or t.headers.get('X-CSRF-Token') or ''
                 headers['X-CSRF-Token'] = self._side_csrf
                 resp = side.request(method, url, headers=headers, timeout=timeout, **kwargs)
+                self._end_side_login(side)
                 for ck in list(side.cookies):
                     n = ck.name.lower()
                     if n == 'sap-contextid' or n.startswith('sap_sessionid'):
@@ -2557,6 +2882,74 @@ class SAPADTClient:
         body_start = response.text[:200].lstrip().lower()
         return body_start.startswith('<html') or body_start.startswith('<!doctype')
 
+    def _require_xml_answer(self, response, what):
+        """Raise when a 200 answer to a repository question is not SAP's XML.
+
+        The parsers give an empty list for anything they cannot read, so a sign-in page
+        became "nobody uses this object" (2026-12-22). An empty body is an empty answer."""
+        if self._response_is_html(response):
+            raise SAPSessionExpiredError(
+                f"{what}: SAP answered with an HTML page (a sign-in page), not a result. This is "
+                "NOT 'nothing found': run adt_logon, sign in again if it says so, then ask again.",
+                status_code=response.status_code)
+        body = (response.text or '').strip()
+        if not body:
+            return
+        try:
+            ET.fromstring(body)
+        except ET.ParseError as exc:
+            raise SAPADTError(f"{what}: SAP's answer could not be read ({exc}). This is NOT "
+                              "'nothing found'.", status_code=response.status_code,
+                              response_text=response.text[:2000])
+
+    def _refuse_html_source(self, response, *args, **kwargs):
+        """A source read (Accept text/plain) answered with an HTML page is a sign-in page,
+        never source. Raised on the response itself so no reader -- get_object_source,
+        includes, the --out backup -- can hand it on (2026-12-10, a Public Cloud backup
+        held the IdP page). Probes ask for XML and still see the HTML themselves."""
+        accept = (response.request.headers.get('Accept', '') if response.request else '').lower()
+        if (response.status_code == 200 and accept.startswith('text/plain')
+                and self._response_is_html(response)):
+            if self._session_is_restored():
+                msg = self._saml_expired_message()
+            else:
+                msg = ('SAP answered a source read with an HTML page (a sign-in page), not '
+                       'source. Nothing was read and nothing may be written from it: run '
+                       'adt_logon and sign in again before retrying.')
+            raise SAPSessionExpiredError(msg, status_code=200,
+                                         endpoint=getattr(response.request, 'path_url', None))
+        return response
+
+    SAML_PROBE = ("/sap/bc/adt/repository/informationsystem/search"
+                  "?operation=quickSearch&query=CL_ABAP_TYPEDESCR&maxResults=1")
+
+    def _saml_session_expired(self):
+        """The status that shows the SAML session is gone (HTML page, redirect, 401), else 0.
+
+        Any other answer, a network error included, is not taken as proof of an expired
+        session: this only turns a false "successful" into an honest failure.
+        """
+        try:
+            probe = self.session.get(f"{self.url}{self.SAML_PROBE}",
+                                     headers=self._get_headers(accept_type='application/xml'),
+                                     timeout=self.timeout_short, allow_redirects=False)
+        except Exception:  # audit: empty-ok the probe only refines a logon that already answered
+            return 0
+        if probe.status_code in (301, 302, 303, 307, 401):
+            return probe.status_code
+        if probe.status_code == 200 and self._response_is_html(probe):
+            return 200
+        return 0
+
+    def _saml_expired_message(self) -> str:
+        cookies = getattr(self._auth_provider, 'cookies_file', None) or '.saml_cookies*.json'
+        return ('SAML session expired: SAP answers with its sign-in page, although /discovery '
+                f'(public on this system) answered. The cookies in {cookies} are no longer valid. '
+                'Ask the consultant to sign in again in a browser: '
+                'py <SCRIPTS_DIR>/login_saml_sso.py --cwd <project folder>. '
+                'No server restart is needed: the server reads the new cookies at its next call. '
+                'Restarting without signing in again does not help, it reads the same expired file.')
+
     def check_logon(self):
         """Lightweight connectivity/auth check.
 
@@ -2605,6 +2998,16 @@ class SAPADTClient:
 
                 # Success — but for BTP Cloud /discovery warn it may be a public endpoint
                 if response.status_code in (200, 302):
+                    saml = self._session_is_restored()
+                    if saml and not is_btp:
+                        # 2026-11-24: an on-premise system behind SAML answered /discovery
+                        # without a session, so logon said "successful" on expired cookies
+                        # while every read landed on the login page. Ask something that needs
+                        # a session before saying so.
+                        expired = self._saml_session_expired()
+                        if expired:
+                            return {'success': False, 'status_code': expired, 'btp_cloud': False,
+                                    'saml_expired': True, 'message': self._saml_expired_message()}
                     if is_btp and endpoint == '/sap/bc/adt/discovery':
                         # /discovery is publicly reachable on BTP Cloud — do a second
                         # authenticated probe to confirm real session
@@ -2713,7 +3116,7 @@ class SAPADTClient:
             )
 
             if response.status_code == 404:
-                object_name = object_url.split('/')[-2]
+                object_name = unquote(object_url.rsplit('/source/main', 1)[0].rsplit('/', 1)[-1])
                 raise SAPObjectNotFoundError(
                     message=f"Object not found: {object_name}",
                     status_code=404,
@@ -2765,7 +3168,7 @@ class SAPADTClient:
         cannot be read -- callers treat that as "no include information", never as
         "no includes".
         """
-        url = f"{self.url}/sap/bc/adt/oo/classes/{class_name.lower()}"
+        url = f"{self.url}/sap/bc/adt/oo/classes/{adt_name(class_name)}"
         try:
             response = self.session.get(
                 url, headers=self._get_headers('application/*'),
@@ -2798,7 +3201,7 @@ class SAPADTClient:
 
         Never build this URI. See list_class_includes() for why.
         """
-        url = (f"{self.url}/sap/bc/adt/oo/classes/{class_name.lower()}/"
+        url = (f"{self.url}/sap/bc/adt/oo/classes/{adt_name(class_name)}/"
                f"{source_uri.lstrip('/')}")
         response = self.session.get(
             url, headers=self._get_headers('text/plain'),
@@ -2888,12 +3291,26 @@ class SAPADTClient:
                               response_text=response.text[:2000])
         return response.text
 
-    def set_object_source(self, object_url, source_code, lock_handle, transport=None, etag=None, max_retries=5, prefer_param_transport=False):
-        """Push ABAP object source code to SAP with fallback strategies.
+    def _note_replaced_pending(self, object_url, pending, active, new=None):
+        """Remember a saved, not activated version this write is about to replace.
 
-        Note: Automatically retries with different transport parameter approaches.
-        Different SAP versions may require corrNr as query param or X-sap-adt-transport header.
-        Also handles implicit locking when explicit lock endpoints are not available.
+        `replaced_pending` = {'text', 'own'}; own: it is what this session itself uploaded
+        last. The first one seen stays until the caller resets it to None before a push.
+        Text equal to `new`, the one being written, is replaced by nothing; nor is the text
+        an edit was built on (`edit_base`, set by the edit tools): it is inside the new one."""
+        def flat(text):
+            return (text or '').replace('\r\n', '\n').strip()
+        if getattr(self, 'replaced_pending', None) or flat(pending) in (
+                flat(active), flat(new), flat(getattr(self, 'edit_base', None))):
+            return
+        mine = getattr(self, '_last_put', {}).get(object_url)
+        self.replaced_pending = {'text': pending, 'own': mine is not None and flat(mine) == flat(pending)}
+
+    def set_object_source(self, object_url, source_code, lock_handle, transport=None, etag=None, max_retries=5):
+        """Push ABAP object source code to SAP. True when SAP took it; raises otherwise.
+
+        One PUT, with the lock handle and the request (`corrNr`) in the query: see the
+        comment at the PUT for why the request is never sent, or left out, another way.
 
         IMPORTANT: SAP requires If-Match header with ETag for PUT operations on classes.
         If etag is not provided, this method will fetch it automatically.
@@ -2904,12 +3321,24 @@ class SAPADTClient:
         if not object_url.endswith('/source/main'):
             object_url = object_url.rstrip('/') + '/source/main'
 
+        # A table or structure source goes up WITHOUT If-Match. NR4 (SAP_BASIS 756
+        # SP03, 2026-12-15) dumps on a DDIC source PUT that carries one
+        # (CALL_METHOD_CONFLICT_TYPE in CL_SBD_STRUCTURE_OBJDATA); the dump ends the
+        # stateful session, the lock goes with it and every retry reads 423
+        # "invalid lock handle". Same lock, same source, no If-Match: 200, no dump
+        # (NR4 $TMP probes). The lock already keeps other writers out; the ETag only
+        # guarded "changed since I read it", which for these two types is not worth
+        # a system that cannot be written at all. Every other type keeps it.
+        no_etag = bool(DDIC_SOURCE_NO_ETAG.search(object_url))
+        if no_etag:
+            etag = None
+
         # CRITICAL: Get ETag if not provided - SAP requires If-Match header for class updates!
         # See CL_KU_CLASS_REST_HANDLER.put() which raises cx_adt_res_invalid_etag if missing
         # BUG FIX: When an inactive version exists (e.g. from interrupted push+activate),
         # SAP validates against the INACTIVE version's ETag, not the active one.
         # We must try the inactive ETag first, then fall back to active.
-        if not etag:
+        if not etag and not no_etag:
             if self.debug_enabled:
                 self._debug("[DEBUG] set_object_source - ETag not provided, fetching from server...")
             try:
@@ -2941,6 +3370,7 @@ class SAPADTClient:
                                 if self.debug_enabled:
                                     self._debug(f"[DEBUG] set_object_source - STALE INACTIVE detected! "
                                                 f"Active ETag: {active_etag}, Inactive ETag: {inactive_etag}. Using inactive.")
+                                self._note_replaced_pending(object_url, resp_inactive.text, resp_active.text, source_code)
                                 etag = inactive_etag
                             else:
                                 etag = inactive_etag  # Same or only inactive exists
@@ -2958,167 +3388,119 @@ class SAPADTClient:
                     self._debug(f"[DEBUG] set_object_source - Failed to get ETag: {str(e)[:100]}")
                 # Continue without ETag - some systems may not require it
 
-        # Define different transport approaches to try
-        # Format: (use_header, use_param, description)
-        transport_approaches = [
-            (True, False, 'X-sap-adt-transport header only'),
-            (False, True, 'corrNr query parameter only'),
-            (True, True, 'both header and parameter'),
-            (False, False, 'no transport (object may not need it)'),
-        ]
+        self._last_put = {**getattr(self, '_last_put', {}), object_url: source_code}
 
-        # OLD-SYSTEM fallback ordering (FIP and similar). On systems where the normal
-        # lock(corrNr)/pre-registration pre-locks the class includes (E071K "bloke
-        # edildi"), the write that actually succeeds is: lock WITHOUT corrNr, then PUT
-        # with corrNr as a QUERY PARAMETER (not the header). Put param-only first so we
-        # reach it before the fail-fast can trip on a header-triggered include-lock 500.
-        # Proven live 2026-06-18 on FIP (ZAI_CL_PROFIT_TOOLS + provider + SAP_AGENT).
-        if prefer_param_transport:
-            transport_approaches = [
-                (False, True, 'corrNr query parameter only'),
-                (False, False, 'no transport (object may not need it)'),
-                (True, False, 'X-sap-adt-transport header only'),
-                (True, True, 'both header and parameter'),
-            ]
+        headers = self._get_headers('text/plain', 'text/plain')
 
-        # Try each transport approach
-        for attempt_num, (use_header, use_param, desc) in enumerate(transport_approaches, 1):
+        # CRITICAL: Add If-Match header with ETag - required by SAP for class updates!
+        if etag:
+            headers['If-Match'] = etag
+
+        # The lock handle and the request go in the query, and the request goes ONLY there.
+        # SAP reads corrNr and no header (IF_ADT_URI_QUERY_PARAMETERS). Until 2026-12-23 the
+        # first PUT carried the number in an X-sap-adt-transport header and the last one
+        # carried none: to SAP both name no request. Measured on NS4 (816) with a class in no
+        # open request: refused with 409 and two generated requests left behind; the same PUT
+        # with corrNr was recorded in the named request. A refusal is therefore final -- there
+        # is no second way to say it, only a way to lose the request.
+        params = {}
+        if lock_handle and lock_handle not in ['NO_LOCK_SUPPORT', 'IMPLICIT_LOCK', None, '']:
+            params['lockHandle'] = lock_handle
+        if transport:
+            params['corrNr'] = transport
+
+        response = self._request_with_csrf_retry(
+            'put', f"{self.url}{object_url}",
+            headers=headers,
+            data=source_code.encode('utf-8'),
+            params=params,
+        )
+        if self.debug_enabled:
+            self._debug(f"[DEBUG] set_object_source - PUT corrNr={transport or '(none)'}: {response.status_code}")
+
+        # Check for 423 lock error when we have NO_LOCK_SUPPORT
+        if (response.status_code == 423 and
+            lock_handle == 'NO_LOCK_SUPPORT' and
+            ('lockHandle' in response.text or 'invalid lock' in response.text.lower())):
+
             if self.debug_enabled:
-                self._debug(f"[DEBUG] set_object_source - approach {attempt_num}: {desc}")
+                self._debug("[DEBUG] set_object_source - Got 423 lock error with NO_LOCK_SUPPORT")
+                self._debug("[DEBUG] set_object_source - SAP requires explicit lock but endpoint unavailable")
+                self._debug("[DEBUG] set_object_source - This is a fundamental limitation, cannot proceed via ADT")
 
-            headers = self._get_headers('text/plain', 'text/plain')
-
-            # CRITICAL: Add If-Match header with ETag - required by SAP for class updates!
-            if etag:
-                headers['If-Match'] = etag
-                if self.debug_enabled:
-                    self._debug(f"[DEBUG] set_object_source - Adding If-Match header: {etag}")
-
-            # Build query parameters - lockHandle is always passed as query param (abap-adt-api pattern)
-            params = {}
-
-            # Add lock handle as query parameter (abap-adt-api pattern)
-            # This is the CORRECT way - NOT as a header!
-            if lock_handle and lock_handle not in ['NO_LOCK_SUPPORT', 'IMPLICIT_LOCK', None, '']:
-                params['lockHandle'] = lock_handle
-
-            # Set transport parameters
-            if transport:
-                if use_header:
-                    headers['X-sap-adt-transport'] = transport
-                if use_param:
-                    params['corrNr'] = transport
-
-            if self.debug_enabled and lock_handle:
-                self._debug(f"[DEBUG] set_object_source - using lockHandle as query param: {lock_handle[:50]}...")
-
-            response = self._request_with_csrf_retry(
-                'put', f"{self.url}{object_url}",
-                headers=headers,
-                data=source_code.encode('utf-8'),
-                params=params,
+            # This is a hard error - SAP requires locks but we can't get them via ADT
+            raise SAPLockError(
+                f"Cannot edit object via ADT on this SAP system. "
+                f"The system requires explicit locking but doesn't support ADT lock endpoints. "
+                f"Please use SAP GUI (SE24/SE80) to edit this object. "
+                f"Error: {response.text[:200]}",
+                status_code=response.status_code,
+                response_text=response.text[:4000]
             )
 
-            # Check for 423 lock error when we have NO_LOCK_SUPPORT
-            if (response.status_code == 423 and
-                lock_handle == 'NO_LOCK_SUPPORT' and
-                ('lockHandle' in response.text or 'invalid lock' in response.text.lower())):
+        if response.status_code in [200, 201, 204]:
+            return True
 
-                if self.debug_enabled:
-                    self._debug("[DEBUG] set_object_source - Got 423 lock error with NO_LOCK_SUPPORT")
-                    self._debug("[DEBUG] set_object_source - SAP requires explicit lock but endpoint unavailable")
-                    self._debug("[DEBUG] set_object_source - This is a fundamental limitation, cannot proceed via ADT")
-
-                # This is a hard error - SAP requires locks but we can't get them via ADT
-                raise SAPLockError(
-                    f"Cannot edit object via ADT on this SAP system. "
-                    f"The system requires explicit locking but doesn't support ADT lock endpoints. "
-                    f"Please use SAP GUI (SE24/SE80) to edit this object. "
-                    f"Error: {response.text[:200]}",
-                    status_code=response.status_code,
-                    response_text=response.text[:4000]
+        # Handle 412 Precondition Failed (ETag mismatch) - retry with inactive ETag
+        if response.status_code == 412 and not no_etag:
+            if self.debug_enabled:
+                self._debug(f"[DEBUG] set_object_source - 412 ETag mismatch, attempting inactive ETag retry")
+            try:
+                resp_inact = self.session.get(
+                    f"{self.url}{object_url}",
+                    headers=self._get_headers('text/plain'),
+                    params={'version': 'inactive'},
+                    timeout=self.timeout_short
                 )
-
-            if response.status_code in [200, 201, 204]:
-                if self.debug_enabled:
-                    self._debug(f"[DEBUG] set_object_source - SUCCESS with approach {attempt_num}")
-                return True
-
-            # Handle 412 Precondition Failed (ETag mismatch) - retry with inactive ETag
-            if response.status_code == 412:
-                if self.debug_enabled:
-                    self._debug(f"[DEBUG] set_object_source - 412 ETag mismatch, attempting inactive ETag retry")
-                try:
-                    resp_inact = self.session.get(
-                        f"{self.url}{object_url}",
-                        headers=self._get_headers('text/plain'),
-                        params={'version': 'inactive'},
-                        timeout=self.timeout_short
-                    )
-                    if resp_inact.status_code == 200:
-                        retry_etag = resp_inact.headers.get('ETag') or resp_inact.headers.get('etag')
-                        if retry_etag and retry_etag != etag:
+                if resp_inact.status_code == 200:
+                    retry_etag = resp_inact.headers.get('ETag') or resp_inact.headers.get('etag')
+                    if retry_etag and retry_etag != etag:
+                        if self.debug_enabled:
+                            self._debug(f"[DEBUG] set_object_source - Retrying with inactive ETag: {retry_etag}")
+                        headers['If-Match'] = retry_etag
+                        retry_resp = self._request_with_csrf_retry(
+                            'put', f"{self.url}{object_url}",
+                            headers=headers,
+                            data=source_code.encode('utf-8'),
+                            params=params,
+                        )
+                        if retry_resp.status_code in [200, 201, 204]:
                             if self.debug_enabled:
-                                self._debug(f"[DEBUG] set_object_source - Retrying with inactive ETag: {retry_etag}")
-                            headers['If-Match'] = retry_etag
-                            etag = retry_etag  # Update for subsequent attempts
-                            retry_resp = self._request_with_csrf_retry(
-                                'put', f"{self.url}{object_url}",
-                                headers=headers,
-                                data=source_code.encode('utf-8'),
-                                params=params,
-                            )
-                            if retry_resp.status_code in [200, 201, 204]:
-                                if self.debug_enabled:
-                                    self._debug("[DEBUG] set_object_source - SUCCESS with inactive ETag retry")
-                                return True
-                except Exception as e_retry:
-                    if self.debug_enabled:
-                        self._debug(f"[DEBUG] set_object_source - 412 retry failed: {str(e_retry)[:100]}")
-
-            # Fail fast on CTS object-lock save failures (HTTP 500). Trying the other
-            # transport approaches cannot help — the object's include (e.g. LIMU CPUB)
-            # is locked in an open request/task. Surface SAP's real message (which the
-            # retry adapter used to hide) with actionable SE03 guidance.
-            if response.status_code == 500 and (
-                'ExceptionResourceSaveFailure' in response.text
-                or 'is locked in request' in response.text
-                or 'locked in request' in response.text
-                or 'bloke edildi' in response.text          # TR: "...talebinde bloke edildi"
-            ):
-                obj_short = object_url.rsplit('/source/main', 1)[0].rsplit('/', 1)[-1].upper()
-                raise SAPLockError(
-                    "Source save failed: the object is locked in a transport request/task "
-                    "(a CTS object lock in E071K — NOT an enqueue/SM12 lock, and NOT clearable "
-                    "by clear_lock.py).\n"
-                    f"SAP message: {response.text[:400]}\n\n"
-                    "Fix: SE03 -> Transport Organizer Tools -> 'Unlock Objects (Expert Tool)', "
-                    f"unlock object {obj_short} (or release the owning task), then retry the push.\n"
-                    f"Find the owning task: SELECT TRKORR,STRKORR,OBJECT,OBJ_NAME FROM E071 "
-                    f"WHERE OBJ_NAME LIKE '{obj_short}%' — the open task has TRSTATUS='D'.",
-                    status_code=500,
-                    response_text=response.text[:4000],
-                )
-
-            # If this approach failed with specific parameter error, try next approach
-            if 'Parameter' in response.text and 'could not be found' in response.text:
+                                self._debug("[DEBUG] set_object_source - SUCCESS with inactive ETag retry")
+                            return True
+                        response = retry_resp   # this is SAP's answer to the current version
+            except Exception as e_retry:
                 if self.debug_enabled:
-                    self._debug(f"[DEBUG] set_object_source - parameter error with approach {attempt_num}, trying next")
-                continue  # Try next approach
+                    self._debug(f"[DEBUG] set_object_source - 412 retry failed: {str(e_retry)[:100]}")
 
-            # For other errors, check if we should try next approach or fail
-            if attempt_num == len(transport_approaches):
-                # Last attempt failed
-                if self.debug_enabled:
-                    self._debug(f"[DEBUG] set_object_source - All {len(transport_approaches)} transport approaches failed")
-                raise SAPADTError(
-                    f"Failed to set source after {len(transport_approaches)} attempts. "
-                    f"Last response ({response.status_code}): {response.text[:300]}",
-                    status_code=response.status_code,
-                    response_text=response.text[:4000]
-                )
+        # CTS object-lock save failure (HTTP 500): the object's include (e.g. LIMU CPUB)
+        # is locked in an open request/task. Surface SAP's real message (which the
+        # retry adapter used to hide) with actionable SE03 guidance.
+        if response.status_code == 500 and (
+            'ExceptionResourceSaveFailure' in response.text
+            or 'is locked in request' in response.text
+            or 'locked in request' in response.text
+            or 'bloke edildi' in response.text          # TR: "...talebinde bloke edildi"
+        ):
+            obj_short = unquote(object_url.rsplit('/source/main', 1)[0].rsplit('/', 1)[-1]).upper()
+            raise SAPLockError(
+                "Source save failed: the object is locked in a transport request/task "
+                "(a CTS object lock in E071K — NOT an enqueue/SM12 lock, and NOT clearable "
+                "by clear_lock.py).\n"
+                f"SAP message: {response.text[:400]}\n\n"
+                "Fix: SE03 -> Transport Organizer Tools -> 'Unlock Objects (Expert Tool)', "
+                f"unlock object {obj_short} (or release the owning task), then retry the push.\n"
+                f"Find the owning task: SELECT TRKORR,STRKORR,OBJECT,OBJ_NAME FROM E071 "
+                f"WHERE OBJ_NAME LIKE '{obj_short}%' — the open task has TRSTATUS='D'.",
+                status_code=500,
+                response_text=response.text[:4000],
+            )
 
-        return True
+        raise SAPADTError(
+            f"Source NOT written: SAP refused the write ({response.status_code}): {response.text[:300]}",
+            status_code=response.status_code,
+            response_text=response.text[:4000]
+        )
 
     def set_include_source(self, include_url, source_code, lock_handle, transport=None, etag=None):
         """PUT source code directly to a method-level include URL.
@@ -3239,6 +3621,26 @@ class SAPADTClient:
 
         return None
 
+    def _table_rows(self, sql, rows=100):
+        """The rows of a freestyle SELECT as dicts by column name; raises when SAP refuses.
+
+        The one reader for the engine's own table reads. Four functions here each parsed
+        the answer by hand; three looked for the cells directly under <columns>, where SAP
+        never puts them (they sit in <dataSet>), so a successful read looked like "no rows"
+        for as long as they existed (NS4, 2026-12-22). They also ran in the stateful
+        session, where the 37th query dumps (see run_query).
+        """
+        root = ET.fromstring(self.run_query(sql, row_number=rows))
+        dp = '{http://www.sap.com/adt/dataPreview}'
+        cols = {}
+        for col in root.iter(f'{dp}columns'):
+            meta = col.find(f'{dp}metadata')
+            if meta is not None:
+                cols[meta.get(f'{dp}name', '')] = [(d.text or '').strip()
+                                                   for d in col.iter(f'{dp}data')]
+        n = max((len(v) for v in cols.values()), default=0)
+        return [{k: (v[i] if i < len(v) else '') for k, v in cols.items()} for i in range(n)]
+
     def _request_parent(self, trkorr):
         """E070.STRKORR of `trkorr`: the request a TASK belongs to. '' for a request, for
         an unknown number, or when the read fails -- callers treat '' as "not the same
@@ -3246,39 +3648,34 @@ class SAPADTClient:
         tr = (trkorr or '').upper().strip()
         if not re.fullmatch(r'[A-Z0-9]{3}K\d{6}', tr):
             return ''
-        # Cached for the session: a request's parent never changes, and every freestyle
-        # SELECT costs SAP a temporary subroutine pool in the one stateful session --
-        # NS4 refused further queries ("No further temporary subroutine pools can be
-        # generated") after a long test run on 2026-10-19.
+        # Cached for the session: a request's parent never changes.
         cache = self.__dict__.setdefault('_request_parent_cache', {})
-        if tr in cache:
-            return cache[tr]
-        cache[tr] = ''
-        try:
-            headers = self._get_headers('application/vnd.sap.adt.datapreview.table.v1+xml')
-            headers['Content-Type'] = 'text/plain'
-            response = self._request_with_csrf_retry(
-                'post', f"{self.url}/sap/bc/adt/datapreview/freestyle",
-                headers=headers, params={'rowNumber': 1},
-                data=f"SELECT STRKORR FROM E070 WHERE TRKORR = '{tr}'".encode('utf-8'))
-            if response.status_code != 200:
-                cache.pop(tr, None)   # an error is not an answer: ask again next time
-                return ''
-            root = ET.fromstring(response.text)
-            ns = {'dp': 'http://www.sap.com/adt/dataPreview'}
-            tag = '{http://www.sap.com/adt/dataPreview}name'
-            for col in root.findall('.//dp:columns', ns):
-                meta = col.find('dp:metadata', ns)
-                if meta is not None and meta.get(tag, '') == 'STRKORR':
-                    # './/' -- the cells sit inside <dataPreview:dataSet>, not directly
-                    # under the column (NS4 2026-10-19); a direct-child search finds none.
-                    for cell in col.findall('.//dp:data', ns):
-                        cache[tr] = (cell.text or '').strip().upper()
-                        return cache[tr]
+        if tr not in cache:
+            try:
+                rows = self._table_rows(f"SELECT STRKORR FROM E070 WHERE TRKORR = '{tr}'", 1)
+            except Exception:
+                return ''   # a failed read is not an answer: ask again next time
+            cache[tr] = rows[0].get('STRKORR', '').upper() if rows else ''
+        return cache[tr]
+
+    def write_lock_refusal(self, lock_text, transport, name):
+        """Why a hand-built write lock must not be followed by its PUT, or '' to go on.
+
+        The rule lock_object applies when SAP names a request: neither the one asked for nor
+        the request of that task -> stop. A lock that names none goes on: the PUT carries corrNr
+        and SAP records the change there (measured on SAP_BASIS 816, 2026-12-04: a message class
+        and a data element whose requests were all released went into the given request, with no
+        request of SAP's own). No transport (an object that takes no request) is always ''."""
+        tr = (transport or '').strip().upper()
+        if not tr:
             return ''
-        except Exception:
-            cache.pop(tr, None)   # a failed read is not an answer: ask again next time
+        corr = (parse_lock_result(lock_text).get('corrnr') or '').upper()
+        if not corr or corr == tr or self._request_parent(tr) == corr:
             return ''
+        foreign = (" It is another developer's request."
+                   if '<IS_LINK_UP>X</IS_LINK_UP>' in (lock_text or '') else '')
+        return (f"SAP assigned {name} to request {corr}, not {tr}.{foreign} Nothing was "
+                f"written: pass {corr} if it is yours, else agree it with its owner.")
 
     def _verify_and_return_lock(self, response, object_url, transport, label=''):
         """Extract lock handle + CORRNR + IS_LINK_UP from a successful (200) lock response.
@@ -3565,8 +3962,13 @@ class SAPADTClient:
             (None, False, 'Object-specific lock via URL'),
         ]
 
+        # What the object's own LOCK (the last strategy) came to, when it is neither a lock,
+        # a 404 nor a plain refusal.
+        last = None
+
         # Try each lock strategy
         for attempt_num, (endpoint, use_query_param, description) in enumerate(lock_strategies, 1):
+            last = None
             if self.debug_enabled:
                 self._debug(f"[DEBUG] lock_object attempt {attempt_num}/{len(lock_strategies)}: {description}")
 
@@ -3681,8 +4083,12 @@ class SAPADTClient:
                         else:
                             if self.debug_enabled:
                                 self._debug(f"[DEBUG] lock_object attempt {attempt_num} - retry after CSRF refresh failed with status {response.status_code}")
+                            last = response
                             continue
+                    except SAPLockError:
+                        raise
                     except Exception as retry_ex:
+                        last = retry_ex
                         if self.debug_enabled:
                             self._debug(f"[DEBUG] lock_object attempt {attempt_num} - CSRF refresh retry failed: {str(retry_ex)[:50]}")
                         continue
@@ -3695,7 +4101,10 @@ class SAPADTClient:
                     # SAP returns: <message>User X is already editing object Y</message>
                     # Also check T100KEY-V1 for the user
             
-                    lock_owner = None
+                    # SAP's message key first: it is the same in every logon language, while
+                    # the wordings below missed a Turkish or changed sentence and the source
+                    # was then written without a lock (2026-12-22).
+                    lock_owner = parse_enqueue_owner(response_text)
                     current_user = self.user.upper() if hasattr(self, 'user') and self.user else ''
 
                     # Try multiple patterns to find the lock owner
@@ -3712,7 +4121,7 @@ class SAPADTClient:
                         r'utilisateur\s+([A-Z0-9_]+)\s+modifie',
                     ]
 
-                    for pattern in owner_patterns:
+                    for pattern in ([] if lock_owner else owner_patterns):
                         match = re.search(pattern, response_text, re.IGNORECASE)
                         if match:
                             lock_owner = match.group(1).upper()
@@ -3770,6 +4179,8 @@ class SAPADTClient:
                                     self._debug(f"[DEBUG] lock_object - Successfully recovered from stale lock")
                                 return self._verify_and_return_lock(response, object_url, transport, label='after stale lock recovery')
 
+                        except SAPLockError:
+                            raise   # locked, but under another request: not "your own user"
                         except Exception as unlock_ex:
                             if self.debug_enabled:
                                 self._debug(f"[DEBUG] lock_object - Unlock/retry failed: {str(unlock_ex)[:50]}")
@@ -3831,7 +4242,7 @@ class SAPADTClient:
                             f"by object name -- the enqueue argument often will not match a "
                             f"plain text search on the name), find the matching entry by eye, "
                             f"and delete it.\n"
-                            f"Object: {object_url.split('/')[-1]}",
+                            f"Object: {unquote(object_url.split('/')[-1])}",
                             lock_owner=current_user,
                             status_code=403,
                             response_text=response_text[:500]
@@ -3845,7 +4256,7 @@ class SAPADTClient:
                             f"  1. Wait for them to finish editing\n"
                             f"  2. Ask {lock_owner} to close their SAP session\n"
                             f"  3. Use SM12 to release lock 'EADT_LOCK' (if you have authorization)\n\n"
-                            f"Object: {object_url.split('/')[-1]}",
+                            f"Object: {unquote(object_url.split('/')[-1])}",
                             lock_owner=lock_owner,
                             status_code=403,
                             response_text=response_text[:500]
@@ -3868,6 +4279,7 @@ class SAPADTClient:
                     if self.debug_enabled:
                         self._debug(f"[DEBUG] lock_object attempt {attempt_num} - failed with status {response.status_code}")
                     # Try next strategy
+                    last = response
                     continue
 
             except SAPLockError:
@@ -3879,6 +4291,7 @@ class SAPADTClient:
                 if 'locked by user' in str(e):
                     raise  # Re-raise lock conflict exceptions
                 # Try next strategy
+                last = e
                 continue
 
         # All REST-based lock strategies failed
@@ -3886,6 +4299,23 @@ class SAPADTClient:
         # If we got other errors, the lock endpoint exists but has issues
         if self.debug_enabled:
             self._debug("[DEBUG] lock_object - All REST lock strategies failed")
+
+        # A timeout or a 5xx says nothing about lock support, and somebody may hold the object:
+        # stop here instead of letting the caller write without a lock (2026-12-22). RetryError
+        # is the session's own word for a 502/503/504 that stayed.
+        locked_name = unquote(object_url.split('/')[-1])
+        # A 501 does say it: this object type has no lock.
+        if (getattr(last, 'status_code', None) or 0) >= 500 and last.status_code != 501:
+            raise SAPADTError(
+                f"SAP could not lock {locked_name}: the LOCK request ended with HTTP "
+                f"{last.status_code}. Nothing was written.",
+                status_code=last.status_code, response_text=last.text)
+        if isinstance(last, Exception) and isinstance(
+                last, (requests.exceptions.Timeout, requests.exceptions.RetryError)):
+            raise SAPConnectionError(
+                f"SAP did not answer the LOCK request for {locked_name} in time. Nothing was "
+                f"written. Try again; if SAP then says you are editing it yourself, the lock was "
+                f"taken after all (adt_clear_lock). {last}")
 
         # Return placeholder - operations will proceed without explicit locking.
         # CAUTION (interpretation): reaching here means EITHER the lock endpoint 404'd
@@ -4142,7 +4572,7 @@ class SAPADTClient:
 
         return lock_context()
 
-    def check_run(self, object_url, version='inactive', content=None):
+    def check_run(self, object_url, version='inactive', content=None, context=None):
         """Read-only syntax check: POST /sap/bc/adt/checkruns?reporters=abapCheckRun.
 
         Never goes to the activation endpoint (no lock, transport, activation or source write).
@@ -4159,7 +4589,7 @@ class SAPADTClient:
         try:
             r = self._request_with_csrf_retry(
                 'post', f"{self.url}{CHECKRUN_PATH}", headers=headers,
-                data=checkrun_body(object_url, version, content).encode('utf-8'),
+                data=checkrun_body(object_url, version, content, context).encode('utf-8'),
                 params={'reporters': CHECKRUN_REPORTER})
         except Exception as exc:  # noqa: BLE001 -- not measured, not clean
             res = parse_checkrun('', object_url, version)
@@ -4384,85 +4814,31 @@ class SAPADTClient:
 
         return False
 
-    def find_ghost_transports(self, user=None, lookback_seconds=60):
-        """Query E070 for empty K-type transports created recently by the current user.
+    def find_ghost_transports(self, user=None, days=1):
+        """The user's open requests SAP created by itself (ghost_title.py), dated today or
+        up to `days` before; [] when none or when unreadable.
 
-        Called after a SAPLockError on 409 to surface ghost transports the failed
-        lock attempt may have created so the user knows which ones to delete in SE10.
-
-        Args:
-            user: SAP user to filter by (default: self.user)
-            lookback_seconds: How far back in seconds to look (default: 60)
-
-        Returns:
-            list of transport numbers (strings), empty list if none found or query fails
+        Asked after a lock failed with 409, so the user knows what to look at in SE10. The
+        window is days, not seconds: E070 carries the SERVER's clock, and a PC an hour off
+        would never find the request it caused.
         """
-        from datetime import datetime, timedelta
+        from datetime import date, timedelta
 
-        target_user = (user or self.user).upper()
-        now = datetime.now()
-        cutoff = now - timedelta(seconds=lookback_seconds)
-        date_str = cutoff.strftime('%Y%m%d')
-        time_str = cutoff.strftime('%H%M%S')
-        today_str = now.strftime('%Y%m%d')
+        from ghost_title import is_ghost_title
 
-        query = (
-            f"SELECT TRKORR, AS4TEXT FROM E070 WHERE MANDT = '{self.client}' "
-            f"AND AS4USER = '{target_user}' AND TRSTATUS = 'D' AND TRFUNCTION = 'K' "
-            f"AND AS4TEXT = 'Generated Request for Change Recording' "
-            f"AND AS4DATE >= '{date_str}' AND AS4DATE <= '{today_str}' "
-            f"AND AS4TIME >= '{time_str}'"
-        )
-
+        since = (date.today() - timedelta(days=days)).strftime('%Y%m%d')
+        target_user = (user or self.user).upper().replace("'", "''")
         try:
-            if not self.csrf_token:
-                self.fetch_csrf_token()
-
-            headers = self._get_headers('application/vnd.sap.adt.datapreview.table.v1+xml')
-            headers['Content-Type'] = 'text/plain'
-
-            response = self.session.post(
-                f"{self.url}/sap/bc/adt/datapreview/freestyle",
-                headers=headers,
-                params={'rowNumber': 50},
-                data=query.encode('utf-8'),
-                timeout=self.timeout_default
-            )
-
-            if response.status_code != 200:
-                return []
-
-            root = ET.fromstring(response.text)
-            ns = {'dp': 'http://www.sap.com/adt/dataPreview'}
-            columns = root.findall('.//dp:columns', ns)
-            if not columns:
-                return []
-
-            col_map = {}
-            for col in columns:
-                meta = col.find('dp:metadata', ns)
-                if meta is not None:
-                    name = meta.get('{http://www.sap.com/adt/dataPreview}name', '')
-                    col_map[name] = col
-
-            trkorr_col = col_map.get('TRKORR')
-            if trkorr_col is None:
-                return []
-
-            ghosts = []
-            for cell in trkorr_col.findall('dp:data', ns):
-                # dataPreview carries the value as element TEXT, not a 'value'
-                # attribute (matches _find_existing_transport / run_sql_query).
-                # The old attribute read always yielded '' so this function
-                # silently returned [] and never listed any ghost transport.
-                val = (cell.text or '').strip()
-                if val:
-                    ghosts.append(val)
-
-            return ghosts
-
+            # The text is in E07T, one row per language. Compared here and not in the
+            # WHERE: SAP writes it in the logon language, and SQL compares upper/lower case.
+            rows = self._table_rows(
+                "SELECT r~trkorr, t~as4text FROM e070 AS r INNER JOIN e07t AS t ON t~trkorr = r~trkorr\n"
+                f"WHERE r~as4user = '{target_user}' AND r~trstatus = 'D' AND r~trfunction = 'K'\n"
+                f"AND r~as4date >= '{since}'", 500)
         except Exception:  # audit: empty-ok advisory only: a missed warning after a 409, no decision rests on it
             return []
+        return list(dict.fromkeys(r['TRKORR'] for r in rows
+                                  if r.get('TRKORR') and is_ghost_title(r.get('AS4TEXT'))))
 
     def _parse_activation_response(self, response, object_name):
         """Parse a chkl: or ioc: activation response and return a result dict.
@@ -4637,7 +5013,7 @@ class SAPADTClient:
         )
 
         seed_refs = ''.join(
-            f'<adtcore:objectReference adtcore:uri="{u}"'
+            f'<adtcore:objectReference adtcore:uri="{self._include_context(u)}"'
             f' adtcore:type="{self._extract_object_type(u)}"'
             f' adtcore:name="{n}"'
             f' adtcore:parentUri="{self._extract_parent_uri(u)}"/>'
@@ -4665,10 +5041,14 @@ class SAPADTClient:
             return self._handle_activation_403(r1, object_name, object_url, seed_body, headers)
 
         if r1.status_code != 200:
+            # A refused pre-audit leaves the seed enqueued in this context; without
+            # this every later push and activation of it reads "currently editing".
+            self.end_own_context()
             return {
                 'success': False, 'activation_executed': False, 'check_executed': False,
                 'generation_executed': False,
-                'errors': [{'message': f'HTTP {r1.status_code} - Activation pre-audit failed',
+                'errors': [{'message': f'HTTP {r1.status_code} - Activation pre-audit failed'
+                                       + _sap_said(r1.text),
                             'type': 'E', 'object': object_name, 'line': '0', 'href': ''}],
                 'warnings': [], 'response': r1.text[:4000]
             }
@@ -4723,7 +5103,8 @@ class SAPADTClient:
             return {
                 'success': False, 'activation_executed': False, 'check_executed': False,
                 'generation_executed': False,
-                'errors': [{'message': f'HTTP {r2.status_code} - Batch activation failed',
+                'errors': [{'message': f'HTTP {r2.status_code} - Batch activation failed'
+                                       + _sap_said(r2.text),
                             'type': 'E', 'object': object_name, 'line': '0', 'href': ''}],
                 'warnings': [], 'response': r2.text[:4000]
             }
@@ -4747,6 +5128,58 @@ class SAPADTClient:
 
         return p2
 
+    def end_own_context(self):
+        """End this client's stateful ADT context, releasing every enqueue it holds.
+
+        A refused activation pre-audit leaves the object enqueued in the session that sent
+        it (NS4 2026-12-15: lock OK before, "User ... is currently editing" after, from the
+        same context; NR4 the same with SM12 reported empty). Nothing short of ending the
+        context releases it -- lock->unlock in the same context does not. The request that
+        ends it is adt_sessions' (stateless, carrying the context's own cookies); the next
+        call opens a fresh context. Returns True when SAP answered 200.
+        """
+        try:
+            import adt_sessions
+            cookies = adt_sessions.session_cookies(self.session.cookies)
+            if not cookies:
+                return False
+            status = adt_sessions.close_context(
+                {'url': self.url, 'client': getattr(self, 'client', ''), 'cookies': cookies},
+                verify=self.session.verify, timeout=self.timeout_short)
+        except Exception:  # noqa: BLE001 -- a failed close changes nothing
+            return False
+        for c in list(self.session.cookies):
+            if c.name == 'sap-contextid':
+                self.session.cookies.clear(c.domain, c.path, c.name)
+        self.csrf_token = None
+        return status == 200
+
+    def _include_context(self, object_url):
+        """An include's activation URI, with `?context=<master>` when it has several.
+
+        An include used by more than one master program (a program include INCLUDEd in
+        two classes' methods) is refused without one: HTTP 400 "REPS ... is used in
+        multiple master programs" (NR4 and NS4, 2026-12-15). Eclipse asks the user for the
+        master; SAP lists them at <include>/mainprograms, and activating in the first one's
+        context activates the include (NS4: activationExecuted=true). A refused pre-audit
+        also left the include enqueued in this stateful session, so every later push and
+        activation read "User ... is currently editing" with SM12 apparently clean.
+        """
+        if '/programs/includes/' not in object_url or '?' in object_url:
+            return object_url
+        try:
+            r = self.session.get(f"{self.url}{object_url}/mainprograms",
+                                 headers=self._get_headers('application/*'),
+                                 timeout=self.timeout_short)
+        except Exception:  # noqa: BLE001 -- no context is what was sent before
+            return object_url
+        if getattr(r, 'status_code', None) != 200:
+            return object_url
+        masters = re.findall(r'adtcore:uri="([^"]+)"', r.text or '')
+        if len(masters) < 2:
+            return object_url
+        return f"{object_url}?context={quote(masters[0], safe='')}"
+
     def _handle_activation_403(self, response, object_name, object_url, activation_body, headers):
         """Handle 403 during activation (stale enqueue lock). Clears lock and retries once.
 
@@ -4768,7 +5201,23 @@ class SAPADTClient:
         error_msg = f'HTTP 403 - Activation failed'
         try:
             text = response.text or ''
-            if 'zaten' in text or 'already editing' in text or 'T100KEY-V1' in text:
+            # Only an editor lock is a lock. Any 403 carries T100KEY-V1, and reading
+            # it as "the user holding the lock" turned SAP's EU522 ("Changes to
+            # LZFGV01 are forbidden by SAP*" -- a generated include) into "locked by
+            # LZFGV01, delete it in SM12" (NS4, 2026-12-15). Anything that is not
+            # EU510 is reported in SAP's own words.
+            msg_id = re.search(r'<entry key="T100KEY-(?:MSG)?ID">([^<]*)</entry>', text)
+            msg_no = re.search(r'<entry key="T100KEY-(?:MSG)?NO">([^<]*)</entry>', text)
+            t100 = ((msg_id.group(1).strip() if msg_id else ''),
+                    (msg_no.group(1).strip() if msg_no else ''))
+            is_lock = (t100 == ('EU', '510') or 'zaten' in text or 'already editing' in text
+                       or (not any(t100) and 'T100KEY-V1' in text))
+            if not is_lock:
+                own = re.search(r'<message[^>]*>([^<]+)</message>', text)
+                if own:
+                    error_msg = (f'{object_name}: {own.group(1).strip()}'
+                                 + (f' ({t100[0]}{t100[1]})' if any(t100) else ''))
+            if is_lock:
                 user_match = re.search(r'<entry key="T100KEY-V1">([^<]+)</entry>', text)
                 if not user_match:
                     user_match = re.search(r"<entry key='T100KEY-V1'>([^<]+)</entry>", text)
@@ -4812,19 +5261,21 @@ class SAPADTClient:
                             f'name alone (the enqueue argument often will not match a plain '
                             f'text search) -- filter by USER = {lock_user} only, scan the '
                             f'resulting list for this object, and delete that entry.'
+                            + _sap_said(text)
                         )
                     else:
                         error_msg = (
                             f'{object_name}: locked by {lock_user} (same user), and this '
                             f'tool\'s own clear attempt failed outright. In SM12, filter by '
                             f'USER = {lock_user} only (not by object name) and delete the '
-                            f'matching entry.'
+                            f'matching entry.' + _sap_said(text)
                         )
                 else:
                     error_msg = (
                         f'{object_name}: locked by {lock_user}. In SM12, filter by '
                         f'USER = {lock_user} only (not by object name) and delete the '
                         f'matching entry, or ask that user to close their session.'
+                        + _sap_said(text)
                     )
         except Exception:
             pass
@@ -4901,40 +5352,6 @@ class SAPADTClient:
                 response_text=response.text[:4000]
             )
 
-    def _transport_request_owners(self, trkorr):
-        """Return the set of AS4USER values owning a transport request AND its tasks.
-
-        Used to refuse writing into a foreign transport. Returns an EMPTY set if the
-        query yields nothing or fails — callers must treat empty as "unknown" and
-        fail-open (rely on the lock-step IS_LINK_UP guard instead).
-        """
-        owners = set()
-        query = f"SELECT AS4USER FROM E070 WHERE TRKORR = '{trkorr}' OR STRKORR = '{trkorr}'"
-        try:
-            if not self.csrf_token:
-                self.fetch_csrf_token()
-            headers = self._get_headers('application/vnd.sap.adt.datapreview.table.v1+xml')
-            headers['Content-Type'] = 'text/plain'
-            response = self.session.post(
-                f"{self.url}/sap/bc/adt/datapreview/freestyle",
-                headers=headers, params={'rowNumber': 50},
-                data=query.encode('utf-8'), timeout=self.timeout_default
-            )
-            if response.status_code != 200:
-                return owners
-            root = ET.fromstring(response.text)
-            ns = {'dp': 'http://www.sap.com/adt/dataPreview'}
-            for col in root.findall('.//dp:columns', ns):
-                meta = col.find('dp:metadata', ns)
-                if meta is not None and meta.get('{http://www.sap.com/adt/dataPreview}name', '') == 'AS4USER':
-                    for cell in col.findall('dp:data', ns):
-                        v = (cell.text or '').strip()
-                        if v:
-                            owners.add(v.upper())
-            return owners
-        except Exception:
-            return owners
-
     def is_object_in_transport(self, object_name, transport):
         """True if `object_name` (its R3TR entry or ANY of its LIMU includes) is
         already recorded in `transport` OR one of that request's S-tasks (E071).
@@ -4955,48 +5372,21 @@ class SAPADTClient:
             return False
         tr = transport.upper().strip()
 
-        def _column(query, colname, rows=200):
-            vals = []
-            try:
-                headers = self._get_headers('application/vnd.sap.adt.datapreview.table.v1+xml')
-                headers['Content-Type'] = 'text/plain'
-                response = self._request_with_csrf_retry(
-                    'post', f"{self.url}/sap/bc/adt/datapreview/freestyle",
-                    headers=headers, params={'rowNumber': rows},
-                    data=query.encode('utf-8')
-                )
-                if response.status_code != 200:
-                    return vals
-                root = ET.fromstring(response.text)
-                ns = {'dp': 'http://www.sap.com/adt/dataPreview'}
-                tag = '{http://www.sap.com/adt/dataPreview}name'
-                for col in root.findall('.//dp:columns', ns):
-                    meta = col.find('dp:metadata', ns)
-                    if meta is not None and meta.get(tag, '') == colname:
-                        for cell in col.findall('dp:data', ns):
-                            v = (cell.text or '').strip()
-                            if v:
-                                vals.append(v.upper())
-                return vals
-            except Exception:
-                return vals
-
-        # The set of requests/tasks that "count" as coverage = the transport itself
-        # plus all of its S-tasks.
-        covered = {tr}
-        for t in _column(f"SELECT TRKORR FROM E070 WHERE STRKORR = '{tr}'", 'TRKORR', 50):
-            covered.add(t)
-
         # Every request/task that holds this object. LIMU includes are stored as
         # 'CLASSNAME            METHOD' (space-padded), R3TR as the bare name, so
         # match the bare name and the space-padded variant — NOT a bare prefix
         # (which would also match ZAI_CL_FOO_BAR).
         esc = obj.replace("'", "''")
-        holders = _column(
-            f"SELECT TRKORR FROM E071 WHERE OBJ_NAME = '{esc}' OR OBJ_NAME LIKE '{esc} %'",
-            'TRKORR', 200
-        )
-        return any(h in covered for h in holders)
+        try:
+            # What "counts" as coverage: the transport itself plus all of its S-tasks.
+            tasks = self._table_rows(f"SELECT TRKORR FROM E070 WHERE STRKORR = '{tr}'", 50)
+            covered = [tr] + [r['TRKORR'] for r in tasks if r.get('TRKORR')]
+            named = ', '.join(f"'{t}'" for t in covered)
+            return bool(self._table_rows(
+                f"SELECT TRKORR FROM E071 WHERE TRKORR IN ( {named} )\n"
+                f"AND ( OBJ_NAME = '{esc}' OR OBJ_NAME LIKE '{esc} %' )", 1))
+        except Exception:  # audit: empty-ok unknown coverage: the caller keeps its refusal
+            return False
 
     def register_object_in_transport(self, object_name, transport, object_type='class'):
         """Pre-register object as an R3TR catch-all entry in the target transport.
@@ -5128,18 +5518,44 @@ class SAPADTClient:
             return {'registered': False, 'method': None, 'status_code': 0,
                     'error': f'{type(e).__name__}: {str(e)[:200]}'}
 
+    def _request_entries(self, trkorr):
+        """The object entries recorded directly in one request or task, as SAP lists them:
+        [{pgmid, type, name, position}]. Raises when SAP does not answer with the request.
+
+        A request also lists its tasks' entries (tm:task, tm:all_objects); those are not its
+        own and are left out. The GET renews the CSRF token for /cts/*, as addobject does.
+        """
+        tm = '{http://www.sap.com/cts/adt/tm}'
+        headers = self._get_headers(accept_type='application/vnd.sap.adt.transportorganizer.v1+xml')
+        headers['X-CSRF-Token'] = 'Fetch'
+        resp = self.session.get(f'{self.url}/sap/bc/adt/cts/transportrequests/{trkorr}',
+                                headers=headers, timeout=self.timeout_short)
+        token = resp.headers.get('X-CSRF-Token')
+        if token and token.lower() not in ('required', 'fetch'):
+            self.csrf_token = token
+        if resp.status_code != 200:
+            raise SAPADTError(f'{trkorr} could not be read: HTTP {resp.status_code}: '
+                              f'{adt_reason_from_text(resp.text or "")}')
+        root = ET.fromstring(resp.text)
+        holders = [el for tag in ('request', 'task') for el in root.iter(tm + tag)
+                   if (el.get(tm + 'number') or '').upper() == trkorr]
+        if not holders:
+            raise SAPADTError(f'{trkorr} is not in the answer SAP gave for it')
+        return [{key: o.get(tm + key) or '' for key in ('pgmid', 'type', 'name', 'position')}
+                for el in holders for o in el.findall(tm + 'abap_object')]
+
     def remove_object_from_transport(self, object_name, transport, object_type='class'):
-        """Remove an object's R3TR entry from a transport request/task (the inverse of
+        """Remove an object's entry from a transport request/task (the inverse of
         register_object_in_transport's addobject). Cleans up a mis-placed entry (e.g. a
         K-request-level row) or an orphaned include in a ghost.
 
-        Contract mirrors addobject (confirmed from com.sap.adt.tm.model transportmanagment.xsd
-        + CL_CTS_ADT_TM_RES_REQUEST_CONT->put which dispatches useraction 'removeobject'):
-          PUT /sap/bc/adt/cts/transportrequests/<TRKORR>
-          Content-Type/Accept: application/vnd.sap.adt.transportorganizer.v1+xml
-          Body: tm:root[useraction=removeobject, number] > tm:request > tm:abap_object[pgmid,type,name]
+        PUT /sap/bc/adt/cts/transportrequests/<TRKORR>, tm:root[useraction=removeobject] >
+        tm:request > tm:abap_object[pgmid,type,name,position]. SAP finds the row by its
+        POSITION (E071-AS4POS): without it the call answers 200 and removes nothing (NS4,
+        SAP_BASIS 816, 2026-12-23). So the request is read first for the position, and again
+        afterwards: `removed` means the entry is gone, not that SAP answered 200.
 
-        Returns {removed: bool, status_code: int, error: str}. Never raises.
+        Returns {removed, verified, status_code, error}. Never raises.
         """
         type_map = {
             'class': 'CLAS', 'clas': 'CLAS',
@@ -5157,52 +5573,54 @@ class SAPADTClient:
             if raw.isalnum() and 3 <= len(raw) <= 4:
                 otype = raw
         if not otype:
-            return {'removed': False, 'status_code': 0,
+            return {'removed': False, 'verified': False, 'status_code': 0,
                     'error': f'Unsupported object type for removeobject: {object_type}'}
         if not transport:
-            return {'removed': False, 'status_code': 0, 'error': 'transport is required'}
+            return {'removed': False, 'verified': False, 'status_code': 0, 'error': 'transport is required'}
 
-        name_upper = object_name.upper()
         trkorr = transport.upper()
-        if not self.csrf_token:
-            self.fetch_csrf_token()
+        wanted = (otype, ' '.join(object_name.upper().split()))
 
-        xml_body = (
-            '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" '
-            'xmlns:adtcore="http://www.sap.com/adt/core" '
-            f'tm:useraction="removeobject" tm:number="{trkorr}">\n'
-            f'  <tm:request tm:number="{trkorr}">\n'
-            f'    <tm:abap_object tm:pgmid="R3TR" tm:type="{otype}" tm:name="{name_upper}"/>\n'
-            '  </tm:request>\n'
-            '</tm:root>'
-        )
-        target_url = f'{self.url}/sap/bc/adt/cts/transportrequests/{trkorr}'
-        tm_ct = 'application/vnd.sap.adt.transportorganizer.v1+xml'
+        def recorded():
+            return [e for e in self._request_entries(trkorr)
+                    if (e['type'].upper(), ' '.join(e['name'].upper().split())) == wanted]
 
-        # Context-scoped CSRF prefetch (as in register_object_in_transport).
+        status = 0
         try:
-            fetch_headers = self._get_headers(accept_type='*/*')
-            fetch_headers['X-CSRF-Token'] = 'Fetch'
-            fr = self.session.get(target_url, headers=fetch_headers, timeout=self.timeout_short)
-            ctx_token = fr.headers.get('X-CSRF-Token')
-            if ctx_token and ctx_token.lower() not in ('required', 'fetch'):
-                self.csrf_token = ctx_token
-        except Exception as e:
-            if self.debug_enabled:
-                self._debug(f'[DEBUG] remove_object_from_transport - CSRF prefetch failed: {str(e)[:150]}')
-
-        try:
-            headers = self._get_headers(accept_type=tm_ct, content_type=tm_ct)
-            response = self.session.put(
-                target_url, data=xml_body.encode('utf-8'), headers=headers, timeout=self.timeout_short
+            entries = recorded()
+            if not entries:
+                return {'removed': False, 'verified': True, 'status_code': 0,
+                        'error': (f'{otype} {wanted[1]} is not recorded in {trkorr} itself. '
+                                  f'An entry of its task is removed by passing the task number')}
+            entry = entries[0]
+            esc = self._xml_escape
+            position = f' tm:position="{esc(entry["position"])}"' if entry['position'] else ''
+            xml_body = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" '
+                f'tm:useraction="removeobject" tm:number="{trkorr}">\n'
+                f'  <tm:request tm:number="{trkorr}">\n'
+                f'    <tm:abap_object tm:pgmid="{esc(entry["pgmid"])}" tm:type="{otype}" '
+                f'tm:name="{esc(entry["name"])}"{position}/>\n'
+                '  </tm:request>\n'
+                '</tm:root>'
             )
-            if response.status_code in (200, 201, 204):
-                return {'removed': True, 'status_code': response.status_code, 'error': ''}
-            return {'removed': False, 'status_code': response.status_code,
-                    'error': f'HTTP {response.status_code}: {(response.text or "")[:200]}'}
+            tm_ct = 'application/vnd.sap.adt.transportorganizer.v1+xml'
+            response = self.session.put(
+                f'{self.url}/sap/bc/adt/cts/transportrequests/{trkorr}',
+                data=xml_body.encode('utf-8'), timeout=self.timeout_short,
+                headers=self._get_headers(accept_type=tm_ct, content_type=tm_ct))
+            status = response.status_code
+            if status not in (200, 201, 204):
+                return {'removed': False, 'verified': True, 'status_code': status,
+                        'error': f'HTTP {status}: {adt_reason_from_text(response.text or "")}'}
+            if len(recorded()) < len(entries):
+                return {'removed': True, 'verified': True, 'status_code': status, 'error': ''}
+            return {'removed': False, 'verified': True, 'status_code': status,
+                    'error': (f'SAP answered HTTP {status} but {otype} {wanted[1]} is still '
+                              f'recorded in {trkorr}')}
         except Exception as e:
-            return {'removed': False, 'status_code': 0,
+            return {'removed': False, 'verified': False, 'status_code': status,
                     'error': f'{type(e).__name__}: {str(e)[:200]}'}
 
     def transport_check(self, object_url, operation='', devclass='', link_up=False):
@@ -5219,6 +5637,14 @@ class SAPADTClient:
                  locks:[{trkorr,as4user,as4text,foreign}], messages:[...]} or {ok:False,error}.
         """
         import xml.etree.ElementTree as ET
+        # OPERATION is SAP's code, not a word: 'I' for a create, empty for an existing object.
+        # 2026-12-10: an agent sent "modify" and got a 400 ExceptionInvalidData whose text was cut
+        # before the reason, so nobody could tell a wrong argument from a missing authorisation.
+        op = (operation or '').strip().upper()
+        if op not in ('', 'I'):
+            return {'ok': False, 'error': 'invalid_operation',
+                    'message': (f"operation={operation!r} is not an SAP code: leave it empty for an "
+                                "existing object, or pass 'I' (with package) for a create. Nothing was sent.")}
         if not self.csrf_token:
             self.fetch_csrf_token()
         url = f'{self.url}/sap/bc/adt/cts/transportchecks'
@@ -5226,7 +5652,7 @@ class SAPADTClient:
         body = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA>'
-            f'<OPERATION>{self._xml_escape(operation or "")}</OPERATION>'
+            f'<OPERATION>{op}</OPERATION>'
             f'<DEVCLASS>{self._xml_escape(devclass or "")}</DEVCLASS>'
             f'<URI>{self._xml_escape(object_url)}</URI>'
             '</DATA></asx:values></asx:abap>'
@@ -5249,7 +5675,10 @@ class SAPADTClient:
         except Exception as e:
             return {'ok': False, 'error': f'{type(e).__name__}: {str(e)[:200]}'}
         if resp.status_code not in (200, 201):
-            return {'ok': False, 'error': f'HTTP {resp.status_code}: {(resp.text or "")[:200]}'}
+            # SAP's own sentence, not the first 200 characters of its XML envelope (which end
+            # inside the namespace declarations, before the message).
+            reason = adt_reason_from_text(resp.text or '')
+            return {'ok': False, 'error': f'HTTP {resp.status_code}: {reason}'}
 
         def _local(tag):
             return tag.split('}')[-1] if '}' in tag else tag
@@ -5366,12 +5795,18 @@ class SAPADTClient:
         if '/sap/bc/adt/' in ref:
             path = '/sap/bc/adt/' + ref.split('/sap/bc/adt/', 1)[1]
         else:
-            path = '/sap/bc/adt/runtime/dump/' + ref
+            path = DUMP_PATH + ref
         if '/vit/runtime/dumps/' in path:
             path = path.replace('/vit/runtime/dumps/', '/runtime/dump/')
         path = path.split('?')[0].rstrip('/')
         if path.endswith('/formatted'):
             path = path[:-len('/formatted')]
+        # The id comes from outside: one path segment under runtime/dump, or the read would go to
+        # whatever ADT address the text names (ARC-1 1.11.0 closed the same hole).
+        dump_id = path[len(DUMP_PATH):] if path.startswith(DUMP_PATH) else ''
+        plain = unquote(dump_id)
+        if not dump_id or re.search(r'[/\\#\x00-\x1f]', dump_id) or re.search(r'(^|[/\\])\.\.?([/\\]|$)', plain):
+            return {'ok': False, 'error': 'not a dump: pass the `dump` link from the list as it is'}
         try:
             resp = self.session.get(f'{self.url}{path}/formatted',
                                     headers=self._get_headers('text/plain'),
@@ -5437,6 +5872,7 @@ class SAPADTClient:
             self.fetch_csrf_token()
 
         responsible_xml = responsible or self.user
+        description = self._xml_escape(description)
         name_upper = name.upper()
         package_upper = package_name.upper()
 
@@ -5611,7 +6047,7 @@ class SAPADTClient:
 
             if response.status_code in [200, 201]:
                 # Success
-                object_url = response.headers.get('Location', f'/sap/bc/adt/{object_path}/{name.lower()}')
+                object_url = response.headers.get('Location', f'/sap/bc/adt/{object_path}/{adt_name(name)}')
                 return {
                     'success': True,
                     'object_url': object_url,
@@ -5800,163 +6236,17 @@ class SAPADTClient:
             f"Failed to delete transport {trkorr}: HTTP {response.status_code} - "
             f"{response.text[:300]}")
 
-    def user_transports_from_table(self, user=None, status_filter=None, include_released=False):
-        """Get transport requests by querying E070 table directly (fallback method)
-
-        This method queries the SAP transport table E070 directly when the ADT endpoint
-        doesn't return modifiable transports. This is a last-resort fallback.
-
-        Args:
-            user: Filter by owner (default: current user)
-            status_filter: Filter by status (D=Modifiable, R=Released, None=All)
-            include_released: Include released transports in results (default: False)
-
-        Returns:
-            XML string compatible with ADT endpoint format
-
-        Transport Table E070 Fields:
-            TRKORR: Transport number
-            AS4USER: Owner
-            AS4TEXT: Description
-            TRFUNCTION: Type (K=Workbench, W=Customizing, etc.)
-            TRSTATUS: Status (D=Modifiable, R=Released, N=Released w/o consolidation)
-            STRKORR: Parent transport (for tasks)
-            AS4DATE: Created date
-            AS4TIME: Created time
-            TARSYSTEM: Target system
-        """
-
-        from datetime import datetime
-
-        # Build SQL query (must be single line for ADT datapreview)
-        user_filter = f"AND AS4USER = '{user.upper()}'" if user else f"AND AS4USER = '{self.user}'"
-
-        # Status filter: D=Modifiable, R=Released, O=Released (with consolidation)
-        status_conditions = []
-        if status_filter:
-            if status_filter.upper() == 'D':
-                status_conditions.append("TRSTATUS = 'D'")
-            elif status_filter.upper() == 'R':
-                status_conditions.append("TRSTATUS IN ('R', 'N', 'O')")
-        elif include_released:
-            status_conditions.append("TRSTATUS IN ('D', 'R', 'N', 'O')")
-        else:
-            # Default to modifiable only
-            status_conditions.append("TRSTATUS = 'D'")
-
-        status_clause = f"AND ({' OR '.join(status_conditions)})" if status_conditions else ""
-
-        # Query E070 table - single line for ADT datapreview
-        query = f"SELECT TRKORR, AS4USER, AS4TEXT, TRFUNCTION, TRSTATUS, STRKORR, AS4DATE, AS4TIME, TARSYSTEM FROM E070 WHERE MANDT = '{self.client}' {user_filter} {status_clause} ORDER BY AS4DATE DESC, AS4TIME DESC"
-
-        # Execute SQL query
-        url = f'{self.url}/sap/bc/adt/datapreview/freestyle'
-        headers = {
-            'Authorization': self._get_auth_header(),
-            'sap-client': self.client,
-            'sap-language': self.language,
-            'X-CSRF-Token': self.csrf_token if self.csrf_token else '',
-            'Content-Type': 'text/plain',
-            'Accept': 'application/vnd.sap.adt.datapreview.table.v1+xml'
-        }
-
-        if not self.csrf_token:
-            self.fetch_csrf_token()
-            headers['X-CSRF-Token'] = self.csrf_token
-
-        response = self.session.post(
-            url,
-            headers=headers,
-            params={'rowNumber': 100},
-            data=query,
-            timeout=self.timeout_default
-        )
-
-        if response.status_code != 200:
-            raise SAPADTError(
-                f"SQL query on E070 failed",
-                status_code=response.status_code,
-                response_text=response.text[:4000]
-            )
-
-        # Parse SQL result and convert to ADT-compatible XML format
-        root = ET.fromstring(response.text)
-        ns = {'dp': 'http://www.sap.com/adt/dataPreview'}
-
-        # Extract data
-        columns = root.findall('.//dp:columns', ns)
-        if not columns:
-            return '<?xml version="1.0" encoding="utf-8"?><tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" xmlns:adtcore="http://www.sap.com/adt/core"></tm:root>'
-
-        # Get column metadata to find field positions
-        col_map = {}
-        for col in columns:
-            meta = col.find('dp:metadata', ns)
-            col_name = meta.get('{http://www.sap.com/adt/dataPreview}name') if meta is not None else ''
-            data_elements = col.findall('.//dp:data', ns)
-            col_map[col_name] = [d.text for d in data_elements]
-
-        # Build XML in ADT format
-        ns_tm = 'http://www.sap.com/cts/adt/tm'
-        ns_adtcore = 'http://www.sap.com/adt/core'
-
-        xml_parts = ['<?xml version="1.0" encoding="utf-8"?>']
-        xml_parts.append(f'<tm:root adtcore:name="{self.user}" xmlns:tm="{ns_tm}" xmlns:adtcore="{ns_adtcore}">')
-        xml_parts.append(f'  <tm:workbench tm:category="Workbench">')
-
-        # Group by status
-        modifiable_requests = []
-        released_requests = []
-
-        num_rows = len(next(iter(col_map.values()), []))
-        for i in range(num_rows):
-            try:
-                trkorr = col_map.get('TRKORR', [''])[i] if i < len(col_map.get('TRKORR', [])) else ''
-                as4user = col_map.get('AS4USER', [''])[i] if i < len(col_map.get('AS4USER', [])) else ''
-                as4text = col_map.get('AS4TEXT', [''])[i] if i < len(col_map.get('AS4TEXT', [])) else ''
-                trfunction = col_map.get('TRFUNCTION', [''])[i] if i < len(col_map.get('TRFUNCTION', [])) else ''
-                trstatus = col_map.get('TRSTATUS', [''])[i] if i < len(col_map.get('TRSTATUS', [])) else ''
-                tarssystem = col_map.get('TARSYSTEM', [''])[i] if i < len(col_map.get('TARSYSTEM', [])) else ''
-                as4date = col_map.get('AS4DATE', [''])[i] if i < len(col_map.get('AS4DATE', [])) else ''
-                as4time = col_map.get('AS4TIME', [''])[i] if i < len(col_map.get('AS4TIME', [])) else ''
-
-                if not trkorr or trfunction != 'K':  # Only workbench requests
-                    continue
-
-                # Format timestamp
-                if as4date and as4time:
-                    timestamp = f"{as4date.replace('-', '')}{as4time.replace(':', '')}"
-                else:
-                    timestamp = ''
-
-                # XML for this request
-                request_xml = f'''        <tm:request tm:number="{trkorr}" tm:parent="" tm:owner="{as4user}" tm:desc="{as4text}" tm:type="K" tm:status="{trstatus}" tm:target="{tarssystem}" tm:target_desc="" tm:cts_project="" tm:cts_project_desc="" tm:lastchanged_timestamp="{timestamp}" tm:uri="/sap/bc/adt/cts/transportrequests/{trkorr}">
-          <tm:long_desc/>
-        </tm:request>'''
-
-                if trstatus == 'D':
-                    modifiable_requests.append(request_xml)
-                else:
-                    released_requests.append(request_xml)
-            except (IndexError, KeyError):
-                continue
-
-        # Add modifiable section
-        if modifiable_requests:
-            xml_parts.append('    <tm:modifiable tm:status="Modifiable">')
-            xml_parts.extend(modifiable_requests)
-            xml_parts.append('    </tm:modifiable>')
-
-        # Add released section if requested
-        if include_released and released_requests:
-            xml_parts.append('    <tm:released tm:status="Released (From Table)">')
-            xml_parts.extend(released_requests)
-            xml_parts.append('    </tm:released>')
-
-        xml_parts.append('  </tm:workbench>')
-        xml_parts.append('</tm:root>')
-
-        return '\n'.join(xml_parts)
+    def open_requests_from_table(self, user=None):
+        """The user's modifiable workbench requests read from E070/E07T: the fallback for
+        systems whose transport endpoint does not answer. Raises when SAP refuses."""
+        owner = (user or self.user).upper().replace("'", "''")
+        rows = self._table_rows(
+            "SELECT r~trkorr, t~as4text, r~as4date, r~as4time\n"
+            "FROM e070 AS r LEFT OUTER JOIN e07t AS t ON t~trkorr = r~trkorr\n"
+            f"WHERE r~as4user = '{owner}' AND r~trstatus = 'D' AND r~trfunction = 'K'\n"
+            "ORDER BY r~as4date DESCENDING, r~as4time DESCENDING", 200)
+        return [{'number': r['TRKORR'], 'description': r.get('AS4TEXT', ''), 'status': 'D'}
+                for r in rows if r.get('TRKORR')]
 
     @staticmethod
     def _xml_escape(text):
@@ -6033,6 +6323,22 @@ class SAPADTClient:
                 return self._create_transport_onprem(description, package_name)
             raise
 
+    def _post_new_transport(self, url, headers, body):
+        """POST that creates a request; a lost answer is said, never sent again."""
+        from urllib3.exceptions import ProtocolError
+        try:
+            return self._request_with_csrf_retry('post', url, headers=headers, data=body.encode('utf-8'))
+        except requests.exceptions.RequestException as exc:
+            cause = exc.args[0] if exc.args else None
+            if isinstance(exc, requests.exceptions.ReadTimeout) or isinstance(cause, ProtocolError):
+                lost = SAPConnectionError(
+                    "The connection was lost while SAP was creating the transport request, so the "
+                    "request MAY exist. Look with adt_list_transports before creating another one.",
+                    url=self.url)
+                lost.maybe_done = True
+                raise lost from exc
+            raise
+
     def _create_transport_onprem(self, description, package_name=None):
         """On-premise transport creation via /sap/bc/adt/cts/transports."""
         url = f"{self.url}/sap/bc/adt/cts/transports"
@@ -6063,8 +6369,7 @@ class SAPADTClient:
         headers['Content-Type'] = ('application/vnd.sap.as+xml; charset=UTF-8; '
                                    'dataname=com.sap.adt.CreateCorrectionRequest')
         headers['Accept'] = 'text/plain'
-        response = self._request_with_csrf_retry('post', url, headers=headers,
-                                                 data=body.encode('utf-8'))
+        response = self._post_new_transport(url, headers, body)
         if response.status_code in (200, 201):
             trkorr = self._extract_transport_from_location(response.headers.get('Location', ''))
             if not trkorr:
@@ -6108,16 +6413,16 @@ class SAPADTClient:
             '</tm:root>'
         )
 
+        # A read first: it may be repeated, so a connection SAP closed while idle is replaced
+        # here and not under the POST, which is sent once (2026-12-23).
+        self.fetch_csrf_token(force_refresh=True)
         headers = self._get_headers(
             'application/vnd.sap.adt.transportrequests.v1+xml',
             'application/vnd.sap.adt.transportorganizer.v1+xml'
         )
 
-        response = self._request_with_csrf_retry(
-            'post', f"{self.url}/sap/bc/adt/cts/transportrequests",
-            headers=headers,
-            data=transport_body.encode('utf-8'),
-        )
+        response = self._post_new_transport(
+            f"{self.url}/sap/bc/adt/cts/transportrequests", headers, transport_body)
 
         location = response.headers.get('Location', '')
 
@@ -6157,6 +6462,38 @@ class SAPADTClient:
                 response_text=response.text[:4000]
             )
 
+    def add_transport_task(self, transport, user):
+        """Open a task for `user` under an existing request (SE09 / Eclipse "Add User").
+
+        POST /sap/bc/adt/cts/transportrequests/<request>/tasks with a tm:root body,
+        useraction="newtask" and tm:targetuser. The same call the Eclipse Transport
+        Organizer makes. SAP itself decides whether the logon user may add a task to
+        this request (S_TRANSPRT); a refusal comes back as an HTTP error and is raised
+        as SAPTransportError with SAP's text, never worked around.
+
+        Returns {'success': True, 'response': <body>}; the caller reads E070 to name
+        the new task.
+        """
+        trkorr = self._xml_escape((transport or '').strip().upper())
+        target_user = self._xml_escape((user or '').strip().upper())
+        body = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm"'
+            f' tm:number="{trkorr}" tm:targetuser="{target_user}"'
+            ' tm:useraction="newtask"/>'
+        )
+        headers = self._get_headers('application/*', 'text/plain')
+        response = self._request_with_csrf_retry(
+            'post', f"{self.url}/sap/bc/adt/cts/transportrequests/{trkorr}/tasks",
+            headers=headers, data=body.encode('utf-8'))
+        if response.status_code in (200, 201, 204):
+            return {'success': True, 'response': (response.text or '')[:4000]}
+        raise SAPTransportError(
+            f'Failed to add a task for {target_user} to {trkorr}',
+            status_code=response.status_code,
+            response_text=(response.text or '')[:4000],
+        )
+
     def table_contents(self, table_name, row_number=100, decode=False, sql_query=None, row_limit=None):
         """Get contents of a database table
 
@@ -6184,7 +6521,7 @@ class SAPADTClient:
             params['sqlQuery'] = sql_query
 
         response = self.session.get(
-            f"{self.url}/sap/bc/adt/datapreview/freestyle/{table_name.upper()}",
+            f"{self.url}/sap/bc/adt/datapreview/freestyle/{adt_name(table_name, upper=True)}",
             headers=headers,
             params=params,
             timeout=self.timeout_default
@@ -6212,6 +6549,13 @@ class SAPADTClient:
         # Send query as plain text (not XML!)
         # Remove 'UP TO X ROWS' if present - use rowNumber parameter instead
         clean_query = sql_query.strip()
+        # SAP cuts each line of the statement at 255 characters and reports the
+        # leftover as an unknown column (NS4, 2026-11-19): break long lines ourselves.
+        try:
+            from abap_lines import wrap_sql
+            clean_query = wrap_sql(clean_query)
+        except ValueError as exc:
+            raise SAPValidationError(str(exc), endpoint='datapreview/freestyle') from exc
 
         params = {'rowNumber': row_number}
         if decode:
@@ -6417,27 +6761,27 @@ class SAPADTClient:
         dtel_xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <dtel:wbobj adtcore:name="{name.upper()}"
             adtcore:type="DTEL/DE"
-            adtcore:description="{description}"
+            adtcore:description="{self._xml_escape(description)}"
             adtcore:masterLanguage="{self.language}"
             xmlns:dtel="http://www.sap.com/wbobj/dictionary/dtel"
             xmlns:adtcore="http://www.sap.com/adt/core">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
   <dtel:dataType>
     <dtel:typeKind>domain</dtel:typeKind>
     <dtel:typeName>{domain_name.upper()}</dtel:typeName>
   </dtel:dataType>
-  <dtel:shortFieldLabel>{short_label}</dtel:shortFieldLabel>
+  <dtel:shortFieldLabel>{self._xml_escape(short_label)}</dtel:shortFieldLabel>
   <dtel:shortFieldLength>{len(short_label)}</dtel:shortFieldLength>
   <dtel:shortFieldMaxLength>10</dtel:shortFieldMaxLength>
-  <dtel:mediumFieldLabel>{medium_label}</dtel:mediumFieldLabel>
+  <dtel:mediumFieldLabel>{self._xml_escape(medium_label)}</dtel:mediumFieldLabel>
   <dtel:mediumFieldLength>{len(medium_label)}</dtel:mediumFieldLength>
   <dtel:mediumFieldMaxLength>20</dtel:mediumFieldMaxLength>
-  <dtel:longFieldLabel>{long_label}</dtel:longFieldLabel>
+  <dtel:longFieldLabel>{self._xml_escape(long_label)}</dtel:longFieldLabel>
   <dtel:longFieldLength>{len(long_label)}</dtel:longFieldLength>
   <dtel:longFieldMaxLength>40</dtel:longFieldMaxLength>
-  <dtel:headingFieldLabel>{heading_label}</dtel:headingFieldLabel>
+  <dtel:headingFieldLabel>{self._xml_escape(heading_label)}</dtel:headingFieldLabel>
   <dtel:headingFieldLength>{len(heading_label)}</dtel:headingFieldLength>
   <dtel:headingFieldMaxLength>55</dtel:headingFieldMaxLength>
   <dtel:searchHelp/>
@@ -6472,14 +6816,14 @@ class SAPADTClient:
         response = self._retry_request(do_request, f'Create data element {name}')
 
         if response.status_code in [200, 201]:
-            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/dataelements/{name.lower()}')
+            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/dataelements/{adt_name(name)}')
             return {
                 'success': True,
                 'object_url': object_url,
                 'message': f'Data element {name} created successfully'
             }
         if response.status_code == 405 and 'AlreadyExists' in response.text:
-            object_url = f'/sap/bc/adt/ddic/dataelements/{name.lower()}'
+            object_url = f'/sap/bc/adt/ddic/dataelements/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -6524,11 +6868,14 @@ class SAPADTClient:
                 value=name
             )
 
-        # Check for invalid characters
+        # Check for invalid characters. A /NAMESPACE/ prefix is part of a valid SAP name
+        # (2026-12-10: the NTT library's /ITETR/ classes could not have a local-types
+        # include written); whether this connection may WRITE that namespace is the
+        # guardrails' decision, not this format check's.
 
-        if not re.match(r'^[A-Z][A-Z0-9_]*$', name):
+        if not re.match(r'^(/[A-Z0-9_]{1,8}/)?[A-Z][A-Z0-9_]*$', name):
             raise SAPValidationError(
-                f"{object_type} name must start with letter and contain only A-Z, 0-9, underscore: {name}",
+                f"{object_type} name must start with letter (after an optional /NAMESPACE/) and contain only A-Z, 0-9, underscore: {name}",
                 field='name',
                 value=name
             )
@@ -6705,11 +7052,11 @@ class SAPADTClient:
         domain_xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <doma:domain adtcore:name="{name.upper()}"
              adtcore:type="DOMA/DD"
-             adtcore:description="{description}"
+             adtcore:description="{self._xml_escape(description)}"
              adtcore:masterLanguage="{self.language}"
              xmlns:doma="http://www.sap.com/dictionary/domain"
              xmlns:adtcore="http://www.sap.com/adt/core">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
   <doma:content>
@@ -6757,14 +7104,14 @@ class SAPADTClient:
         response = self._retry_request(do_request, f'Create domain {name}')
 
         if response.status_code in [200, 201]:
-            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/domains/{name.lower()}')
+            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/domains/{adt_name(name)}')
             return {
                 'success': True,
                 'object_url': object_url,
                 'message': f'Domain {name} created successfully'
             }
         if response.status_code == 405 and 'AlreadyExists' in response.text:
-            object_url = f'/sap/bc/adt/ddic/domains/{name.lower()}'
+            object_url = f'/sap/bc/adt/ddic/domains/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -6867,13 +7214,13 @@ class SAPADTClient:
 <blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue"
                   xmlns:adtcore="http://www.sap.com/adt/core"
                   adtcore:name="{name.upper()}"
-                  adtcore:description="{description}"
+                  adtcore:description="{self._xml_escape(description)}"
                   adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
   <blue:source>structure {name.upper()} {{
-{fields_source}
+{self._xml_escape(fields_source)}
 }}</blue:source>
 </blue:blueSource>'''
 
@@ -6900,14 +7247,14 @@ class SAPADTClient:
         response = self._retry_request(do_request, f'Create structure {name}')
 
         if response.status_code in [200, 201]:
-            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/structures/{name.lower()}')
+            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/structures/{adt_name(name)}')
             return {
                 'success': True,
                 'object_url': object_url,
                 'message': f'Structure {name} created successfully'
             }
         if response.status_code == 405 and 'AlreadyExists' in response.text:
-            object_url = f'/sap/bc/adt/ddic/structures/{name.lower()}'
+            object_url = f'/sap/bc/adt/ddic/structures/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -7092,12 +7439,12 @@ define table {name.lower()} {{
                   xmlns:adtcore="http://www.sap.com/adt/core"
                   adtcore:name="{name.upper()}"
                   adtcore:type="TABL/DT"
-                  adtcore:description="{description}"
+                  adtcore:description="{self._xml_escape(description)}"
                   adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
-  <blue:source>{ddl_source}</blue:source>
+  <blue:source>{self._xml_escape(ddl_source)}</blue:source>
 </blue:blueSource>'''
 
         params = {}
@@ -7122,7 +7469,7 @@ define table {name.lower()} {{
         response = self._retry_request(make_request, operation=f'create table {name}')
 
         if response.status_code in [200, 201]:
-            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/tables/{name.lower()}')
+            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/tables/{adt_name(name)}')
             return {
                 'success': True,
                 'object_url': object_url,
@@ -7161,17 +7508,20 @@ define table {name.lower()} {{
         cds_upper = cds_source.upper()
         statement = re.search(
             r'\bDEFINE\s+(?:ROOT\s+|TRANSIENT\s+|ABSTRACT\s+|CUSTOM\s+)*'
-            r'(?:VIEW|ENTITY|HIERARCHY)\b', cds_upper)
+            r'(?:VIEW|ENTITY|HIERARCHY|TABLE\s+FUNCTION)\b', cds_upper)
         if not statement:
             raise SAPValidationError(
-                "CDS source must contain a DEFINE ... VIEW/ENTITY/HIERARCHY statement "
-                "(e.g. 'define view entity', 'define root view entity', "
-                "'define abstract entity')",
+                "CDS source must contain a DEFINE ... VIEW/ENTITY/HIERARCHY/TABLE FUNCTION "
+                "statement (e.g. 'define view entity', 'define root view entity', "
+                "'define abstract entity', 'define table function')",
                 field='cds_source'
             )
         # A data source is required only for the forms that read one. Abstract and
-        # custom entities declare a shape and select from nothing.
-        declares_only = re.search(r'\bDEFINE\s+(?:ABSTRACT|CUSTOM)\s+ENTITY\b', cds_upper)
+        # custom entities declare a shape and select from nothing; a table function
+        # returns what its AMDP method computes (`implemented by method`). The
+        # table function was refused here until 2026-12-15 (DAD -> NR4 transfer).
+        declares_only = re.search(
+            r'\bDEFINE\s+(?:(?:ABSTRACT|CUSTOM)\s+ENTITY|TABLE\s+FUNCTION)\b', cds_upper)
         if not declares_only and not re.search(
                 r'\bSELECT\s+FROM\b|\bPROJECTION\s+ON\b|\bHIERARCHY\s*\(', cds_upper):
             raise SAPValidationError(
@@ -7238,14 +7588,14 @@ define table {name.lower()} {{
 <ddl:ddlSource xmlns:ddl="http://www.sap.com/adt/ddic/ddlsources"
                  xmlns:adtcore="http://www.sap.com/adt/core"
                  adtcore:name="{name.upper()}"
-                 adtcore:description="{description}"
+                 adtcore:description="{self._xml_escape(description)}"
                  adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
   <ddl:sourceMainArtifact>
     <ddl:artifactType>ddlSource</ddl:artifactType>
-    <ddl:source>{cds_source}</ddl:source>
+    <ddl:source>{self._xml_escape(cds_source)}</ddl:source>
   </ddl:sourceMainArtifact>
 </ddl:ddlSource>'''
 
@@ -7275,14 +7625,14 @@ define table {name.lower()} {{
         response = self._retry_request(make_request, operation=f'create CDS view {name}')
 
         if response.status_code in [200, 201]:
-            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/ddl/sources/{name.lower()}')
+            object_url = response.headers.get('Location', f'/sap/bc/adt/ddic/ddl/sources/{adt_name(name)}')
             return {
                 'success': True,
                 'object_url': object_url,
                 'message': f'CDS view {name} created successfully'
             }
         if response.status_code == 405 and 'AlreadyExists' in response.text:
-            object_url = f'/sap/bc/adt/ddic/ddl/sources/{name.lower()}'
+            object_url = f'/sap/bc/adt/ddic/ddl/sources/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -7403,13 +7753,13 @@ define table {name.lower()} {{
     adtcore:type="{adt_type}"
     adtcore:description="{esc(description)}"
     adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{esc(package_name.upper())}"/>
 </{root}>'''
 
         params = {'corrNr': transport} if transport else {}
-        object_url = f'/sap/bc/adt/{url_path}/{name.lower()}'
+        object_url = f'/sap/bc/adt/{url_path}/{adt_name(name)}'
 
         def exists():
             """Is the object there? Accept MUST be the endpoint's own media type.
@@ -7518,7 +7868,7 @@ define table {name.lower()} {{
                               "required; a binding with no definition is not a "
                               "thing SAP can create")
 
-        object_url = f'/sap/bc/adt/{self.SRVB_PATH}/{name.lower()}'
+        object_url = f'/sap/bc/adt/{self.SRVB_PATH}/{adt_name(name)}'
 
         def exists():
             try:
@@ -7549,7 +7899,7 @@ define table {name.lower()} {{
     adtcore:type="SRVB/SVB"
     adtcore:description="{esc(description)}"
     adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{esc(package_name.upper())}"/>
   <srvb:services srvb:name="{esc(name.upper())}">
@@ -7710,7 +8060,7 @@ define table {name.lower()} {{
         headers = self._get_headers(accept_type)
 
         response = self.session.get(
-            f"{self.url}/sap/bc/adt/ddic/{endpoint}/{name.lower()}",
+            f"{self.url}/sap/bc/adt/ddic/{endpoint}/{adt_name(name)}",
             headers=headers,
             timeout=self.timeout_short
         )
@@ -7724,7 +8074,8 @@ define table {name.lower()} {{
                 response_text=response.text[:4000]
             )
 
-    def create_type_group(self, name, types_and_constants, description, package_name, transport=None):
+    def create_type_group(self, name, types_and_constants, description, package_name, transport=None,
+                          local=False):
         """Create a Type Group (TYPE)
 
         Type groups are legacy ABAP constructs for defining reusable types and constants.
@@ -7737,6 +8088,7 @@ define table {name.lower()} {{
             description: Short description
             package_name: Development class/package
             transport: Transport request (optional)
+            local: True when the package takes no request (SAP records no changes in it)
 
         Returns:
             dict with success status and object URL
@@ -7752,7 +8104,7 @@ constants:
 '''
             create_type_group('ZAI_TYPES', types_consts, 'ZAI Type Definitions', 'ZAI', 'FIDK901433')
         """
-        if not transport:
+        if not transport and not local:
             raise ValueError("Transport request is required for type group creation")
 
         # Build the ABAP source code
@@ -7769,9 +8121,9 @@ constants:
 <atypgr:abapTypeGroup xmlns:atypgr="http://www.sap.com/adt/ddic/typegroups"
                        xmlns:adtcore="http://www.sap.com/adt/core"
                        adtcore:name="{name.upper()}"
-                       adtcore:description="{description}"
+                       adtcore:description="{self._xml_escape(description)}"
                        adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
 </atypgr:abapTypeGroup>'''
@@ -7802,11 +8154,13 @@ constants:
 
         if response.status_code not in [200, 201]:
             if response.status_code == 403 and 'already exists' in response.text.lower():
-                object_url = f'/sap/bc/adt/ddic/typegroups/{name.lower()}'
+                object_url = f'/sap/bc/adt/ddic/typegroups/{adt_name(name)}'
                 return {
                     'success': True,
+                    'existed': True,
                     'object_url': object_url,
-                    'message': f'Type group {name} already exists'
+                    'message': f'Type group {name} already exists; the source given here was '
+                               f'NOT sent. Write it with adt_push (object_type "typegroup").'
                 }
             raise SAPADTError(
                 f"Failed to create type group {name}",
@@ -7817,7 +8171,7 @@ constants:
 
         # Now upload the source code
         # The URL is constructed from the type group name (lowercase)
-        object_url = f'/sap/bc/adt/ddic/typegroups/{name.lower()}'
+        object_url = f'/sap/bc/adt/ddic/typegroups/{adt_name(name)}'
         source_url = f"{self.url}{object_url}/source/main"
 
         # Through set_object_source, not a bare PUT: writing an object's source
@@ -7832,7 +8186,7 @@ constants:
             'message': f'Type group {name} created successfully'
         }
 
-    def create_function_group(self, name, description, package_name, transport=None):
+    def create_function_group(self, name, description, package_name, transport=None, local=False):
         """Create a Function Group (FUGR)
 
         Function groups are containers for function modules. A function group must
@@ -7844,6 +8198,7 @@ constants:
             package_name: Development class/package. Use '$TMP' for a local (non-
                 transportable) object — then no transport is required.
             transport: Transport request (optional; not needed for $TMP/local)
+            local: True when the package takes no request (SAP records no changes in it)
 
         Returns:
             dict with success status and object URL
@@ -7852,7 +8207,7 @@ constants:
             create_function_group('ZAI_FG_CUSTOMER', 'Customer Function Modules', 'ZAI', 'TRXXXXXX')
             create_function_group('ZAI_FG_SCREEN_GEN', 'Screen generator', '$TMP')  # local
         """
-        is_local = package_name.upper() == '$TMP'
+        is_local = local or package_name.upper() == '$TMP'
         if not transport and not is_local:
             raise ValueError("Transport request is required for function group creation "
                              "(use package_name='$TMP' for a local object)")
@@ -7861,9 +8216,9 @@ constants:
 <group:abapFunctionGroup xmlns:group="http://www.sap.com/adt/functions/groups"
                          xmlns:adtcore="http://www.sap.com/adt/core"
                          adtcore:name="{name.upper()}"
-                         adtcore:description="{description}"
+                         adtcore:description="{self._xml_escape(description)}"
                          adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
 </group:abapFunctionGroup>'''
@@ -7889,7 +8244,7 @@ constants:
         )
 
         if response.status_code in [200, 201]:
-            object_url = f'/sap/bc/adt/functions/groups/{name.lower()}'
+            object_url = f'/sap/bc/adt/functions/groups/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -7898,7 +8253,7 @@ constants:
         # Already-exists is 405 (AlreadyExists) on some releases and 400
         # ExceptionResourceAlreadyExists on others — treat both as idempotent success.
         if 'AlreadyExists' in response.text and response.status_code in (400, 405):
-            object_url = f'/sap/bc/adt/functions/groups/{name.lower()}'
+            object_url = f'/sap/bc/adt/functions/groups/{adt_name(name)}'
             return {
                 'success': True,
                 'object_url': object_url,
@@ -7920,8 +8275,8 @@ constants:
         TABLES/EXCEPTIONS) is NOT added here — it is set later by pushing the full
         source via set_function_module_source(), where the signature is written as
         INLINE ABAP clauses after the FUNCTION line (the SE37-style *" comment block
-        is rejected by ADT). RFC-enabling ('Remote-Enabled Module') is a separate
-        one-time SE37 toggle — it is NOT an ADT create attribute.
+        is rejected by ADT). The processing type (RFC, update) is not a create
+        attribute: set_function_module_processing() writes it afterwards.
 
         Args:
             name: Function module name (e.g., 'ZAI_GET_CUSTOMER')
@@ -7937,19 +8292,20 @@ constants:
 
         Example:
             create_function_module('ZAI_GET_CUSTOMER', 'ZAI_FG_CUSTOMER', 'Get Customer', transport='TRX')
-            create_function_module('ZAI_FM_SCREEN_GEN', 'ZAI_FG_SCREEN_GEN', 'Gen', local=True)
+            create_function_module('ZND_FM_SCREEN_GEN', 'ZND_FG_AUTO_GEN', 'Gen', local=True)
         """
         if not transport and not local:
             raise ValueError("Transport request is required for function module creation "
                              "(pass local=True for a $TMP object)")
 
         # masterLanguage so the short text is stored under the login language. No
-        # processingType here — it is rejected at create time; RFC-enable is a SE37 step.
+        # processingType here — it is rejected at create time; it is set afterwards by
+        # set_function_module_processing().
         fm_xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <fmodule:abapFunctionModule xmlns:fmodule="http://www.sap.com/adt/functions/fmodules"
                             xmlns:adtcore="http://www.sap.com/adt/core"
                             adtcore:name="{name.upper()}"
-                            adtcore:description="{description}"
+                            adtcore:description="{self._xml_escape(description)}"
                             adtcore:masterLanguage="{self.language}">
 </fmodule:abapFunctionModule>'''
 
@@ -7968,14 +8324,14 @@ constants:
         # observed FM-create root cause).
         response = self._request_with_csrf_retry(
             'post',
-            f"{self.url}/sap/bc/adt/functions/groups/{function_group.lower()}/fmodules",
+            f"{self.url}/sap/bc/adt/functions/groups/{adt_name(function_group)}/fmodules",
             headers=headers,
             data=fm_xml.encode('utf-8'),
             params=params,
             timeout=self.timeout_default
         )
 
-        object_url = f'/sap/bc/adt/functions/groups/{function_group.lower()}/fmodules/{name.lower()}'
+        object_url = f'/sap/bc/adt/functions/groups/{adt_name(function_group)}/fmodules/{adt_name(name)}'
 
         # Already-exists: 405 (AlreadyExists) on some releases, 400
         # ExceptionResourceAlreadyExists on others — treat both as idempotent success.
@@ -7998,6 +8354,171 @@ constants:
             'message': f'Function module {name} created (shell; push full source incl. inline signature)'
         }
 
+    def _locked_source_put(self, obj_url, name, source_code, transport=None, kind='FM'):
+        """LOCK -> PUT /source/main -> UNLOCK in one stateful session, one CSRF token.
+
+        The function module push, shared with the function-group include write: both
+        live under a group, and the generic set_object_source() breaks this lock (see
+        set_function_module_source).
+        """
+        base = f"{self.url}{obj_url}"
+
+        # Stateful session so the lock survives across LOCK -> PUT in the same session.
+        prev_sessiontype = self.session.headers.get('X-sap-adt-sessiontype')
+        self.session.headers['X-sap-adt-sessiontype'] = 'stateful'
+        self.fetch_csrf_token(force_refresh=True)
+        csrf = self.csrf_token
+
+        lock_handle = None
+        try:
+            lock_params = {'_action': 'LOCK', 'accessMode': 'MODIFY'}
+            if transport:
+                lock_params['corrNr'] = transport   # SAP answers where it will record it
+            lock = self.session.post(
+                base,
+                params=lock_params,
+                headers={'X-CSRF-Token': csrf,
+                         'Content-Type': 'application/vnd.sap.as+xml',
+                         'Accept': ('application/vnd.sap.adt.lock.v1+xml' if kind == 'FM' else
+                                    'application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result'),
+                         'X-sap-adt-corrNr': transport or ''},
+                data='', timeout=self.timeout_default)
+            if lock.status_code != 200:
+                # Put SAP's own reason in the MESSAGE, not only in response_text.
+                # Callers print str(exc), so "FM lock failed" was all anyone saw —
+                # and that label covers two unrelated causes: a stale CSRF token
+                # (403 "CSRF token validation failed") and a genuine edit lock
+                # (403 "user X is already editing"). Hiding the difference sent a
+                # whole afternoon hunting locks that did not exist.
+                raise SAPADTError(
+                    f"{kind} lock failed for {name}: {_adt_reason(lock)}",
+                    status_code=lock.status_code,
+                    response_text=lock.text[:4000], endpoint=obj_url)
+            lock_handle = next(
+                (e.text for e in ET.fromstring(lock.text).iter()
+                 if e.tag.endswith('LOCK_HANDLE')), None)
+            if not lock_handle:
+                raise SAPADTError(f"{kind} lock returned no handle for {name}",
+                                  status_code=lock.status_code,
+                                  response_text=lock.text[:4000], endpoint=obj_url)
+
+            refusal = self.write_lock_refusal(lock.text, transport, name.upper())
+            if refusal:
+                raise SAPADTError(refusal, status_code=409, endpoint=obj_url)
+
+            put = self.session.put(
+                base + '/source/main',
+                params={'lockHandle': lock_handle, 'corrNr': transport},
+                headers={'X-CSRF-Token': csrf,
+                         'Content-Type': 'text/plain; charset=utf-8'},
+                data=source_code.encode('utf-8'), timeout=self.timeout_default)
+            if put.status_code not in (200, 201):
+                raise SAPADTError(f"{kind} source push failed for {name}",
+                                  status_code=put.status_code,
+                                  response_text=put.text[:4000],
+                                  endpoint=obj_url + '/source/main')
+        finally:
+            if lock_handle:
+                try:
+                    self.session.post(base, params={'_action': 'UNLOCK',
+                                                    'lockHandle': lock_handle},
+                                      headers={'X-CSRF-Token': csrf},
+                                      timeout=self.timeout_short)
+                except Exception:
+                    pass
+            # Restore prior session type.
+            if prev_sessiontype is None:
+                self.session.headers.pop('X-sap-adt-sessiontype', None)
+            else:
+                self.session.headers['X-sap-adt-sessiontype'] = prev_sessiontype
+
+
+    FM_PROCESSING_TYPES = ('normal', 'rfc', 'update')
+
+    def set_function_module_processing(self, name, function_group, processing_type,
+                                       update_task_kind=None, transport=None):
+        """Set a module's processing type (normal / rfc / update) on its metadata.
+
+        ADT refuses processingType at create, but takes it on a locked PUT of the
+        module's own document, as Eclipse's properties editor writes it (NS4,
+        2026-12-15: update and rfc both read back). A module moved without it lands
+        as a normal module: CALL FUNCTION ... IN UPDATE TASK and DESTINATION then
+        fail at run time, and nothing at activation says so.
+        """
+        ptype = (processing_type or 'normal').strip().lower()
+        if ptype not in self.FM_PROCESSING_TYPES:
+            raise SAPValidationError(f"processing type must be one of "
+                                     f"{', '.join(self.FM_PROCESSING_TYPES)}, not {processing_type!r}")
+        fm_url = (f'/sap/bc/adt/functions/groups/{adt_name(function_group)}'
+                  f'/fmodules/{adt_name(name)}')
+        base = f"{self.url}{fm_url}"
+        doc = self.session.get(base, headers=self._get_headers(
+            'application/vnd.sap.adt.functions.fmodules.v3+xml, application/*'),
+            timeout=self.timeout_default)
+        if doc.status_code != 200:
+            raise SAPADTError(f"could not read function module {name}: {_adt_reason(doc)}",
+                              status_code=doc.status_code, response_text=doc.text[:2000],
+                              endpoint=fm_url)
+        ctype = (doc.headers.get('Content-Type') or
+                 'application/vnd.sap.adt.functions.fmodules.v3+xml').split(';')[0]
+        attrs = f'fmodule:processingType="{ptype}"'
+        if ptype == 'update':
+            attrs += f' fmodule:updateTaskKind="{update_task_kind or "startImmediate"}"'
+        body, n = re.subn(r'fmodule:processingType="[^"]*"'
+                          r'(?:\s+fmodule:(?:updateTaskKind|rfcScope|rfcVersion)="[^"]*")*',
+                          attrs, doc.text, count=1)
+        if not n:
+            raise SAPADTError(f"function module {name}: its document carries no processingType",
+                              endpoint=fm_url)
+        prev = self.session.headers.get('X-sap-adt-sessiontype')
+        self.session.headers['X-sap-adt-sessiontype'] = 'stateful'
+        self.fetch_csrf_token(force_refresh=True)
+        csrf = self.csrf_token
+        handle = None
+        try:
+            params = {'_action': 'LOCK', 'accessMode': 'MODIFY'}
+            if transport:
+                params['corrNr'] = transport
+            lock = self.session.post(base, params=params, headers={
+                'X-CSRF-Token': csrf,
+                'Accept': 'application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result'},
+                timeout=self.timeout_default)
+            if lock.status_code == 200:
+                handle = next((e.text for e in ET.fromstring(lock.text).iter()
+                               if e.tag.endswith('LOCK_HANDLE')), None)
+            if not handle:
+                raise SAPADTError(f"FM lock failed for {name}: {_adt_reason(lock)}",
+                                  status_code=lock.status_code, response_text=lock.text[:2000],
+                                  endpoint=fm_url)
+            refusal = self.write_lock_refusal(lock.text, transport, name.upper())
+            if refusal:
+                raise SAPADTError(refusal, status_code=409, endpoint=fm_url)
+            put = self.session.put(base, params={'lockHandle': handle, 'corrNr': transport},
+                                   headers={'X-CSRF-Token': csrf, 'Content-Type': ctype},
+                                   data=body.encode('utf-8'), timeout=self.timeout_default)
+            if put.status_code not in (200, 201, 204):
+                raise SAPADTError(f"processing type not written for {name}: {_adt_reason(put)}",
+                                  status_code=put.status_code, response_text=put.text[:2000],
+                                  endpoint=fm_url)
+        finally:
+            if handle:
+                try:
+                    self.session.post(base, params={'_action': 'UNLOCK', 'lockHandle': handle},
+                                      headers={'X-CSRF-Token': csrf}, timeout=self.timeout_short)
+                except Exception:
+                    pass
+            if prev is None:
+                self.session.headers.pop('X-sap-adt-sessiontype', None)
+            else:
+                self.session.headers['X-sap-adt-sessiontype'] = prev
+        back = self.session.get(base, headers=self._get_headers('application/*'),
+                                timeout=self.timeout_default)
+        got = re.search(r'fmodule:processingType="([^"]*)"', back.text or '')
+        if not got or got.group(1) != ptype:
+            raise SAPADTError(f"function module {name}: processing type reads back as "
+                              f"{got.group(1) if got else 'nothing'}, not {ptype}", endpoint=fm_url)
+        return {'success': True, 'processing_type': ptype}
+
     def set_function_module_source(self, name, function_group, source_code,
                                    transport=None, activate=False):
         """Push the full source of a function module and (optionally) activate it.
@@ -8016,79 +8537,18 @@ constants:
                 EXCEPTIONS) directly after the FUNCTION line — NOT the SE37-style *"
                 comment block, which ADT rejects ("Parameter comment blocks are not
                 allowed"). The signature is set from these inline clauses on push, so
-                no SE37 signature step is needed. RFC-enabling ('Remote-Enabled
-                Module') is a separate one-time SE37 toggle, NOT an ADT attribute.
+                no SE37 signature step is needed. RFC / update processing type:
+                set_function_module_processing().
             transport: Transport request (omit / None for a local $TMP object).
             activate: When True, activate the function module after the push.
 
         Returns:
             dict with success status, object_url and (if activated) activation result
         """
-        fg = function_group.lower()
-        fm = name.lower()
+        fg = adt_name(function_group)
+        fm = adt_name(name)
         fm_url = f'/sap/bc/adt/functions/groups/{fg}/fmodules/{fm}'
-        base = f"{self.url}{fm_url}"
-
-        # Stateful session so the lock survives across LOCK -> PUT in the same session.
-        prev_sessiontype = self.session.headers.get('X-sap-adt-sessiontype')
-        self.session.headers['X-sap-adt-sessiontype'] = 'stateful'
-        self.fetch_csrf_token(force_refresh=True)
-        csrf = self.csrf_token
-
-        lock_handle = None
-        try:
-            lock = self.session.post(
-                base,
-                params={'_action': 'LOCK', 'accessMode': 'MODIFY'},
-                headers={'X-CSRF-Token': csrf,
-                         'Content-Type': 'application/vnd.sap.as+xml',
-                         'Accept': 'application/vnd.sap.adt.lock.v1+xml',
-                         'X-sap-adt-corrNr': transport or ''},
-                data='', timeout=self.timeout_default)
-            if lock.status_code != 200:
-                # Put SAP's own reason in the MESSAGE, not only in response_text.
-                # Callers print str(exc), so "FM lock failed" was all anyone saw —
-                # and that label covers two unrelated causes: a stale CSRF token
-                # (403 "CSRF token validation failed") and a genuine edit lock
-                # (403 "user X is already editing"). Hiding the difference sent a
-                # whole afternoon hunting locks that did not exist.
-                raise SAPADTError(
-                    f"FM lock failed for {name}: {_adt_reason(lock)}",
-                    status_code=lock.status_code,
-                    response_text=lock.text[:4000], endpoint=fm_url)
-            lock_handle = next(
-                (e.text for e in ET.fromstring(lock.text).iter()
-                 if e.tag.endswith('LOCK_HANDLE')), None)
-            if not lock_handle:
-                raise SAPADTError(f"FM lock returned no handle for {name}",
-                                  status_code=lock.status_code,
-                                  response_text=lock.text[:4000], endpoint=fm_url)
-
-            put = self.session.put(
-                base + '/source/main',
-                params={'lockHandle': lock_handle, 'corrNr': transport},
-                headers={'X-CSRF-Token': csrf,
-                         'Content-Type': 'text/plain; charset=utf-8'},
-                data=source_code.encode('utf-8'), timeout=self.timeout_default)
-            if put.status_code not in (200, 201):
-                raise SAPADTError(f"FM source push failed for {name}",
-                                  status_code=put.status_code,
-                                  response_text=put.text[:4000],
-                                  endpoint=fm_url + '/source/main')
-        finally:
-            if lock_handle:
-                try:
-                    self.session.post(base, params={'_action': 'UNLOCK',
-                                                    'lockHandle': lock_handle},
-                                      headers={'X-CSRF-Token': csrf},
-                                      timeout=self.timeout_short)
-                except Exception:
-                    pass
-            # Restore prior session type.
-            if prev_sessiontype is None:
-                self.session.headers.pop('X-sap-adt-sessiontype', None)
-            else:
-                self.session.headers['X-sap-adt-sessiontype'] = prev_sessiontype
+        self._locked_source_put(fm_url, name, source_code, transport, kind='FM')
 
         out = {'success': True, 'object_url': fm_url,
                'message': f'Function module {name} source pushed'}
@@ -8101,6 +8561,59 @@ constants:
             out['success'] = bool(act.get('success', True)) if isinstance(act, dict) else True
 
         return out
+
+    def function_group_include_url(self, name, function_group):
+        return (f'/sap/bc/adt/functions/groups/{adt_name(function_group)}'
+                f'/includes/{adt_name(name)}')
+
+    def create_function_group_include(self, name, function_group, description,
+                                      transport=None):
+        """Create an include inside a function group (FUGR/I), e.g. L<FG>F01.
+
+        The group's TOP and UXX come with the group; every other include of the
+        group (F01, I01, O01, a second TOP-like data include) has to be created
+        here before its source can be written. An existing one is success and is
+        not posted again.
+        """
+        fg = adt_name(function_group)
+        url = self.function_group_include_url(name, function_group)
+        probe = self.session.get(f"{self.url}{url}", headers=self._get_headers('application/*'),
+                                 timeout=self.timeout_short)
+        if probe.status_code == 200:
+            return {'success': True, 'object_url': url, 'created': False}
+        desc = (description or name).replace('&', '&amp;').replace('"', '&quot;') \
+            .replace('<', '&lt;').replace('>', '&gt;')
+        body = (f'<?xml version="1.0" encoding="UTF-8"?>'
+                f'<finclude:abapFunctionGroupInclude '
+                f'xmlns:finclude="http://www.sap.com/adt/functions/fincludes" '
+                f'xmlns:adtcore="http://www.sap.com/adt/core" '
+                f'adtcore:description="{desc}" adtcore:name="{name.upper()}" '
+                f'adtcore:type="FUGR/I">'
+                f'<adtcore:containerRef adtcore:name="{function_group.upper()}" '
+                f'adtcore:type="FUGR/F" adtcore:uri="/sap/bc/adt/functions/groups/{fg}"/>'
+                f'</finclude:abapFunctionGroupInclude>')
+        headers = self._get_headers('application/*',
+                                    'application/vnd.sap.adt.functions.fincludes.v2+xml')
+        response = self._request_with_csrf_retry(
+            'post', f"{self.url}/sap/bc/adt/functions/groups/{fg}/includes",
+            headers=headers, data=body.encode('utf-8'),
+            params={'corrNr': transport} if transport else {},
+            timeout=self.timeout_default)
+        if response.status_code in (200, 201):
+            return {'success': True, 'object_url': url, 'created': True}
+        if 'AlreadyExists' in response.text and response.status_code in (400, 405, 409):
+            return {'success': True, 'object_url': url, 'created': False}
+        raise SAPADTError(f"Could not create include {name.upper()} in {function_group.upper()}: "
+                          f"{_adt_reason(response)}", status_code=response.status_code,
+                          response_text=response.text[:4000], endpoint=url)
+
+    def set_function_group_include_source(self, name, function_group, source_code,
+                                          transport=None):
+        """Write a function-group include's source (lock, PUT, unlock)."""
+        url = self.function_group_include_url(name, function_group)
+        self._locked_source_put(url, name, source_code, transport, kind='Include')
+        return {'success': True, 'object_url': url,
+                'message': f'Include {name.upper()} source pushed'}
 
     def where_used(self, object_url):
         """Find where an object is used (Where-Used List)
@@ -8135,17 +8648,18 @@ constants:
                 response_text=response.text[:4000]
             )
 
+        self._require_xml_answer(response, "Where-used search")
         return parse_usage_references(response.text)
 
     def include_main_programs(self, include_name):
         """The programs / function groups an include belongs to (SE38 'main program')."""
-        from urllib.parse import quote
         response = self._stateless_request(
-            'get', f"{self.url}/sap/bc/adt/programs/includes/{quote(include_name.lower())}/mainprograms",
+            'get', f"{self.url}/sap/bc/adt/programs/includes/{adt_name(include_name)}/mainprograms",
             headers=self._get_headers('application/vnd.sap.adt.programs.includes.mainprograms+xml, application/xml'))
         if response.status_code != 200:
             raise SAPADTError("Main program lookup failed", status_code=response.status_code,
                               response_text=response.text[:4000])
+        self._require_xml_answer(response, "Main program lookup")
         return parse_main_programs(response.text)
 
     def deletion_check(self, object_url):
@@ -8225,6 +8739,72 @@ constants:
         return {'transport': corr or None, 'activation': activation,
                 'before': before, 'after': after}
 
+    def set_description(self, object_url, name, description, transport=None):
+        """Change an existing object's short description (TRDIRT, TFTIT, DD02T ...).
+
+        The object's own metadata is read, its root adtcore:description replaced,
+        and the same document PUT back under a lock with the media type SAP served
+        it in -- what Eclipse's Properties view does. SAP keeps the change in the
+        inactive version, so the object is activated afterwards (NS4, 2026-12-14:
+        TRDIRT kept the old text until the activation). Returns {transport,
+        before, after, activation}.
+        """
+        get_headers = self._get_headers('*/*')
+        got = self._request_with_csrf_retry('get', f"{self.url}{object_url}", headers=get_headers)
+        if got.status_code != 200:
+            raise SAPADTError(f"{name} could not be read", status_code=got.status_code,
+                              response_text=got.text[:2000])
+        media = (got.headers.get('Content-Type') or '').split(';')[0].strip()
+        found = re.search(r'adtcore:description="([^"]*)"', got.text)
+        if not media or not found:
+            raise SAPADTError(f"{name}: SAP served no description to change ({media or 'no media type'})",
+                              status_code=got.status_code)
+        before = html.unescape(found.group(1))
+        if before == description:
+            # Nothing to change: no lock, no save, no activation. A transfer asks
+            # this for every object it deploys, most of which are already right.
+            return {'transport': None, 'activation': {'success': True},
+                    'before': before, 'after': before, 'unchanged': True}
+        new_attr = 'adtcore:description="%s"' % xml_escape(description, {'"': '&quot;'})
+        body = got.text[:found.start()] + new_attr + got.text[found.end():]
+        headers = self._get_headers(
+            'application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result;q=0.8, '
+            'application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result2;q=0.9')
+        headers['X-sap-adt-sessiontype'] = 'stateful'
+        lock = self._request_with_csrf_retry('post', f"{self.url}{object_url}", headers=headers,
+                                             params={'_action': 'LOCK', 'accessMode': 'MODIFY'})
+        info = parse_lock_result(lock.text)
+        if lock.status_code != 200 or not info.get('handle'):
+            owner = parse_enqueue_owner(lock.text)
+            raise SAPADTError(f"{name} could not be locked" + (f" (held by {owner})" if owner else ''),
+                              status_code=lock.status_code, response_text=lock.text[:2000])
+        corr = (transport or '').strip() or info.get('corrnr', '')
+        try:
+            if not corr and not info.get('local'):
+                raise SAPADTError(f"{name} is transportable and no request was given or found: "
+                                  "pass transport=", status_code=400)
+            params = {'lockHandle': info['handle']}
+            if corr:
+                params['corrNr'] = corr
+            put_headers = self._get_headers(media)
+            put_headers['Content-Type'] = media + '; charset=utf-8'
+            put_headers['X-sap-adt-sessiontype'] = 'stateful'
+            put = self._request_with_csrf_retry('put', f"{self.url}{object_url}", headers=put_headers,
+                                                params=params, data=body.encode('utf-8'))
+            if put.status_code not in (200, 201, 204):
+                raise SAPADTError(f"{name}: the description was not saved",
+                                  status_code=put.status_code, response_text=put.text[:2000])
+        finally:
+            try:
+                self.unlock_object(object_url, info['handle'])
+            except Exception:
+                pass
+        activation = self.activate_object(name.upper(), object_url)
+        again = self._request_with_csrf_retry('get', f"{self.url}{object_url}", headers=get_headers)
+        now = re.search(r'adtcore:description="([^"]*)"', again.text or '')
+        return {'transport': corr or None, 'activation': activation, 'before': before,
+                'after': html.unescape(now.group(1)) if now else None}
+
     def usage_snippets(self, identifiers):
         """Line positions and code lines for where-used entries.
 
@@ -8248,6 +8828,7 @@ constants:
                     status_code=response.status_code,
                     response_text=response.text[:4000]
                 )
+            self._require_xml_answer(response, "Where-used positions")
             out.update(parse_usage_snippets(response.text))
         return out
 
@@ -8283,7 +8864,7 @@ constants:
 
         return response.text
 
-    def run_atc_check(self, object_url, variant='DEFAULT', max_verdicts=100):
+    def run_atc_check(self, object_url, variant='DEFAULT', max_verdicts=100, include_exempted=False):
         """Run ATC (ABAP Test Cockpit) check - 3-step workflow
 
         Args:
@@ -8292,7 +8873,8 @@ constants:
             max_verdicts: Maximum number of findings to return
 
         Returns:
-            dict with 'findings' list, each containing 'priority', 'message', 'location', 'checkId'
+            dict with 'findings' list, each containing 'priority', 'message', 'location', 'checkId',
+            and 'truncated': True when max_verdicts was reached (then 'message' says so)
         """
         # Step 1: Create worklist with check variant
         headers1 = self._get_headers('text/plain')
@@ -8338,7 +8920,8 @@ constants:
             f"{self.url}/sap/bc/adt/atc/runs",
             headers=headers2,
             params={'worklistId': worklist_id},
-            data=run_xml.encode('utf-8')
+            data=run_xml.encode('utf-8'),
+            timeout=self.timeout_atc,
         )
 
         if response2.status_code not in [200, 201]:
@@ -8368,7 +8951,10 @@ constants:
             'get',
             f"{self.url}/sap/bc/adt/atc/worklists/{result_worklist_id}",
             headers=headers3,
-            params={'includeExemptedFindings': 'false'}
+            # true also returns findings with a requested or approved exemption: the default
+            # view hides them, and a count without them reads as fixed what was only waved
+            # through (customer DEV, 2026-12-12).
+            params={'includeExemptedFindings': 'true' if include_exempted else 'false'}
         )
 
         if response3.status_code != 200:
@@ -8377,7 +8963,8 @@ constants:
             response3 = self._request_with_csrf_retry(
                 'get',
                 f"{self.url}/sap/bc/adt/atc/worklists/{result_worklist_id}",
-                headers=headers3b
+                headers=headers3b,
+                params={'includeExemptedFindings': 'true' if include_exempted else 'false'}
             )
             if response3.status_code != 200:
                 raise SAPADTError(
@@ -8400,7 +8987,9 @@ constants:
                         'priority': attrs.get('priority', ''),
                         'message': attrs.get('messageTitle', '') or attrs.get('message', ''),
                         'location': attrs.get('location', '') or attrs.get('uri', ''),
-                        'checkId': attrs.get('checkId', '') or attrs.get('checkTitle', '')
+                        'checkId': attrs.get('checkId', '') or attrs.get('checkTitle', ''),
+                        **({'exemption': {k: v for k, v in attrs.items() if k.lower().startswith('exempt')}}
+                           if include_exempted and any(k.lower().startswith('exempt') for k in attrs) else {})
                     })
         except ET.ParseError:
             # Read as "no findings" this would pass a gate on code nobody checked.
@@ -8408,7 +8997,12 @@ constants:
                               "clean result", status_code=response3.status_code,
                               response_text=response3.text[:2000]) from None
 
-        return {'findings': findings}
+        result = {'findings': findings, 'truncated': len(findings) >= max_verdicts}
+        if result['truncated']:
+            result['message'] = (f"SAP was asked for at most {max_verdicts} findings and returned "
+                                 f"{len(findings)}: there may be more. Do not read this number as "
+                                 "the whole; fix these and run ATC again.")
+        return result
 
     def run_unit_tests(self, object_url, coverage=False):
         """Execute ABAP Unit tests for an object (abapunit testruns) — READ-ONLY.
@@ -8427,7 +9021,9 @@ constants:
         Returns:
             dict: {
                 'passed': int, 'failed': int, 'errors': int, 'duration': float,
-                'alerts': [{'kind','severity','title','message','location'}...],
+                'alerts': [{'kind','severity','title','message','location','level'}...],
+                'skipped_classes': [{'name','risk_level'}...], 'warning': str | None,
+                'unreadable': str | None,
                 'coverage': {'statement'|'branch'|'procedure': {'executed','total','percent'}} | None
             }
         """
@@ -8558,6 +9154,7 @@ constants:
                 response_text=response.text[:4000]
             )
 
+        self._require_xml_answer(response, "Source code search")
         return {'results': _parse_code_search_results(response.text)}
 
     def get_inactive_objects(self):
@@ -8690,9 +9287,9 @@ constants:
 <ddlx:ddlxSource xmlns:ddlx="http://www.sap.com/adt/ddic/ddlxsources"
                 xmlns:adtcore="http://www.sap.com/adt/core"
                   adtcore:name="{name.upper()}"
-                  adtcore:description="{description}"
+                  adtcore:description="{self._xml_escape(description)}"
                   adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
 </ddlx:ddlxSource>'''
@@ -8728,7 +9325,7 @@ constants:
                 response_text=response.text[:4000]
             )
 
-        object_url = f'/sap/bc/adt/ddic/ddlx/sources/{name.lower()}'
+        object_url = f'/sap/bc/adt/ddic/ddlx/sources/{adt_name(name)}'
 
         # The shell exists but the OBJECT is the source. Swallowing an upload
         # failure here and returning success anyway ships an empty metadata extension that
@@ -8775,9 +9372,9 @@ constants:
 <acm:dclSource xmlns:acm="http://www.sap.com/adt/acm/dclsources"
                xmlns:adtcore="http://www.sap.com/adt/core"
                adtcore:name="{name.upper()}"
-               adtcore:description="{description}"
+               adtcore:description="{self._xml_escape(description)}"
                adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
 </acm:dclSource>'''
@@ -8813,7 +9410,7 @@ constants:
                 response_text=response.text[:4000]
             )
 
-        object_url = f'/sap/bc/adt/acm/dcl/sources/{name.lower()}'
+        object_url = f'/sap/bc/adt/acm/dcl/sources/{adt_name(name)}'
 
         # The shell exists but the OBJECT is the source. Swallowing an upload
         # failure here and returning success anyway ships an empty access control that
@@ -8896,7 +9493,7 @@ constants:
                 % (shell or {}).get('message', 'no detail'))
 
         object_url = shell.get('object_url') or \
-            f'/sap/bc/adt/bo/behaviordefinitions/{name.lower()}'
+            f'/sap/bc/adt/bo/behaviordefinitions/{adt_name(name)}'
 
         # Upload source if provided. A swallowed failure here returns an empty
         # object reported as created; the source IS the object, so this is fatal.
@@ -8915,8 +9512,8 @@ constants:
         activated, activation_error = None, None
         if activate and source_error is None:
             try:
-                self.activate_object(name, 'bdef')
-                activated = True
+                activated, activation_error = _activation_outcome(
+                    self.activate_object(name.upper(), object_url))
             except Exception as e:
                 activated = False
                 activation_error = str(e)
@@ -8936,7 +9533,7 @@ constants:
 
     CLASS_INCLUDES = ('definitions', 'implementations', 'macros', 'testclasses')
 
-    def write_class_include(self, class_name, include, source, transport):
+    def write_class_include(self, class_name, include, source, transport, local=False):
         """Write one class-local include: local types, a RAP behaviour pool's handler
         classes (`implementations`), macros, or ABAP Unit test classes (`testclasses`).
 
@@ -8948,7 +9545,9 @@ constants:
         answers 423, which is why create and write must share the lock.
 
         The class stays inactive; activate it afterwards. `transport` is required --
-        creating an include makes a new sub-object CTS must record.
+        creating an include makes a new sub-object CTS must record -- unless `local`
+        says the class is in a local package ($TMP), which has no transport. The caller
+        decides `local` from TADIR, never from an empty argument.
         """
         include = (include or '').lower()
         if include not in self.CLASS_INCLUDES:
@@ -8956,18 +9555,19 @@ constants:
                 f"Unknown class include '{include}'. One of: {', '.join(self.CLASS_INCLUDES)}",
                 field='include', value=include)
         self._validate_object_name(class_name, 'Class')
-        if not transport:
+        if not transport and not local:
             raise SAPValidationError(
                 "A transport is required to write a class include.", field='transport')
         if not source or not str(source).strip():
             raise SAPValidationError("Include source must not be empty.", field='source')
 
-        class_url = f"/sap/bc/adt/oo/classes/{class_name.lower()}"
+        class_url = f"/sap/bc/adt/oo/classes/{adt_name(class_name)}"
         include_url = f"{self.url}{class_url}/includes/{include}"
-        lock_handle = self.lock_object(class_url, transport=transport)
+        lock_handle = self.lock_object(class_url, transport=transport or None,
+                                       allow_no_transport=bool(local))
         created = False
         try:
-            params = {'corrNr': transport}
+            params = {'corrNr': transport} if transport else {}
             if lock_handle and lock_handle not in ('NO_LOCK_SUPPORT', 'IMPLICIT_LOCK'):
                 params['lockHandle'] = lock_handle
 
@@ -9053,7 +9653,7 @@ constants:
             raise SAPADTError("Failed to create service definition",
                               status_code=response.status_code,
                               response_text=response.text[:4000])
-        object_url = f'/sap/bc/adt/ddic/srvd/sources/{name.lower()}'
+        object_url = f'/sap/bc/adt/ddic/srvd/sources/{adt_name(name)}'
         source_error = None
         try:
             self.set_object_source(f"{object_url}/source/main", source, lock_handle=None,
@@ -9096,12 +9696,12 @@ constants:
 <bimpl:behaviorImplementation xmlns:bimpl="http://www.sap.com/adt/behaviorImplementations"
                                xmlns:adtcore="http://www.sap.com/adt/core"
                                adtcore:name="{name.upper()}"
-                               adtcore:description="{description or name}"
+                               adtcore:description="{self._xml_escape(description or name)}"
                                adtcore:masterLanguage="{self.language}">
-  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{package_name.lower()}"
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/{adt_name(package_name)}"
                       adtcore:type="DEVC/K"
                       adtcore:name="{package_name.upper()}"/>
-  <bimpl:behaviorDefinitionRef adtcore:uri="/sap/bc/adt/bo/behaviordefinitions/{behavior_definition.lower()}"
+  <bimpl:behaviorDefinitionRef adtcore:uri="/sap/bc/adt/bo/behaviordefinitions/{adt_name(behavior_definition)}"
                                 adtcore:name="{behavior_definition.upper()}"/>
 </bimpl:behaviorImplementation>'''
 
@@ -9129,7 +9729,7 @@ constants:
                 response_text=response.text[:4000]
             )
 
-        object_url = f'/sap/bc/adt/behaviorimplementations/{name.lower()}'
+        object_url = f'/sap/bc/adt/behaviorimplementations/{adt_name(name)}'
 
         # Upload source if provided. A swallowed failure here returns an empty
         # object reported as created; the source IS the object, so this is fatal.
@@ -9148,8 +9748,8 @@ constants:
         activated, activation_error = None, None
         if activate and source_error is None:
             try:
-                self.activate_object(name, 'bimpl')
-                activated = True
+                activated, activation_error = _activation_outcome(
+                    self.activate_object(name.upper(), object_url))
             except Exception as e:
                 activated = False
                 activation_error = str(e)

@@ -25,6 +25,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import docs_layout  # noqa: E402  -- the project's one docs/ layout (references/DOCS_LAYOUT.md)
+
 # The console on a Turkish Windows machine is cp1254. Anything printed that is
 # not plain ASCII kills the process there -- including text this file never sees
 # in its own source, because a Turkish path or object name arrives through a
@@ -129,7 +132,37 @@ def dogrula(satirlar: list) -> list:
     return temiz
 
 
-def batch_kapsandi_mi(batch_yolu: Path, satirlar: list) -> None:
+def anahtar(satir: list) -> str:
+    return str(satir[KEY_IDX] or "").strip()
+
+
+def eksik_batchler(batch_dir: Path, veri: list) -> list[str]:
+    """Sonuc satiri olmayan G kayitlari, batch dosyasi basina bir satir."""
+    yazilan = {anahtar(r) for r in veri}
+    out = []
+    for yol in sorted(batch_dir.glob("batch_*.json")):
+        keys = {str(g.get("Key", "")).strip() for g in json.loads(yol.read_text(encoding="utf-8"))["g_records"]}
+        eksik = sorted(keys - yazilan - {""})
+        if eksik:
+            out.append(f"{yol.name}: {len(eksik)}/{len(keys)} G kaydi yok ({', '.join(eksik[:10])}"
+                       f"{' ...' if len(eksik) > 10 else ''})")
+    return out
+
+
+def tek_batch_anahtarlari(batch_dir: Path, batch_yolu: Path, keys: set[str]) -> set[str]:
+    """Yalniz bu batch'te gecen dolu anahtarlar. Bos ya da baska bir batch'te (veya elenenlerde)
+    de gecen anahtarin satirlari baska bir talebindir: silinmez."""
+    baska = {""}
+    for yol in batch_dir.glob("batch_*.json"):
+        if yol.resolve() != batch_yolu.resolve():
+            baska |= {str(g.get("Key", "")).strip() for g in json.loads(yol.read_text(encoding="utf-8"))["g_records"]}
+    elim = batch_dir / "eliminated.json"
+    if elim.is_file():
+        baska |= {anahtar(r) for r in json.loads(elim.read_text(encoding="utf-8"))}
+    return keys - baska
+
+
+def batch_kapsandi_mi(batch_yolu: Path, satirlar: list) -> set[str]:
     """Batch'teki her G kaydinin en az bir cikti satiri var mi?
 
     Bir G birden fazla K ile eslesebilir (coklu eslesme kurali), yani satir sayisi
@@ -154,6 +187,7 @@ def batch_kapsandi_mi(batch_yolu: Path, satirlar: list) -> None:
         sys.exit(f"\n{batch_yolu.name}: bu batch'te olmayan {len(fazla)} anahtar "
                  f"yazilmis: {', '.join(fazla[:10])}\n"
                  f"  Yanlis batch dosyasi verilmis olabilir.")
+    return bekleniyor
 
 
 def main(argv: list[str]) -> int:
@@ -168,7 +202,7 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv[1:])
 
     kok = Path(a.root).resolve()
-    out = kok / "Sonuc" / a.project / "Analiz_Sonuclari.xlsx"
+    out = docs_layout.type_dir(docs_layout.find_root(kok), "Library-Match", create=False) / "Analiz_Sonuclari.xlsx"
     if not out.is_file():
         sys.exit(f"{out} yok. Once prepare.py --project \"{a.project}\" calistir.")
 
@@ -176,30 +210,47 @@ def main(argv: list[str]) -> int:
         sys.exit("--rows ya da --finalize ver.")
 
     satirlar: list = []
+    yenilenen: set[str] = set()       # bu batch'in anahtarlari: tekrar yazilirsa eski satirlarinin yerine gecer
+    elenen: list = []
     if a.rows:
         satirlar = dogrula(json.loads(Path(a.rows).read_text(encoding="utf-8")))
         if a.batch:
-            batch_kapsandi_mi(kok / a.batch if not Path(a.batch).is_absolute()
-                              else Path(a.batch), satirlar)
+            batch_yolu = Path(a.batch) if Path(a.batch).is_absolute() else kok / a.batch
+            yenilenen = tek_batch_anahtarlari(kok / "batches", batch_yolu, batch_kapsandi_mi(batch_yolu, satirlar))
     if a.finalize:
         elim = kok / "batches" / "eliminated.json"
         if elim.is_file():
-            satirlar += dogrula(json.loads(elim.read_text(encoding="utf-8")))
+            elenen = dogrula(json.loads(elim.read_text(encoding="utf-8")))
+            satirlar += elenen
 
     baslik, veri = mevcut_satirlar(openpyxl.load_workbook(out).active)
+    # Ayni batch ya da --finalize ikinci kez calisirsa satirlar iki kez durmaz.
+    tekrar = {tuple("" if v is None else str(v) for v in r) for r in elenen}
+    once = len(veri)
+    veri = [r for r in veri if anahtar(r) not in yenilenen
+            and tuple("" if v is None else str(v) for v in r) not in tekrar]
+    degisen = once - len(veri)
     veri += satirlar
     try:
         yaz(out, a.project, baslik, veri)
     except PermissionError:
         sys.exit(f"\n{out} yazilamadi -- Excel'de acik olabilir. Kapat ve tekrar dene.")
 
-    print(f"{len(satirlar)} satir eklendi. Toplam {len(veri)} analiz satiri.")
+    print(f"{len(satirlar)} satir eklendi" + (f" ({degisen} eski satirin yerine)" if degisen else "")
+          + f". Toplam {len(veri)} analiz satiri.")
     if a.finalize:
         skorlar = [r[SKOR_IDX] for r in veri]
         eslesen = sum(1 for s in skorlar if isinstance(s, (int, float)) and s > 0)
         print(f"  eslesen (skor > 0) : {eslesen}")
         print(f"  karsiligi yok / elenen : {len(skorlar) - eslesen}")
         print(f"  dosya: {out}")
+        eksik = eksik_batchler(kok / "batches", veri)
+        if eksik:
+            print("\nANALIZ BITMEDI: sonuc satiri olmayan batch'ler var. Bunlari oku, satirlarini yaz, "
+                  "sonra --finalize'i yeniden calistir.")
+            for e in eksik:
+                print(f"  {e}")
+            return 1
     return 0
 
 

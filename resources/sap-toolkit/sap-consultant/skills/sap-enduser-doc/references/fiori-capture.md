@@ -2,8 +2,8 @@
 
 How to drive a Fiori app with `scripts/capture.js` (`"ui": "fiori"`). Read
 `webgui-capture.md` first for what both modes share: the browser, the logon, the
-lockout rule, markers, `readMessage`, the golden rules on data. This file covers only
-what is different.
+lockout rule, markers, `readMessage`, the golden rules on data, and that you look only at
+`shots/review/`, never at the 2x originals. This file covers only what is different.
 
 Proven on 2026-09-25 against a freestyle UI5 1.136 app (OData v2, SmartFields, a
 value-help dialog, an editable table) on a customer QA system. Fiori elements List
@@ -11,7 +11,9 @@ Report / Object Page apps use the same controls underneath and the same steps.
 
 ## Starting the app
 
-The consultant gives a launchpad link:
+If the project's `.conn_adt` has `ADT_FLP_URL`, that is the launchpad: take it, add
+`#<intent>`, set its `sap-language` to the document's language, and do not ask for the link.
+Otherwise the consultant gives a launchpad link:
 
 ```
 https://<host>:44300/sap/bc/ui2/flp?sap-client=100&sap-language=TR#konfUrun-manage

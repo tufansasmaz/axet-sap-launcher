@@ -17,6 +17,12 @@ estimated_time: "5 min per finding (decision); fix time varies"
 
 A consultant-facing decision tree for any finding that doesn't have a clean automatic patch.
 
+> **The kit's rule comes first (2026-11-18).** ATC findings are fixed at the root: no
+> skill of this kit adds a pragma or a pseudo comment, or relaxes a check variant; a
+> finding that cannot be fixed without changing the logic is left and reported. Options 2
+> and 3 below are decisions for the ABAP team and the customer's quality owner, taken
+> outside this kit and on the record — never a draft this skill produces.
+
 ## TCODE
 
 `SE80` (apply fix or pseudo-comment) / `SATC_AC_EXEMPT*` (request exemption).

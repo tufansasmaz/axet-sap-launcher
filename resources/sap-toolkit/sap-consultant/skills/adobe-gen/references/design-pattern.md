@@ -9,7 +9,7 @@ point and render yours.
 
 | # | Symptom | Real cause | Fix |
 |---|---|---|---|
-| 4 | The layout was uploaded, the PDF still shows the OLD design | ADS caches a template by the `uuid` / `timeStamp` on the XDP root. An XDP taken from SFP or Designer and uploaded with the same uuid is served from cache | `generate_adobe.py` now writes a fresh uuid/timeStamp on every `SET_LAYOUT`. Deleting the form is not needed: six versions in a row on one form all showed |
+| 4 | The layout was uploaded, the PDF still shows the OLD design | ADS caches a template by the `uuid` / `timeStamp` on the XDP root. An XDP taken from SFP or Designer and uploaded with the same uuid is served from cache | Every `SET_LAYOUT` now writes a fresh uuid/timeStamp. Deleting the form is not needed: six versions in a row on one form all showed |
 | 5 | The item table or some fields are empty | An XDP written by hand has no data schema (`dataDescription`, `connectionSet`) | Derive from an XDP that carries the schema and change only its `<template>` part: first `GET_LAYOUT` and look for `dataDescription`; if there is none, the developer opens the form in SFP once and saves it (`xdp_lint.py` warns `data-schema` on bound fields without a schema) |
 | 6 | Of several sub-forms bound to one data group only the first is filled | Binding many sub-forms to `$record.IS_HDR` is unreliable | Bind each field by an absolute path, `ref="$record.IS_HDR.FIELD"`; wrappers get `bind match="none"` |
 | 7 | On page 2 the table header overprints | A repeated header (`overflow leader`) is not drawn with flowed layout | Header row `layout="position"`, each column fixed by `x` / `w` |

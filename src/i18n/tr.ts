@@ -584,6 +584,7 @@ export const tr = {
   "sapWrite.flag.replace": "replace: listede olmayan mesaj numaraları SİLİNECEK.",
   "sapWrite.flag.recursive": "recursive: transport'un görevleri de SİLİNECEK.",
   "sapWrite.flag.removeLockedObjects": "remove_locked_objects: kayıtlı nesne girdileri transport'tan çıkarılacak.",
+  "sapWrite.flag.addTask": "add_task: nesnenin başkasına ait isteğinde size bir görev açılacak.",
   "sapWrite.flag.other": "{flag}: yıkıcı seçenek açık.",
   "sapWrite.op.teslim": "Yerelde hazırlanan işi DEV'e teslim et",
   "sapWrite.op.abapgit": "abapGit ile DEV'e yükle",

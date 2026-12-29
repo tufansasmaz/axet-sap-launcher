@@ -53,6 +53,43 @@ FUNCTION znd_fm_tmg_gen
     RETURN.
   ENDIF.
 
+* A view is generated like a table, but SE54 checks it first. Say what it will refuse
+* before the batch input runs into it (a stopped batch input only says "invalid field").
+  SELECT SINGLE viewclass FROM dd25l WHERE viewname = @lv_tab AND as4local = 'A'
+    INTO @DATA(lv_vclass).
+  IF sy-subrc = 0.
+    IF lv_vclass <> 'C'.
+      ev_message = |{ lv_tab } is a view of class { lv_vclass }, not a maintenance view (class C)|.
+      RETURN.
+    ENDIF.
+*   Every table under the view is the customer's: a Z view on SAP's table would open SM30
+*   on SAP's data, which SAP's own maintenance views already govern.
+    SELECT SINGLE tabname FROM dd26s
+      WHERE viewname = @lv_tab AND as4local = 'A'
+        AND tabname NOT LIKE 'Z%' AND tabname NOT LIKE 'Y%'
+      INTO @DATA(lv_sap_tab).
+    IF sy-subrc = 0.
+      ev_message = |{ lv_tab } is built on { lv_sap_tab }, a SAP table - a TMG is generated only on Z/Y tables|.
+      RETURN.
+    ENDIF.
+*   SV 265: the text table's language field, with its entity table in the view. View
+*   maintenance fills that language itself (logon language); the field must not be there.
+    SELECT SINGLE f~viewfield, f~tabname, k~checktable FROM dd27s AS f
+      INNER JOIN dd03l AS d ON d~tabname = f~tabname AND d~fieldname = f~fieldname
+      INNER JOIN dd08l AS k ON k~tabname = f~tabname
+      INNER JOIN dd26s AS t ON t~tabname = k~checktable AND t~viewname = f~viewname
+      WHERE f~viewname = @lv_tab AND f~as4local = 'A' AND d~as4local = 'A' AND d~datatype = 'LANG'
+        AND k~frkart = 'TEXT' AND k~as4local = 'A' AND t~as4local = 'A'
+      INTO @DATA(ls_lang).
+    IF sy-subrc = 0.
+      ev_message = |{ lv_tab }: field { ls_lang-viewfield } is the language of text table | &&
+                   |{ ls_lang-tabname }, and its entity table { ls_lang-checktable } is in the view. SE54 | &&
+                   |refuses this (SV 265). Remove the field from the view (sap-classic-objects | &&
+                   |mview-fix), then generate again.|.
+      RETURN.
+    ENDIF.
+  ENDIF.
+
   DEFINE m_dyn.
     CLEAR ls_bdc.
     ls_bdc-program  = &1.
@@ -99,9 +136,10 @@ FUNCTION znd_fm_tmg_gen
 
   SELECT SINGLE gendate, gentime FROM tvdir WHERE tabname = @lv_tab
     INTO @DATA(ls_gen_before).
+  DATA(lv_had_tmg) = xsdbool( sy-subrc = 0 ).
 
   IF iv_action = 'RESET'.
-    IF sy-subrc <> 0.
+    IF lv_had_tmg = abap_false.
       ev_message = |Table { lv_tab } has no TMG yet, use CREATE|.
       RETURN.
     ENDIF.
@@ -156,9 +194,11 @@ FUNCTION znd_fm_tmg_gen
     lv_cnt = lv_cnt + 1.
   ENDLOOP.
 
-  " success: CREATE = the TVDIR entry now exists; RESET = its generation stamp moved
+  " success: CREATE = the TVDIR entry now exists, and is not the one from before; RESET = its
+  " generation stamp moved. An older TMG made a CREATE that stopped report OK (NS4, 2026-12-23).
   SELECT SINGLE area, gendate, gentime FROM tvdir WHERE tabname = @lv_tab
     INTO @DATA(ls_after).
+  DATA(lv_found) = xsdbool( sy-subrc = 0 ).
   DATA(lv_area) = ls_after-area.
   IF iv_action = 'RESET'.
     IF ls_after-gendate <> ls_gen_before-gendate OR ls_after-gentime <> ls_gen_before-gentime.
@@ -167,7 +207,11 @@ FUNCTION znd_fm_tmg_gen
     ELSE.
       ev_message = |subrc { lv_subrc }, generation stamp unchanged. | && ev_message.
     ENDIF.
-  ELSEIF sy-subrc = 0.
+  ELSEIF lv_had_tmg = abap_true AND ls_after-gendate = ls_gen_before-gendate
+     AND ls_after-gentime = ls_gen_before-gentime.
+    ev_message = |subrc { lv_subrc }, nothing generated: { lv_tab } already has a TMG in function group | &&
+                 |{ lv_area }, and it is unchanged. After a field change use RESET. | && ev_message.
+  ELSEIF lv_found = abap_true.
     ev_ok = 'X'.
     ev_message = |TMG generated: { lv_tab } -> function group { lv_area } | && ev_message.
   ELSE.

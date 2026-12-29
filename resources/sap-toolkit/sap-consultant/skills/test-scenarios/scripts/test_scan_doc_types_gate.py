@@ -55,7 +55,7 @@ def serve(tools):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if "adt_sql" not in tools:
                 return self._reply(404, {"ok": False, "error": "unknown_tool"})
-            self._reply(200, {"ok": True, "columns": ["BLART", "LTEXT", "CNT"], "rows": [["SA", "Hesap", 3]]})
+            self._reply(200, {"ok": True, "columns": ["BLART", "TEXT_OWN", "TEXT_EN", "CNT"], "rows": [["SA", "Hesap", "", 3]]})
 
         def log_message(self, *args):
             pass

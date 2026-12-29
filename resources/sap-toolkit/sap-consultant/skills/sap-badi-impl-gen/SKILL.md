@@ -45,7 +45,8 @@ pattern; `scripts/soap_rfc.py` is a copy of that skill's, so this one works on i
   the generator FM. Install it (dev/sandbox only) and name it in the final report; in a run
   where nobody can be asked, that report is where you "say so".
 - **Before installing the generator, say so**: "I am writing a function module to `$TMP`
-  (function group `ZND_FG_AUTO_GEN`) on this system." Never install it on PRD or QA.
+  (function group `ZND_FG_AUTO_GEN`) on this system." Never install it on PRD or QA; the
+  script refuses there itself (the engine's write gate, exit 3, nothing sent).
 - **Before designing anything, check the extension point**: is the BAdI/spot SAP-internal, and
   what has the project already enhanced (`ENHINCINX`)? The queries are below. An internal
   spot or a classic BAdI is a dead end - say so first, do not design around it.
@@ -57,10 +58,15 @@ pattern; `scripts/soap_rfc.py` is a copy of that skill's, so this one works on i
 
 | Target | Without GUI? | How / why |
 |---|---|---|
-| **Source code enhancement** at an explicit point (`ENHANCEMENT-POINT ... SPOTS <spot>`) or implicit FORM `BEGIN`/`END` | **Yes, verified end to end** | kind `HOOK`: `CL_ENH_FACTORY=>CREATE_ENHANCEMENT` (tool `HOOK_IMPL`) + `CL_ENH_TOOL_HOOK_IMPL->SET_ORIGINAL_OBJECT` / `ADD_HOOK_IMPL`, `SAVE`, `ACTIVATE`, `UNLOCK` |
+| **Source code enhancement** at an explicit point (`ENHANCEMENT-POINT ... SPOTS <spot>`) or implicit FORM `BEGIN`/`END`, also in a function group (`--program SAPL<group>`: the original object is FUGR `<group>`) | **Yes, verified end to end** | kind `HOOK`: `CL_ENH_FACTORY=>CREATE_ENHANCEMENT` (tool `HOOK_IMPL`) + `CL_ENH_TOOL_HOOK_IMPL->SET_ORIGINAL_OBJECT` / `ADD_HOOK_IMPL`, `SAVE`, `ACTIVATE`, `UNLOCK` |
 | New (kernel) BAdI, customer spot | Yes (API path; see status) | kind `NEW`: `CL_ENH_TOOL_BADI_IMPL->SET_SPOT_NAME` / `ADD_IMPLEMENTATION` |
 | BAdI / spot flagged **SAP internal** | **No - also not in SE19** | `CX_ENH_SPOT_IS_INTERNAL` / popup "BAdI is internal SAP". Seen: `BADI_SD_SALES_ME_REQ`, `BADI_SD_SALES` (a migrated classic BAdI that SE19 offers as a spot, then refuses) |
 | Classic BAdI (SXCI) | **No** | `SXO_IMPL_CREATE` builds an ALV grid (`CL_BADI_FLT_VALUES_ALV`): RFC dumps `DYNPRO_SEND_IN_BACKGROUND`, a batch job ends the step silently, nothing is created. Ask the user (SE19) |
+
+### Which extension point? Ask the system first
+`adt_find_enhancement(target="<tcode>", words="check, save")` ranks the BAdIs and exits the
+program really calls, leaves the SAP-internal ones out and names the customer's own
+implementations (recipe 5 in the ADT skill's `references/ANALYSIS_RECIPES.md`).
 
 ### Check before designing around an extension point
 ```sql
@@ -74,10 +80,9 @@ Adding a line to that customer include is cheaper than a new enhancement (the in
 release-owned: the user adds `R3TR PROG <include>` to the request first).
 
 ## Install (once per system, `$TMP`, tell the user)
+`<PLUGIN_ROOT>` is in the managed block at the top; under Claude Code it is `${CLAUDE_PLUGIN_ROOT}`.
 ```
-python <skills>/screen-gen/scripts/bootstrap_fm.py \
-  --source-file bootstrap/ZND_FM_BADI_IMPL_GEN.func.abap --fm-name ZND_FM_BADI_IMPL_GEN \
-  --fg-name ZND_FG_AUTO_GEN --description "BAdI implementation generator (RFC)" --cwd <project>
+py <PLUGIN_ROOT>/skills/screen-gen/scripts/bootstrap_fm.py --source-file <PLUGIN_ROOT>/skills/sap-badi-impl-gen/bootstrap/ZND_FM_BADI_IMPL_GEN.func.abap --fm-name ZND_FM_BADI_IMPL_GEN --fg-name ZND_FG_AUTO_GEN --description "BAdI implementation generator (RFC)" --cwd <project>
 ```
 Later source changes: `adt_write_function_module` (the RFC flag survives).
 
@@ -106,17 +111,23 @@ python scripts/gen_badi_impl.py --cwd . --kind NEW --spot <SPOT> --badi <BADI> \
     --enhname ZEI_<NAME> --impl ZEI_<NAME> --class ZCL_IM_EI_<NAME> \
     --package <PKG> --transport <REQUEST> [--inactive]
 ```
-**Status (verified on NS4 2026-11-12):** a full create on a customer spot works -- an
+**Status (verified on NS4 2026-11-12, 2026-12-16):** a full create on a customer spot works -- an
 implementation of `ZND007_BADI_MAIL` with `--inactive` was created in the given request
-(`BADIIMPL_ENH-ACTIVE` blank, so the BAdI does not call it), then deleted. `--text` is
-NOT sent for this kind: SAP stores the text through a TADIR insert that asks for the
-request in a dialog, which over RFC dumps (`DYNPRO_SEND_IN_BACKGROUND`, nothing created).
-The tool warns and leaves the text out; add it in SE19. Prefer `--inactive` when the BAdI
+(`BADIIMPL_ENH-ACTIVE` blank, so the BAdI does not call it), with `BADI_NAME` and the
+`--text` stored as SE19 stores them. The first text in a transportable package needs that
+package's text entry (`R3TR SOTR <package>`); the FM adds it to `--transport` first, because
+SAP would otherwise ask for the request in a dialog (RFC dump, nothing created). An
+implementation created without a text gets one with `--kind TEXT --enhname .. --impl ..
+--text .. --transport ..`. Prefer `--inactive` when the BAdI
 belongs to someone else's code: an active implementation runs in their process at once.
 
 ## Naming
-Copy the project: `SELECT enhname FROM enhheader WHERE enhname LIKE 'Z%'`
-(here `ZEI_<area>_<topic>`, BAdI class `ZCL_IM_EI_<area>_<topic>`, the SE19 default).
+Copy the project first: `SELECT enhname FROM enhheader WHERE enhname LIKE 'Z%'`
+(a project that already names them `ZEI_<area>_<topic>` keeps that). With no convention in the
+project, the NTT guideline 2.3 (ts-generator `references/NAMING_STANDARD.md` §3): enhancement
+implementation `<PKG>_ENH_<...>`, BAdI implementation `<PKG>_IMP_<...>`, classic BAdI class
+`ZCL_IM_<Module><PkgNo>_<desc>` (e.g. `ZCL_IM_SD000_ORDER_CHECK`) -- not SE19's default
+`ZCL_IM_<impl>`.
 
 ## Gotchas learned
 - Read the SAP code that fills the data before picking the hook (e.g. `FV45EFMA_BESCHAFFUNG_FUELLEN_F`

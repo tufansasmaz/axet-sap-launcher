@@ -42,7 +42,7 @@ are passed explicitly, from the table above.
 | Genel Bakış | Overview |
 | Teknik Mimari | Technical Architecture |
 | Clean Core Değerlendirmesi | Clean Core Assessment |
-| Clean Core profili | Clean Core profile |
+| Standart nesne kuralı | Standard object rule |
 | Varsayımlar | Assumptions |
 | Bağımlılıklar | Dependencies |
 | Çözüm Tasarımı | Solution Design |
@@ -117,6 +117,30 @@ are passed explicitly, from the table above.
 | ikame yok | no successor |
 | SENİN KARARIN GEREKEN | YOUR DECISION IS NEEDED ON |
 | Önem | Severity |
+| Alan | Field |
+| Değer | Value |
+| Geliştirme No | Development ID |
+| Jira No | Jira ID |
+| Kapsam Düzeyi | Scope Level |
+| basit | simple |
+| orta | medium |
+| karmaşık | complex |
+| Karar | Decision |
+| FR / BR | FR / BR |
+| No | No |
+| Tip | Type |
+| Kaynak | Source |
+| Hedef | Target |
+| Kural | Rule |
+| Yetki Nesnesi | Authorization Object |
+| Kontrol Noktası | Check Point |
+| Konu | Topic |
+| Adım | Step |
+| Sorumlu | Owner |
+| Kim karar verir | Who decides |
+| Yer | Place |
+| Kapsam dışı bölümler | Out of scope sections |
+| Karar bekleyen nokta yok. | No point awaits a decision. |
 
 ## Integration technical detail (ts-generator, integration_sheet.py)
 

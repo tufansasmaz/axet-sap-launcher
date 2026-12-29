@@ -31,7 +31,17 @@ FMS = {
     "ZND_FM_TABLE_SEED": ("sap-tcode-tmg-gen", "Customizing table test rows (RFC)", False),
     "ZND_FM_DYNPRO_DUMP": ("sap-tcode-tmg-gen", "Dynpro field dump (RFC, read-only)", True),
     "ZND_FM_BADI_IMPL_GEN": ("sap-badi-impl-gen", "BAdI / enhancement implementation generator (RFC)", False),
+    # 2026-12-28 kit senkronu: SE43 alan menüsü ve SE54 görünüm kümesi. READ modu okur
+    # (plan "oku"), CREATE/ADD yazar. ZND_FM_CUST_DATA (uyarlama/bakım tablosu SATIRLARI,
+    # standart tablolar dahil) bilerek YOK: geliştirme değil müşteri verisi yazıyor.
+    "ZND_FM_AREA_MENU": ("sap-tcode-tmg-gen", "Area menu generator SE43 (RFC)", False),
+    "ZND_FM_VIEW_CLUSTER": ("sap-tcode-tmg-gen", "View cluster generator SE54 (RFC)", False),
+    # sap-numrange-gen: SNRO nesnesi + aralık. READ okur; CREATE nesneyi pakete/transport'a,
+    # ADD_INTERVAL var olan nesneye aralık ekler (paket TADIR'dan, transport'suz).
+    "ZND_FM_NUMRANGE_GEN": ("sap-numrange-gen", "Number range object generator SNRO (RFC)", False),
 }
+# Okuma modunda nesne adı müşteri ad alanında olmak zorunda değil (S000 okunur).
+_READ_NAME_RE = re.compile(r"^[A-Z0-9_/]{1,30}$")
 
 _NAME_RE = re.compile(r"^[A-Z0-9_]{1,40}$")
 _TR_RE = re.compile(r"^[A-Z0-9]{10}$")
@@ -105,6 +115,42 @@ def plan(fm: str, params: dict) -> dict:
 
     if fm == "ZND_FM_DYNPRO_DUMP":
         return {"islem": "DYNPRO_OKU", "nesneler": [], "paket": None, "transport": ""}
+
+    if fm == "ZND_FM_NUMRANGE_GEN":
+        action = _s(params, "IV_ACTION").strip().upper()
+        if action == "READ":
+            ad = _s(params, "IV_OBJECT").strip().upper()
+            if not _READ_NAME_RE.match(ad):
+                raise PlanError("gecersiz_ad", f"Sayı aralığı nesnesi adı geçersiz: {ad!r}")
+            return {"islem": "SAYI_ARALIGI_OKU", "nesneler": [], "paket": None, "transport": "",
+                    "oku": True}
+        nesne = [{"ad": _customer(_s(params, "IV_OBJECT"), "Sayı aralığı nesnesi"), "tip": "NROB"}]
+        if action == "CREATE":
+            paket = _package(_s(params, "IV_DEVCLASS"))
+            return {"islem": "SAYI_ARALIGI_CREATE", "nesneler": nesne, "paket": paket,
+                    "transport": _transport(_s(params, "IV_TRANSPORT"), paket)}
+        if action == "ADD_INTERVAL":
+            return {"islem": "SAYI_ARALIGI_ADD_INTERVAL", "nesneler": nesne, "paket": None, "transport": ""}
+        raise PlanError("bilgi_eksik", f"IV_ACTION READ, CREATE ya da ADD_INTERVAL olmalı: {action!r}")
+
+    if fm in ("ZND_FM_AREA_MENU", "ZND_FM_VIEW_CLUSTER"):
+        menu = fm == "ZND_FM_AREA_MENU"
+        key, tip, ad_etiket = (("IV_MENU", "SHI3", "Alan menüsü") if menu
+                               else ("IV_VCL", "VCLS", "Görünüm kümesi"))
+        islem_on = "ALAN_MENU" if menu else "GORUNUM_KUMESI"
+        mode = _s(params, "IV_MODE").strip().upper()
+        if mode == "READ":
+            ad = _s(params, key).strip().upper()
+            if not _READ_NAME_RE.match(ad):
+                raise PlanError("gecersiz_ad", f"{ad_etiket} adı geçersiz: {ad!r}")
+            return {"islem": f"{islem_on}_OKU", "nesneler": [], "paket": None, "transport": "",
+                    "oku": True}
+        if mode not in (("CREATE", "ADD") if menu else ("CREATE",)):
+            raise PlanError("bilgi_eksik", f"IV_MODE geçersiz: {mode!r}")
+        paket = _package(_s(params, "IV_DEVCLASS"))
+        return {"islem": f"{islem_on}_{mode}",
+                "nesneler": [{"ad": _customer(_s(params, key), ad_etiket), "tip": tip}],
+                "paket": paket, "transport": _transport(_s(params, "IV_TRANSPORT"), paket)}
 
     if fm == "ZND_FM_TCODE_GEN":
         action = _s(params, "IV_ACTION").strip().upper() or "CREATE"

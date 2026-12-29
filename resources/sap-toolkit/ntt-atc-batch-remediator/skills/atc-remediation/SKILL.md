@@ -188,7 +188,7 @@ The consultant does this part; the guides walk it:
 
 ```bash
 py scripts/orchestrator.py guide batch-zip-import        # abapGit import
-py scripts/orchestrator.py guide recheck-run             # ZATC_RECHECK_<batch> or a fresh ATC export
+py scripts/orchestrator.py guide recheck-run             # a fresh ATC export, the file verify reads
 py scripts/orchestrator.py guide recheck-results-import  # where the result file goes
 ```
 
@@ -196,14 +196,20 @@ py scripts/orchestrator.py guide recheck-results-import  # where the result file
 py scripts/orchestrator.py verify --project . --batch-id b-0007
 ```
 
-Compares before and after for that batch and appends a Verification section to the report.
+Compares before and after for that batch's objects, counted per object and check, and
+appends a Verification section to the report.
 **This is the only evidence that a batch worked.** A ZIP that imported without an error
 message is not a fixed finding.
 
-`guide human-review-triage` covers working the queue; `guide pseudo-comment-policy` covers
-when `"#EC` is legitimate and when it is hiding something.
+`guide human-review-triage` covers working the queue; `guide pseudo-comment-policy` helps
+tell a false positive from a real defect. Neither is a licence to silence one: see the
+first boundary below.
 
 ## 6 · Boundaries
+
+- **The kit's one rule for ATC.** ATC findings are fixed at the root: never add a pragma (##...), a pseudo comment (#EC ...), or relax a check variant; if it cannot be fixed without changing the logic, leave it and report it.
+  A draft that adds one is not a fix, and a finding that cannot be fixed goes to the
+  review queue with its reason. The same sentence is in `sap-consultant/atc-solver`.
 
 - **What ships is a ZIP, not a push.** Import, activation and transport stay with the ABAP
   team. This skill has no path to a system and should not grow one.
@@ -216,8 +222,10 @@ when `"#EC` is legitimate and when it is hiding something.
   `references/patterns/*.yaml` and `references/calibration/*.yaml`; nobody should have to
   open Python to fix a bad template.
 - **Confidentiality.** Findings and patches carry customer object names and source. Keep
-  `./remediation/` out of version control and render reports with `--redact-pii` when they
-  leave the team.
+  `./remediation/` out of version control. This skill has no redaction of its own; the
+  office renderers' `--redact-pii` (office-docx, office-pdf) masks only 10-11 digit
+  personal/tax IDs, not object names or source, so a report that leaves the team has
+  those taken out by hand.
 
 ### Requirements
 

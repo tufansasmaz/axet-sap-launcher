@@ -5,6 +5,7 @@ Centralized mapping of object types to URLs and metadata
 """
 
 import sys
+from urllib.parse import quote, unquote
 
 # The console on a Turkish Windows machine is cp1254. Anything printed that is
 # not plain ASCII kills the process there, including text this file never sees
@@ -241,7 +242,10 @@ OBJECT_TYPE_ALIASES = {
     'dcls': 'accesscontrol',
     'dcl': 'accesscontrol',
     # Package alias
-    'devc': 'package'
+    'devc': 'package',
+    # Lock object
+    'enqu': 'lockobject',
+    'dlock': 'lockobject',
 }
 
 
@@ -279,6 +283,22 @@ def normalize_object_type(object_type):
     raise ValueError(f"Unsupported object type: {object_type}. Supported: {', '.join(OBJECT_TYPES.keys())}")
 
 
+def adt_name(object_name, upper=False):
+    """An object name as one ADT URL path segment: lower case, every '/' as %2f.
+
+    A namespaced name (/ITETR/EHO_..._TOP) put into the path as it stands becomes
+    three segments -- `/programs/includes//itetr/eho_..._top` -- and SAP answers
+    404 "Object not found" for a read, NO_LOCK_SUPPORT for a lock and "Select a
+    master program" for an include (NP4, 2026-12-12), while Eclipse, which sends
+    `%2fitetr%2feho_..._top`, works with the same user. A name that already
+    arrives encoded is decoded first, so this never double-encodes.
+    """
+    plain = unquote(str(object_name or '')).strip()
+    if upper:
+        return quote(plain.upper(), safe='')
+    return quote(plain.lower(), safe='').lower()   # %2f, as Eclipse sends it
+
+
 def get_object_url(object_name, object_type='class', function_group=None):
     """Generate SAP ADT object URL for any object type.
 
@@ -289,7 +309,7 @@ def get_object_url(object_name, object_type='class', function_group=None):
     """
     obj_type = normalize_object_type(object_type)
     type_info = OBJECT_TYPES[obj_type]
-    name_lower = object_name.lower()
+    name_lower = adt_name(object_name)
 
     if obj_type == 'function':
         if not function_group:
@@ -303,7 +323,7 @@ def get_object_url(object_name, object_type='class', function_group=None):
                 f"  To write an FM:     adt_write_function_module(name=..., "
                 f"function_group=..., source_file=...). adt_push cannot write one.")
         path = type_info['url_path'].replace('{function_group}',
-                                             str(function_group).lower())
+                                             adt_name(function_group))
         return f'/sap/bc/adt/{path}/{name_lower}'
 
     return f'/sap/bc/adt/{type_info["url_path"]}/{name_lower}'

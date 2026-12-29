@@ -21,7 +21,7 @@ estimated_time: "1 min"
 
 ## What to do
 
-1. Take the recheck XML produced by the `ZATC_RECHECK_<batch-id>` report (or the ZIP produced by the full ATC re-export).
+1. Take the ATC export (ZIP or XML) of the recheck, see `recheck-run`. The file the `ZATC_RECHECK_<batch-id>` report writes is not an ATC export; the verifier refuses it and says so.
 2. Rename it so the filename contains the batch id, e.g. `PRD_after_b-0007.xml`.
 3. Drop it at:
 
@@ -32,16 +32,17 @@ estimated_time: "1 min"
 4. Run `/atc-batch-remediator:verify b-0007`. The verifier:
    - re-ingests the original findings ZIP (the "before" snapshot),
    - ingests this recheck file (the "after" snapshot),
-   - computes the per-check_id delta via the `(object_type, object_name, line, check_id)` fingerprint,
+   - keeps only the findings of the batch's own objects, in both files (it reads the object list from `output/patches/<slug>__b-0007.zip`; without that ZIP it compares everything and says so),
+   - counts what is left per object and check,
    - appends a `## Verification — batch b-0007` section to `./remediation/output/remediation-report.md`.
 
 ## Why
 
-The `(object_type, object_name, line, check_id)` fingerprint is stable across re-runs because ATC's line numbers are stable when the source has been re-activated with the patched form. Any finding that survives is therefore a genuine miss, not a re-numbered version of the same defect.
+Line numbers move: a fix that adds or removes a line shifts every finding below it. So the verifier counts per object and check and does not look at the line; a moved finding is one that remains. A fix that clears one finding and causes another of the same check in the same object shows as one remaining: read the residual findings in ATC before closing the batch.
 
 ## Expected output
 
-- A new section in `remediation-report.md` showing per-category before/after counts and the residual fingerprints.
+- A new section in `remediation-report.md` showing what was compared, the resolved / remaining / new counts and the change per check.
 - A new row in `PROGRESS.md` recorded by the PostToolUse hook ("consultant added recheck").
 
 ## Pitfalls

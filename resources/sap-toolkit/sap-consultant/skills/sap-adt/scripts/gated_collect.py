@@ -413,6 +413,43 @@ def _text_elements(sap, pd, a):
     return _result(sap, [{"ad": ad, "tip": tip, "paket": paket, "yeni": False}], tr, enjekte=enj)
 
 
+# 2026-12-28 kit senkronu: motorun yeni yazan araçları.
+def _fugr_include(sap, pd, a):
+    """Fonksiyon grubunun include'u (L<FG>TOP, L<FG>F01...): grup var olmalı, paket grubun
+    paketi; include SAP'ta yoksa motor yaratır. Kalite kapısı include dosyasında (tip PROG)."""
+    ad, fg = _name(a.get("name"), "name"), _name(a.get("function_group"), "function_group")
+    paket = tadir_devclass(sap, "FUGR", fg)
+    if paket is None:
+        raise CollectError("bilgi_toplanamadi", f"Fonksiyon grubu {fg} SAP'ta yok; önce adt_create_function_group.")
+    tr, enj = _resolve(sap, a.get("transport"), owner_transport(sap, fg, "functiongroup"), paket)
+    data = _read_source(pd, a.get("source_file"))
+    old = active_source(sap, ad, "include")
+    obj = {"ad": ad, "tip": r3tr("include"), "paket": paket, "yeni": old is None,
+           "kaynak_sha256": [gq.src_hash(data)]}
+    if old is not None:
+        obj["fark"], obj["fark_kirpildi"] = gq.diff(old, data.decode("utf-8", "replace"))
+    return _result(sap, [obj], tr, enjekte=enj, kalite=True)
+
+
+def _set_description(sap, pd, a):
+    """Var olan nesnenin kısa açıklaması: nesne SAP'ta olmalı, sahip transport'a yazılır."""
+    ad, ot = _name(a.get("name"), "name"), a.get("object_type") or "program"
+    tip = r3tr(ot)
+    paket, yeni = _existing(sap, tip, ad)
+    if yeni:
+        raise CollectError("bilgi_toplanamadi", f"{ad} SAP'ta yok; açıklama var olan nesneye yazılır.")
+    tr, enj = _resolve(sap, a.get("transport"), owner_transport(sap, ad, ot), paket)
+    return _result(sap, [{"ad": ad, "tip": tip, "paket": paket, "yeni": False}], tr, enjekte=enj)
+
+
+def _add_transport_task(sap, pd, a):
+    """Var olan bir isteğin altında görev açma (SE09 "Add User"): nesne yok, istek numarası var."""
+    tr = _tr(a.get("transport"))
+    if not tr:
+        raise CollectError("bilgi_toplanamadi", "transport (istek numarası) gerekli.")
+    return _result(sap, [], tr)
+
+
 def _leftover_sessions(sap, pd, a):
     """Nesne ve transport yok: ölmüş motor süreçlerinin bu kullanıcıya ait SAP oturumları."""
     return _result(sap, [], "")
@@ -456,6 +493,9 @@ _COLLECTORS = {
     "adt_write_class_include": _class_include,
     "adt_write_text_elements": _text_elements,
     "adt_leftover_sessions": _leftover_sessions,
+    "adt_write_function_group_include": _fugr_include,
+    "adt_set_description": _set_description,
+    "adt_add_transport_task": _add_transport_task,
 }
 for _arac in (*SOURCE_CREATES, *PLAIN_CREATES, "adt_create", "adt_create_ddic_shell"):
     _COLLECTORS[_arac] = (lambda arac: lambda s, p, a: _create(s, p, a, arac))(_arac)

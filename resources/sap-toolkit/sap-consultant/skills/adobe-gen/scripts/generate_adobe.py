@@ -17,18 +17,22 @@ transport. Pass auto_install=False to refuse it.
 NEVER TRUST A SUCCESS MESSAGE HERE. ADT cannot show these objects, so the only
 real verification is reading back through the same API — that is what the STATUS,
 GET_PARAMS and GET_LAYOUT modes are for, and they are why they ship. While this
-tool was being built, apparent success differed from reality three times: reported
-active but state=I, reported written but the layout was unchanged, reported added
-but the context tree was empty.
+tool was being built, apparent success differed from reality five times (the table
+is in references/MECHANICS.md).
+
+This command line is a MAINTAINER tool: it opens its own SAP session. An agent
+reaches every mode below through the engine's `adt_generate_adobe` (adobe_tool.py),
+which also lints the layout, installs/updates the generators and renders the form.
 
 Modes
   WRITE         create interface + form, activate both
   READ          existence, reported in SAP's own words
   DELETE        form then interface (dependency order)
+  DEQUEUE_DELETE  release this session's locks on both, then DELETE
   SET_LAYOUT    upload an .xdp (sent base64 — an xstring will not survive raw)
   SET_LAYOUT_TYPE  fix only the layout type; leaves the XDP alone
   GET_LAYOUT    download the .xdp
-  SET_PARAMS    add up to two import parameters to the interface
+  SET_PARAMS    add up to two import parameters to the interface (the others stay)
   SYNC_CONTEXT  build the form's context tree from those parameters — the API
                 equivalent of SFP's "Get from Interface". Creating parameters
                 does NOT do this; without it the Context tab stays empty.
@@ -71,9 +75,15 @@ for _stream in (sys.stdout, sys.stderr):
 # The bundled ABAP is a reference template, not a fixed-name object — install it
 # under whatever name the project uses and override here.
 DEFAULT_FM_NAME = os.getenv('ABAP_ADOBE_GEN_FM', 'ZND_FM_ADOBE_GEN')
+# The generators whose source ships in bootstrap/: a missing one is installed on first
+# use. ZND_FM_ADOBE_CTX (new fields on a populated context) has the same signature.
+BUNDLED_FMS = {
+    'ZND_FM_ADOBE_GEN': 'Adobe Form/Interface generator (RFC)',
+    'ZND_FM_ADOBE_CTX': 'Adobe form context refresh (RFC)',
+}
 RFC_NS = 'urn:sap-com:document:sap:rfc:functions'
 
-MODES = ('WRITE', 'READ', 'DELETE', 'SET_LAYOUT', 'SET_LAYOUT_TYPE', 'GET_LAYOUT',
+MODES = ('WRITE', 'READ', 'DELETE', 'DEQUEUE_DELETE', 'SET_LAYOUT', 'SET_LAYOUT_TYPE', 'GET_LAYOUT',
          'SET_PARAMS', 'SYNC_CONTEXT', 'GET_CONTEXT', 'STATUS', 'GET_PARAMS',
          'RTTI_DEBUG')
 # Modes that only ever read; a guardrail or transport warning would be noise.
@@ -191,6 +201,43 @@ def _tier_refusal(what):
     except GuardrailViolation as gv:
         return gv.as_dict()
     return None
+def _fm_probe():
+    """sap-adt's fm_probe (is the function module there, asked without a short dump), or None."""
+    try:
+        import fm_probe
+        return fm_probe
+    except ImportError:
+        pass
+    here = Path(__file__).resolve().parents[2] / "sap-adt" / "scripts"
+    if here.is_dir() and str(here) not in sys.path:
+        sys.path.append(str(here))
+    try:
+        import fm_probe
+        return fm_probe
+    except ImportError:
+        return None
+
+
+def _import_params(adt, interface, fm_name):
+    """The interface's import parameters as {name: type}, {} when they cannot be read."""
+    got = generate_adobe(adt, interface=interface, mode='GET_PARAMS', fm_name=fm_name, auto_install=False)
+    return dict(re.findall(r'\[([^:\]]+):([^\]]*)\]', got.get('ev_message') or '')) if got.get('ok') else {}
+
+
+def _say_lost_params(out, adt, interface, fm_name, before):
+    """A generator FM installed before 2026-12-23 replaced the whole list instead of adding to it."""
+    after = _import_params(adt, interface, fm_name)
+    if not after:
+        out["message"] += f" The parameters could not be read back; it had {', '.join(before)}: check with GET_PARAMS."
+    lost = {name: typ for name, typ in before.items() if after and name not in after}
+    if not lost:
+        return
+    listed = ', '.join(f'{name} TYPE {typ}' for name, typ in lost.items())
+    out.update({"ok": False, "error": "parameters_lost", "lost_parameters": lost,
+                "message": (f"The new parameters are in, but {interface} lost: {listed}. The installed {fm_name} "
+                            "is older than 2026-12-23 and replaces the list. Install the current one "
+                            "(mode INSTALL, recreate true), then add the lost ones back with SET_PARAMS. "
+                            "That restores name and type; an optional flag or a default value is set in SFP.")})
 
 
 def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
@@ -227,6 +274,7 @@ def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
                         "message": (f"Refusing to modify {label} '{name}' outside the "
                                     "customer namespace. Must start with Z, Y or /.")}
 
+    before = _import_params(adt, interface, fm_name) if mode == 'SET_PARAMS' else {}
     out = {}
     if mode not in READ_ONLY_MODES and devclass != '$TMP' and not transport:
         out["transport_warning"] = (
@@ -262,9 +310,18 @@ def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
     }
     timeout = getattr(adt, 'timeout_long', None) or getattr(adt, 'timeout_default', 60)
 
+    def post(data):
+        return adt.session.post(url, data=data.encode('utf-8'), headers=headers, timeout=timeout)
+
     try:
-        resp = adt.session.post(url, data=envelope.encode('utf-8'),
-                                headers=headers, timeout=timeout)
+        # a missing customer FM is asked about first: calling it would leave a dump in ST22
+        probe = _fm_probe()
+        if probe is not None and probe.missing(
+                lambda env: (lambda r: (r.status_code, r.text or ''))(post(env)),
+                f"{base_url}|{adt.client}", fm_name):
+            resp = probe.MissingResponse(fm_name)
+        else:
+            resp = post(envelope)
     except Exception as exc:
         out.update({"ok": False, "error": "request_failed",
                     "message": f"SOAP-RFC request failed (transport-level): "
@@ -281,10 +338,9 @@ def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
             # First use on this system: install the generator and try once more. It is a
             # per-system developer tool, so the alternative is handing the consultant a
             # setup errand in the middle of their task.
-            if auto_install and fm_name == DEFAULT_FM_NAME:
+            if auto_install and fm_name in BUNDLED_FMS:
                 src = Path(__file__).resolve().parents[1] / 'bootstrap' / f'{fm_name}.func.abap'
-                ok, msg = _auto_install(adt, fm_name, src,
-                                        'Adobe Form/Interface generator (RFC)')
+                ok, msg = _auto_install(adt, fm_name, src, BUNDLED_FMS[fm_name])
                 if ok:
                     retry = generate_adobe(
                         adt, interface=interface, form=form, devclass=devclass,
@@ -302,8 +358,9 @@ def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
                 return out
             out.update({"ok": False, "error": "fm_not_found",
                         "message": (f"Generator FM '{fm_name}' not found on this system: "
-                                    f"{fault_msg} Run the bootstrap (see SKILL.md), or pass "
-                                    "--fm-name to target an existing one.")})
+                                    f"{fault_msg} Install it on a DEV connection "
+                                    "(adt_generate_adobe mode INSTALL), or pass fm_name to "
+                                    "target an existing one.")})
             return out
         if resp.status_code == 404 and not fault_msg:
             out.update({"ok": False, "error": "http_error",
@@ -352,13 +409,15 @@ def generate_adobe(adt, interface='', form='', devclass='$TMP', transport=None,
                 out["blank_layout"] = lay.get("message") or lay.get("error")
                 out["message"] += (" Blank layout applied and the form activated — "
                                    "design it in LiveCycle, or upload one with "
-                                   "--mode SET_LAYOUT."
+                                   "mode SET_LAYOUT."
                                    if lay.get("ok") else
                                    " WARNING: the form has NO layout, so it could not be "
                                    f"activated: {out['blank_layout']}")
         if mode in ('WRITE', 'SET_PARAMS'):
-            out["message"] += (" Verify with --mode STATUS before believing this; "
+            out["message"] += (" Verify with mode STATUS before believing this; "
                                "these objects have reported success while inactive.")
+        if before:
+            _say_lost_params(out, adt, interface, fm_name, before)
         return out
 
     out["ok"] = False
@@ -453,6 +512,15 @@ def main():
     if args.mode not in READ_ONLY_MODES and args.devclass != '$TMP' and not args.transport:
         print("[WARNING] No --transport given for a transportable package.")
         print("[INFO] List the open transports and ASK the user. Never fabricate one.")
+
+    # The engine's write gate, before the session opens (READ modes pass; a missing
+    # generator FM is then not installed either -- bootstrap_fm asks the same gate).
+    if args.mode not in READ_ONLY_MODES:
+        import guardrails
+        refused = guardrails.write_refusal(what=f"Adobe {args.mode}", conn_dir=args.cwd)
+        if refused:
+            print(refused)
+            return guardrails.WRITE_REFUSED_EXIT
 
     try:
         client = SAPClient()

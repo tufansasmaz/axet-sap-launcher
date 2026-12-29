@@ -11,14 +11,15 @@ description: >
   SET TITLEBAR, SE51, SE41, classic dialog, ALV container, docking, detail
   screen, alan etiketi, ekran alani, cl_gui_custom_container,
   cl_gui_splitter_container, screen painter.
-allowed-tools: Bash(python:*), Bash(py:*), Bash(cd:*), Read, Write, Edit, Grep, Glob
+allowed-tools: Bash(py:*), Read, Write, Edit, Grep, Glob
 ---
 
 # Classic Dynpro Screen + GUI Status Generator
 
-Generate a classic Dynpro **screen** + **GUI status (PF-STATUS)** + **titlebar** for a
-classic ABAP program (report / module pool) **without SE51/SE41** — entirely through
-the API. This fills a real gap: **ADT cannot create Dynpro screens or GUI statuses.**
+Generates a classic Dynpro **screen** + **GUI status (PF-STATUS)** + **titlebar** without
+SE51/SE41. **ADT cannot create Dynpro screens or GUI statuses.** Companion to `sap-adt`:
+every call goes through that skill's engine tool **`adt_generate_screen`**, on the engine's
+one persistent SAP session:
 
 This skill is a companion to the **`sap-adt`** skill and reuses its engine
 (`sap_client.py` -> `sap_adt_lib.py`) for connection, auth, SSL, and `sap-client`.
@@ -28,161 +29,140 @@ This skill is a companion to the **`sap-adt`** skill and reuses its engine
 > demek (başlık: `Authorization: Bearer $ABAP_HTTP_TOKEN`, token ortamda — asla dosyaya
 > yazma). Araç yalnızca sistem DEV ise 8787'de var (`GET /health` ile bak); DEV değilse
 > `404 unknown_tool` ya da `REFUSED [GR_TIER]` döner — bu bir arıza DEĞİL, kullanıcıya söyle.
+>
+> `adt_call.py` bu dağıtımda yok: `py <ADT>/adt_call.py <araç> '<json>'` (ya da `<sap-adt SCRIPTS_DIR>`)
+> geçen her yer `POST $ABAP_HTTP_URL/tool/<araç>` aynı JSON gövdeyle, `Authorization: Bearer
+> $ABAP_HTTP_TOKEN` başlığıyla demek; `--ensure-server` / `--restart` yok, sunucuyu NTT Studio yönetir.
+> `mode: "INSTALL"` üreteç FM'ini `$TMP`'ye kurar: her seferinde ayrı onay penceresi. `CHECK` yalnız bakar.
 
 ---
 
-## When to use
+**Texts keep their letters.** Titles, captions, button texts and status texts go in the
+login language with its own letters (`Kaydet`, `Sözleşme No`, never `Sozlesme No`); with a
+Turkish login language the engine refuses a folded word (`turkish_letters_missing`).
 
-You are writing a classic dialog program (ALV list, master-detail, header+list) that
-needs `CALL SCREEN` + a GUI status + a titlebar. **Not** for RAP/Fiori — this is the
-classic SE80-style path. The ALV is bound to a docking or custom-control container on
-the generated screen.
+`<ADT>` is the `SCRIPTS_DIR` of the installed `sap-adt` skill. Never start a script of this
+skill yourself: `scripts/generate_screen.py` and `scripts/bootstrap_fm.py` open their own SAP
+session and are maintainer tools; their flags (`--layout-file`, `--subscreen`, …) map to the
+engine arguments in [`references/MAINTAINER.md`](references/MAINTAINER.md). One exception: `bootstrap_fm.py`
+when another skill's Install section gives the command for its own FM; follow that section.
 
----
+**Use** for a classic dialog program (ALV list, master-detail, header+list) that needs
+`CALL SCREEN` + GUI status + titlebar. **Not** for RAP/Fiori, and not for a screen that already
+exists (see `screen-gen-patch` below).
 
-## How it works (and why SOAP-RFC, not classrun)
+## How it works
 
 `RPY_DYNPRO_INSERT` (the screen) and `RS_CUA_INTERNAL_WRITE` (the GUI status) require a
-**dialog context**. Call them from an ADT class run (`IF_OO_ADT_CLASSRUN`) and you get `400 "Session Timed Out"`.
+**dialog context**; from an ADT class run (`IF_OO_ADT_CLASSRUN`) they give `400 "Session Timed Out"`.
+So small **RFC-enabled** FMs (main one **`ZND_FM_SCREEN_GEN`**; `ZND_FM_SCREEN_FIELDS` for
+layout/subscreen/read-back; `ZND_FM_ADD_CUA_BUTTON` reads/regenerates a status's CUA) are
+called over **SOAP-RFC** `/sap/bc/soap/rfc`, which provides one. The FMs derive the program's
+package from TADIR; a project that installed them under other names passes `fm_name`,
+`fields_fm_name` or `button_fm_name`. Deep mechanics: `references/SCREEN_GEN_RECIPE.md`.
 
-The fix: a small **RFC-enabled** wrapper FM (default name **`ZND_FM_SCREEN_GEN`**), called
-over the **SOAP-RFC** channel `/sap/bc/soap/rfc` (which provides a dialog context). One
-call generates both the screen and the status. `scripts/generate_screen.py` builds the
-SOAP envelope and reuses the `sap-adt` session for auth/SSL/client.
-
-```
-generate_screen.py --> POST /sap/bc/soap/rfc  --> <generator FM> (RFC)
-                       (dialog context)             |-- RPY_DYNPRO_INSERT  (screen + container + PBO/PAI)
-                                                     |-- RS_CUA_INTERNAL_FETCH/WRITE/GENERATE (GUI status + title)
-```
-
-> The caller targets the standard name **`ZND_FM_SCREEN_GEN`** (auto-installed — see
-> Installation below) and accepts `--fm-name` / `fm_name` / env `ABAP_SCREEN_GEN_FM`
-> to override. The FM derives the target program's package from TADIR, so no package
-> name is hardcoded inside it.
-
-> ⚠️ Donor GUI texts (status function texts) come from the SAP system language of the
-> call. The example programs are Turkish and call with `--language TR`. The titlebar
-> text itself is always whatever you pass in `--title`, independent of language.
-
----
+**`language` — leave it out.** Titlebar and function texts are stored in the call's language,
+and ATC looks for the title in the program's MASTER language (a TR title on an EN program left
+*Undefined GUI title*, NS4 2026-11-19). The default is the master language from TADIR; an
+explicit `language` still wins. Every answer names `language` and `language_source`, and carries
+`language_warning` when an explicit language differs from the master, or when the master could
+not be read and the logon language was used.
 
 ## Installation: none — it installs itself
 
-The generator FM is a per-system developer tool. On the first call against a system that
-does not have it, the caller installs it into **`$TMP`** and retries; the install is
-announced in the output. Nothing goes into a transportable package, so nothing has to be
-transported or cleaned up beyond a `SE37` delete. That install is a tool, not one of the
-task's objects: "every object in package X" does not forbid it. Let it happen and name the
-FM in the final report rather than stopping.
+On the first call against a system without the generator, the engine installs it into
+**`$TMP`** and retries; the install is announced in the output. Nothing goes into a
+transportable package (cleanup is an `SE37` delete). The install is a tool, not one of the
+task's objects: "every object in package X" does not forbid it. Let it happen and name the FM
+in the final report rather than stopping.
 
 | Object | Name |
 |---|---|
 | Function group (shared by all generators) | `ZND_FG_AUTO_GEN` |
 | Adobe generator | `ZND_FM_ADOBE_GEN` |
 | Dynpro generator (screen + GUI status) | `ZND_FM_SCREEN_GEN` |
-| Field-pair generator (`FIELDS` type) | `ZND_FM_SCREEN_FIELDS` |
-| Toolbar button adder (`--add-button`) | `ZND_FM_ADD_CUA_BUTTON` |
+| Free-layout generator (`LAYOUT`; reads a `FIELDS` screen) | `ZND_FM_SCREEN_FIELDS` |
+| CUA reader (`STATUS_READ`, `STATUS_GENERATE`) | `ZND_FM_ADD_CUA_BUTTON` |
 
-`ZND_*` is reserved for kit tooling — it never collides with project WRICEF naming
-(`Z<Module><PkgNo>_…`), and anyone finding it in a system can tell it is a tool, not a
-development.
-
-**There is no SE37 step.** ADT cannot set the Remote-Enabled flag — it rejects
-`processingType` as a create attribute — which is why this used to cost one manual click
-per system. SAP's own **`RPY_FUNCTIONMODULE_INSERT`** ships remote-enabled everywhere and
-takes a `REMOTE_CALL` flag, so the generator installs itself over the same SOAP-RFC channel
-it will then be called on. No bootstrap paradox: the FM doing the bootstrapping is SAP's.
-Measured on DS4: `TFDIR-FMODE = R` immediately after the call.
-
-To install deliberately (a different name, or a transportable package):
+`ZND_*` is reserved for kit tooling — it never collides with project WRICEF naming.
+**There is no SE37 step.** The generator is installed Remote-Enabled through SAP's own
+`RPY_FUNCTIONMODULE_INSERT` (why: `references/MAINTAINER.md`).
 
 ```bash
-python <screen-gen>/scripts/bootstrap_fm.py   --source-file bootstrap/ZND_FM_SCREEN_GEN.func.abap   --fm-name ZND_FM_SCREEN_GEN --fg-name ZND_FG_AUTO_GEN --cwd "C:\project"
+py <ADT>/adt_call.py adt_generate_screen '{"mode": "CHECK"}'
+py <ADT>/adt_call.py adt_generate_screen '{"mode": "INSTALL"}'
 ```
 
-## Usage (after bootstrap)
+`CHECK` answers per generator: installed, function group, Remote-Enabled, same as the kit's
+source, and any `IV_MODE` it handles that the kit's source does not (extended on this system).
+`INSTALL` installs the missing ones into `$TMP`; `"recreate": true` also updates an older one
+(the kit's own previous `ZND_FM_SCREEN_FIELDS`, whose `WRITE` mode was retired, included) and
+**refuses** an FM extended on the system. A read-only connection refuses `INSTALL`, and a
+read there never installs a missing generator on the way.
 
-Two front-ends, one core (same split as `sap-adt`):
+## Usage
 
-- **MCP tool `adt_generate_screen`** (default) — exposed by the `sap-adt` MCP server,
-  reusing its persistent session. Same params as the CLI; returns a structured
-  `{ok, rc, ev_rc, ev_message, message, ...}`. Prefer this in an MCP-capable agent.
-- **CLI `generate_screen.py`** (fallback / scripting) — for ad-hoc work, piping, CI, or
-  when the MCP server isn't running. Auto-resolves the sibling `sap-adt` engine.
-
-### MCP tool
-
-```
-adt_generate_screen(program="ZAI_P_LIST", dynpro="0100", title="Sales List",
-                    screen_type="DOCKING", transport="TRXXXXXX")
-```
-
-### CLI
-
-Run it from `screen-gen/scripts` (it auto-resolves the `sap-adt` engine):
+One call per screen. Arguments are one JSON object; a long one goes in a file under
+`.axet-code/tmp/` and is passed as `@.axet-code/tmp/<file>.json`.
 
 ```bash
-# Docking ALV (full-screen single list) on screen 0100
-python generate_screen.py --program ZAI_P_LIST --dynpro 0100 \
-  --title "Sales List" --screen-type DOCKING --transport TRXXXXXX --cwd "C:\project"
-
-# Custom-control container (header + ALV, positioned control = CC_ALV)
-python generate_screen.py --program ZAI_P_DETAIL --dynpro 0100 \
-  --title "Detail" --screen-type CONTAINER --cc-name CC_ALV --transport TRXXXXXX --cwd "C:\project"
-
-# Split / master-detail: generate a CONTAINER screen; do the split IN ABAP
-#   (cl_gui_splitter_container). The FM has NO separate SPLIT type.
-python generate_screen.py --program ZAI_P_MD --dynpro 0200 \
-  --title "Master-Detail" --screen-type CONTAINER --transport TRXXXXXX --cwd "C:\project"
-
-# Inspect an existing screen (no write) / delete / re-create
-python generate_screen.py --program ZAI_P_LIST --dynpro 0100 --mode READ   --cwd "C:\project"
-python generate_screen.py --program ZAI_P_LIST --dynpro 0100 --mode DELETE --transport TRXXXXXX --cwd "C:\project"
-python generate_screen.py --program ZAI_P_LIST --dynpro 0100 --recreate    --transport TRXXXXXX --cwd "C:\project"
+# Docking ALV (full-screen single list) on 0100: screen + STAT0100 + TIT0100
+py <ADT>/adt_call.py adt_generate_screen '{"program": "ZAI_P_LIST", "dynpro": "0100", "title": "Sales List", "transport": "TRXXXXXX"}'
+# Custom-control container (positioned control CC_ALV)
+py <ADT>/adt_call.py adt_generate_screen '{"program": "ZAI_P_DETAIL", "dynpro": "0100", "title": "Detail", "screen_type": "CONTAINER", "cc_name": "CC_ALV", "transport": "TRXXXXXX"}'
+# Inspect (no write) / delete / re-create
+py <ADT>/adt_call.py adt_generate_screen '{"program": "ZAI_P_LIST", "dynpro": "0100", "mode": "READ"}'
+py <ADT>/adt_call.py adt_generate_screen '{"program": "ZAI_P_LIST", "dynpro": "0100", "mode": "DELETE", "transport": "TRXXXXXX"}'
+py <ADT>/adt_call.py adt_generate_screen '{"program": "ZAI_P_LIST", "dynpro": "0100", "recreate": true, "transport": "TRXXXXXX"}'
 ```
 
 **Then:** `adt_syntax_check` the program and activate it (`adt_activate` — `sap-adt` skill).
 
+The answer is `{ok, rc, ev_rc, ev_message, message, ...}`; `installed` when a generator was
+installed on the way, `verified` after a LAYOUT write, `transport_warning` when no
+transport was passed (a `$TMP` program needs none). `EV_RC=0` OK · `EV_RC=2` screen already
+existed (idempotent success) only when `ev_message` says `screen rc=2; status rc=0; generate rc=0`
+(`EV_RC` is the sum of the three; a `2` in the status part is `status_not_written`) · anything
+else, `bad_args` or `guardrail_violation`:
+[`references/TOOLBAR_AND_TROUBLESHOOTING.md`](references/TOOLBAR_AND_TROUBLESHOOTING.md).
+
 ### Arguments
 
-| Arg | Default | Meaning |
+| Argument | Default | Meaning |
 |---|---|---|
-| `--program` | (required) | Target program. Must be customer (Z/Y) namespace. |
-| `--dynpro` | `0100` | Screen number (4 digits). **Everything is named after this.** The number is not free: it encodes the screen tree — see the numbering rule below. |
-| `--title` | `Liste` | Titlebar + dynpro description. |
-| `--screen-type` | `DOCKING` | `DOCKING` (no container) / `CONTAINER` (one custom control) / `FIELDS` (label+value detail screen). |
-| `--cc-name` | `CC_ALV` | Custom control name (CONTAINER type). |
-| `--fields` | — | **FIELDS type.** `label;FIELDNAME;length[;in]`, repeatable or `\|`-joined; `;in` = input field. `FIELDNAME` must be a GLOBAL variable/structure component of the program. |
-| `--button` | — | **FIELDS type.** `TEXT;FCODE`: a push button on the screen (repeatable). |
-| `--lines` / `--columns` | `20` / `100` | FIELDS type: screen height and width. |
-| `--no-verify` | off | FIELDS type: skip the read-back check. Don't — `rc=0` is not proof the fields landed. |
-| `--fields-fm-name` | `ZND_FM_SCREEN_FIELDS` | Installed field-pair FM name (or env `ABAP_SCREEN_FIELDS_FM`). |
-| `--mode` | `WRITE` | `WRITE` (generate) / `READ` (inspect) / `DELETE`. |
-| `--recreate` | off | Delete + re-insert (apply flow/container/status changes). |
-| `--transport` | — | Program's transport. **Never fabricate — ASK the user** (see `sap-adt` Critical Rule #2). |
-| `--language` | conn language | `sap-language` for the call. Use `TR` if donor GUI texts must be Turkish. |
-| `--fm-name` | `ZND_FM_SCREEN_GEN` | Installed generator FM name (or env `ABAP_SCREEN_GEN_FM`). |
+| `program` | (required, except `CHECK`/`INSTALL`) | Target program. Writing modes: customer (Z/Y) namespace only, or the `SAPL<group>` main program of a Z/Y function group. |
+| `dynpro` | `0100` | Screen number (4 digits). **Everything is named after this**; it follows the numbering rule below. `1000` (selection screen) is refused. |
+| `title` | `Liste` | Titlebar + dynpro description. |
+| `screen_type` | `DOCKING` | `DOCKING` / `CONTAINER` / `LAYOUT` to write; `FIELDS` only with `mode` `READ`/`DELETE` — see Layout types. |
+| `cc_name` | `CC_ALV` | Custom control name (CONTAINER). |
+| `fields`, `buttons` | — | **Removed with the FIELDS type.** Still accepted by the tool only so that a call using them is refused with a clear `bad_args` (use `layout` rows: `TEXT` + `TEMPL`, `PUSH`). |
+| `layout` | — | **LAYOUT.** The element rows as a list of lines. A row can end in `KEY=VALUE` attributes (`REQU_ENTRY=O`, `UP_LOWER=X`, `INVISIBLE=X`, …); a `TEXT`/`PUSH` name of `-` is generated. A system that still has the previous generator refuses both (`bad_args`): run `mode` `INSTALL` with `recreate` first. See `references/FIELDS_LAYOUT.md`. |
+| `layout_file` | — | **LAYOUT.** The same rows in a file inside the project (not a dot-file; `.axet-code/tmp/` allowed). One of the two. |
+| `subscreen` | `false` | **LAYOUT.** Write a SUBSCREEN (type I): empty PBO/PAI, no GUI status. |
+| `lines` | `20` | LAYOUT: screen height. |
+| `columns` | `100` | LAYOUT: screen width. |
+| `mode` | `WRITE` | `WRITE` / `READ` / `DELETE` / `STATUS_READ` / `STATUS_GENERATE` / `CHECK` / `INSTALL`. |
+| `recreate` | `false` | Delete + re-insert (apply flow/container/status changes). With `INSTALL`: update an older generator. |
+| `status` | `STAT<dynpro>` | `STATUS_READ`: the GUI status whose CUA is dumped. |
+| `transport` | — | Program's transport. **Never fabricate — ASK the user** (see `sap-adt` Critical Rule #2). Omitted on a writing mode, it is chosen as `adt_push` does: local program none; else the request holding the program, then the session pin, else refused. |
+| `language` | the program's master language | Leave it out (see above). |
+| `fm_name` | `ZND_FM_SCREEN_GEN` | Screen + status generator's name, if installed under another. |
+| `fields_fm_name` | `ZND_FM_SCREEN_FIELDS` | The same for the layout generator. It takes free-layout rows (`WRITE_FULL`) only, with every line and column given by the caller; label/value `FIELDS` rows are not laid out by it any more (see `references/FIELDS_LAYOUT.md`). |
+| `button_fm_name` | `ZND_FM_ADD_CUA_BUTTON` | The same for the CUA reader. |
 
-`EV_RC=0` OK · `EV_RC=2` screen already existed (idempotent success) · other rc → see Troubleshooting.
-
----
+A call that cannot be made is refused **before anything is sent** (`bad_args`): fields on a
+DOCKING screen, a layout line that does not parse (named by its number), an unknown mode.
 
 ## Which number? (corporate rule — do not pick freely)
 
 The dynpro number carries the screen tree: **`0RCG`** — `R` = root screen (1-9),
-`C` = its child (0 = the root itself), `G` = that child's child. So the main screen
-is `0100`, an unrelated second screen is `0200`, a child of `0100` is `0110`, and a
-child of `0110` is `0111`. A screen's parent is found by zeroing its rightmost
-non-zero digit (`0121` → `0120` → `0100`). Popups and subscreens are children of the
-screen that opens/hosts them. `1000` is reserved by SAP for the selection screen.
+`C` = its child (0 = the root itself), `G` = that child's child. Main screen `0100`, an
+unrelated second screen `0200`, a child of `0100` is `0110`, its child `0111`. A screen's
+parent: zero its rightmost non-zero digit (`0121` → `0120` → `0100`). Popups and subscreens are
+children of the screen that opens/hosts them. `1000` is SAP's selection screen. Binding
+definition (9 per level, 3 levels, exceptions): **§3.2 in `NAMING_STANDARD.md`** (`ts-generator`).
 
-Binding definition with the limits (9 per level, 3 levels) and the exception rule:
-**§3.2 in `NAMING_STANDARD.md`**, shipped with the `ts-generator` skill.
-
-## Dynamic naming contract (program MUST match)
-
-`--dynpro <n>` drives **everything** — the FM body never changes per screen:
+## Naming contract (the program MUST match)
 
 | Generated | Name |
 |---|---|
@@ -191,17 +171,13 @@ Binding definition with the limits (9 per level, 3 levels) and the exception rul
 | GUI status | `STAT<n>` |
 | Titlebar | `TIT<n>` |
 
-Your program must therefore contain:
-
 ```abap
 CALL SCREEN 0100.
-
 MODULE status_0100 OUTPUT.
   SET PF-STATUS 'STAT0100'.
   SET TITLEBAR  'TIT0100'.
   " ... bind ALV to docking or CC_ALV ...
 ENDMODULE.
-
 MODULE user_command_0100 INPUT.
   CASE sy-ucomm.
     WHEN 'BACK' OR 'EXIT' OR 'CANCEL'. LEAVE PROGRAM.   " ESC = F12 = CANCEL
@@ -209,263 +185,86 @@ MODULE user_command_0100 INPUT.
 ENDMODULE.
 ```
 
-See `bootstrap/ZAI_P_ALV_TEMP1/2/3.prog.abap` for full, working patterns
-(docking / custom-control / split). Deep mechanics: `references/SCREEN_GEN_RECIPE.md`.
+Full working programs: `bootstrap/ZAI_P_ALV_TEMP1.prog.abap` (docking),
+`bootstrap/ZAI_P_ALV_TEMP2.prog.abap` (custom control), `bootstrap/ZAI_P_ALV_TEMP3.prog.abap` (split).
 
----
+## Changing a screen that already exists -> `screen-gen-patch`
+
+This skill creates a NEW screen. To change one that is there — a field's attributes, a field
+added or removed, a button, a container, the header, the flow logic — use
+[`screen-gen-patch`](../screen-gen-patch/SKILL.md): it reads, edits, writes back, re-reads, and
+puts the original back when SAP refuses the new one.
+
+**Never re-create a program that has a tabstrip or subscreens** (`recreate`): the subscreen
+layout does not survive it. Patch it instead.
 
 ## Layout types
 
 | Type | When | How |
 |---|---|---|
-| **DOCKING** (default) | Full-screen single ALV | `--screen-type DOCKING`; program uses `cl_gui_docking_container`. |
-| **CONTAINER** | ALV at a fixed position/size, header+list, multiple controls | `--screen-type CONTAINER`; program uses `cl_gui_custom_container( container_name = 'CC_ALV' )`. |
-| **FIELDS** | Label + value detail popup — the SE51 shape | `--screen-type FIELDS --fields "..."`; see below. |
+| **DOCKING** (default) | Full-screen single ALV | program uses `cl_gui_docking_container`. |
+| **CONTAINER** | ALV at a fixed position/size, header+list, multiple controls | program uses `cl_gui_custom_container( container_name = 'CC_ALV' )`. |
+| **LAYOUT** | Free layout, every element at the line, column and length you give: frame, radio group, checkbox, caption, input/output field, button, custom control. A label/value detail popup is a `TEXT` row and a `TEMPL` row per field. | `layout` or `layout_file`. |
+| ~~FIELDS~~ | Removed for writing: it fixed every line and column. Refused (`bad_args`) before anything is sent; `READ` and `DELETE` of an existing FIELDS screen still work. | — |
 | **SPLIT** | Master-detail (top/bottom) | **Not a separate type** → generate `CONTAINER`, then split in ABAP with `cl_gui_splitter_container`. |
 
-For CONTAINER the FM uses proven values (screen 200x255, custom control `c_resize_v/h='X'`,
-`element_of` empty). Don't override these manually — see the recipe for why.
+For CONTAINER the FM uses proven values (screen 200x255, `c_resize_v/h='X'`, `element_of`
+empty) — do not override them (why: the recipe).
 
-### FIELDS — label/value pairs (SE51 detail screen)
-
-The shape a consultant means by "Screen Painter": a fixed caption on the left, the
-field's value on the right, one pair per line. Typical use is the popup behind a
-double-click on an ALV row.
-
-```bash
-py <screen-gen>/scripts/generate_screen.py \
-  --program ZOO031_P_PURCHASE_ORDER --dynpro 0100 --screen-type FIELDS \
-  --title "Satinalma Siparisi Detayi" --recreate \
-  --fields "Satinalma Siparisi;GS_DETAIL-EBELN;12" \
-  --fields "Kalem;GS_DETAIL-EBELP;6" \
-  --fields "Tedarikci;GS_DETAIL-LIFNR;12" \
-  --transport NS4K900241 --cwd "C:\project"
-```
-
-Each row is `label;FIELDNAME;length[;in]`. `--fields` repeats, or pass one string with
-rows joined by `|`. Fields are **output only** unless the row ends in `;in`, which makes
-an **input field** the user types into. `--button "TEXT;FCODE"` (repeatable) puts a push
-button **on the screen**, below the fields; on click PAI gets OK code FCODE
-(`CASE sy-ucomm. WHEN 'CHECK'.`). Verified on NS4 2026-11-12: two input fields and a
-CHECK button, read back with `in` and `fc=CHECK`, program activated clean. This is the
-working way to a button -- the toolbar one (`--add-button`) still does not render.
-
-```bash
-py <screen-gen>/scripts/generate_screen.py --program ZMM013_P_CHECK --dynpro 0100 \
-  --screen-type FIELDS --recreate --fields "Material;GV_MATNR;18;in" \
-  --fields "Plant;GV_WERKS;4;in" --button "Check;CHECK" --transport <REQ> --cwd <DIR>
-```
-
-**Three constraints, each of which cost a debugging round on NS4 (2026-09-03):**
+**Before writing a LAYOUT screen** read
+[`references/FIELDS_LAYOUT.md`](references/FIELDS_LAYOUT.md): the row and line formats, a
+worked example, subscreens, and why every write is read back (`fields_dropped`). The rules:
 
 1. **`FIELDNAME` must be a GLOBAL variable or structure component of the target
-   program** (`GS_DETAIL-EBELN`). A local variable or a class attribute cannot be
-   bound to a screen. The generator cannot check this — SAP accepts the name and
-   the field is simply empty at runtime.
-2. **`CALL SCREEN` is illegal in a class pool.** Activation answers *"Dynpros
-   cannot be defined for a class pool"*. The screen logic (`CALL SCREEN`, the
-   PBO/PAI modules, the event handler) belongs in the **program**; the class stays
-   data/business logic. A local `lcl_event_handler` in the program is the usual
-   place for the double-click handler.
-3. **This type does not create the GUI status or titlebar.** It only builds the
-   field layout, on purpose: a detail screen gets its layout re-generated many
-   times while it is tuned, and rewriting `STAT`/`TIT` each time is churn. Run
-   `--screen-type DOCKING` (or `CONTAINER`) **once** for the same dynpro number
-   first, then use `FIELDS` as often as you like.
+   program** (`GS_DETAIL-EBELN`). A local variable or class attribute cannot be bound; SAP
+   accepts the name and the field is simply empty at runtime. Same for every LAYOUT name.
+2. **`CALL SCREEN` is illegal in a class pool** (*"Dynpros cannot be defined for a class
+   pool"*). Screen logic (`CALL SCREEN`, PBO/PAI, the event handler — usually a local
+   `lcl_event_handler`) belongs in the **program**; the class stays business logic.
+3. **This type does not create the GUI status or titlebar.** LAYOUT builds only the
+   field layout. Run `screen_type` `DOCKING` (or `CONTAINER`) **once** for the same dynpro
+   number first, then LAYOUT as often as you like. A `subscreen` needs no status.
+4. **Do not use `SELECTION-SCREEN BEGIN OF SCREEN 100` instead.** It collides with the
+   program's `PARAMETERS`/`SELECT-OPTIONS` (*"CMT1 was already declared"*) and is not a Dynpro.
+5. To CHANGE an existing subscreen, use `screen-gen-patch`, never `recreate` on its main screen.
 
-**Do not reach for `SELECTION-SCREEN BEGIN OF SCREEN 100` instead.** It looks like a
-shortcut and collides with the program's existing `PARAMETERS`/`SELECT-OPTIONS`
-(*"CMT1 was already declared"*), and it is not a Dynpro — the customer asking for a
-Screen Painter screen will not accept it.
+## Toolbar buttons — cannot be written; the CUA can be read
 
-#### Why the result is read back
+**A button in the application toolbar (PF-STATUS) is not something this skill can add.**
+The CUA write reports success and the button never appears (measured NS4 2026-09-04); the
+engine has no such mode. Ask first **which toolbar** is meant:
 
-`RPY_DYNPRO_INSERT` can answer **rc=0 for a screen it wrote nothing to.** Its
-converter binds every elementary field to an entry in the `CONTAINERS` table, and
-without the root `type='SCREEN' name='SCREEN'` row it skips them all — no exception,
-no message. On NS4, 24 fields went in, rc was 0, and the dynpro held only `OKCODE`.
+- **A button on the screen itself**: a `PUSH` row in a LAYOUT. Works, read back.
+- **A button on an ALV list**: `cl_gui_alv_grid`'s own toolbar event — pure ABAP, no generator.
 
-So after a successful write the generator re-reads the screen with
-`RPY_DYNPRO_READ` and compares SAP's **native** field list (`fields_list`, `d021s`
-— what the converter actually wrote to disk) against what was sent. Fewer fields
-than expected fails with `fields_dropped`. `--no-verify` turns the check off; there
-is no good reason to use it.
+ALV toolbar code, `STATUS_READ` / `STATUS_GENERATE` diagnostics and the troubleshooting table:
+[`references/TOOLBAR_AND_TROUBLESHOOTING.md`](references/TOOLBAR_AND_TROUBLESHOOTING.md).
 
-To inspect an existing screen without writing:
+## Safety / scope
 
-```bash
-py <screen-gen>/scripts/generate_screen.py --program ZOO031_P_PURCHASE_ORDER \
-  --dynpro 0100 --screen-type FIELDS --mode READ --cwd "C:\project"
-```
-
----
-
-## Toolbar buttons (`--add-button`) — DOES NOT WORK, do not reach for it
-
-> **Verified not working on NS4, 2026-09-04.** `--add-button` writes the CUA
-> tables and reports success, and the button never appears. Use the ALV grid's
-> own toolbar instead (see below). The flag and its FM are kept only because the
-> diagnostic modes (`--button-mode READ`) are useful for looking at a CUA.
->
-> What was ruled out, each measured: `FUN`, `BUT`, `ACT`, `SET`, the status's
-> `BUTCODE` group, `MODAL='D'`, a stale generated status, the 4-character code
-> limit, `PFKCODE` as the group key, and a docking container covering the row.
-> With every one of them correct, SE41 showed an **empty application toolbar**.
->
-> Then the same function was typed into SE41's toolbar grid by hand. SAP
-> answered *"TEST is not assigned to a function key. Select a function key."* —
-> and after choosing one and activating, `RS_CUA_INTERNAL_FETCH` showed the BUT
-> rows we had written **deleted**, the function still in `FUN`, and `RSMPE_PFK`
-> grown from 35 rows to **866**. Appending a single PFK row by hand did not
-> reproduce it either.
->
-> So SE41 does structurally more than appending rows, and driving the
-> application toolbar through `RS_CUA_INTERNAL_WRITE` is not a route this skill
-> can take. `ZND_FM_SCREEN_GEN` still creates the status and titlebar correctly
-> — that part is measured, the titlebars render.
->
-> **One thing is NOT established, and it matters:** the program was then run,
-> and the button SAP itself had added through SE41 **did not render either**.
-> The application-toolbar row is there and empty on both screens, with and
-> without a docking container. So "our write is wrong and SAP's is right" is too
-> simple an explanation — at least one unknown remains, and the test that would
-> separate them (a hand-added button on the container-less screen) was not
-> finished. Do not treat the cause as fully understood.
->
-> Full trail, including what is and is not established:
-> `docs/specs/2026-09-04-cua-buton-parked/`.
-
-### What to do instead
-
-For a button on an ALV list, use `cl_gui_alv_grid`'s own toolbar. Pure ABAP,
-no CUA, no generator FM, no SOAP-RFC:
-
-```abap
-CLASS lcl_handler DEFINITION.
-  PUBLIC SECTION.
-    METHODS on_toolbar FOR EVENT toolbar OF cl_gui_alv_grid
-      IMPORTING e_object e_interactive.
-    METHODS on_user_command FOR EVENT user_command OF cl_gui_alv_grid
-      IMPORTING e_ucomm.
-ENDCLASS.
-
-METHOD on_toolbar.
-  APPEND VALUE #( function = 'ITEM' icon = '@1F@'
-                  quickinfo = 'Kalemler' text = 'Kalemler'
-                  butn_type = 0 ) TO e_object->mt_toolbar.
-ENDMETHOD.
-
-" after set_table_for_first_display:
-go_grid->set_toolbar_interactive( ).
-SET HANDLER lo_h->on_toolbar lo_h->on_user_command FOR go_grid.
-```
-
-Ask which toolbar is meant before anything else — the two are unrelated, and
-this one is the one that works.
-
----
-
-## ~~Toolbar buttons (`--add-button`)~~ — reference for the diagnostic modes
-
-Adds one application-toolbar push button to an **existing** GUI status. Not a
-screen type — a separate operation on a status `generate_screen` already made.
-
-```bash
-py <screen-gen>/scripts/generate_screen.py --program ZOO031_P_PURCHASE_ORDER \
-  --dynpro 0100 --add-button ITEM --button-text "Kalemler" --cwd "C:\project"
-```
-
-The program then branches on it: `CASE sy-ucomm. WHEN 'ITEM'. ...`. A button SAP
-renders and the program ignores looks exactly like a broken one.
-
-### Five ways a button silently does not appear
-
-All five were live on NS4 on 2026-09-03, none produced an error, and four of them
-leave every table you would think to check looking correct.
-
-| Cause | What you see | Handled by |
-|---|---|---|
-| Function code longer than 4 chars | Nothing. `RSMPE_BUT-CODE` is `GUI_BCODE`, CHAR 4 — menu/pfkey codes are `GUI_FUNC` and go to 20, so a 7-char code looks fine everywhere else and only the toolbar drops it. | Refused before the call, naming a 4-char alternative. |
-| **Status is `MODAL='D'`** | **No application toolbar row at all.** A dialog-box status draws its buttons in the popup frame; the toolbar is never rendered, however correct FUN/BUT/ACT/SET are. | `--modal N`. Not automatic: a status whose screen really is a popup (`CALL SCREEN n STARTING AT`) must stay `D`. |
-| `RSMPE_STA-BUTCODE` empty | Nothing. That field is the toolbar group a status points at, and `ZND_FM_SCREEN_GEN`'s clean-toolbar pass deliberately clears it — so a screen from this very skill starts with no group. | Assigned automatically when the status has none. |
-| Code missing from `ACT` | Nothing, or runtime `00256 "select a valid function"` if triggered anyway. `ACT` is the active-function list; the kernel treats a missing entry as invalid. | Registered under the status's own actcode. |
-| Generated status is stale | Nothing, and every table checks out. The kernel renders the GENERATED status, not the CUA tables. If an earlier run wrote the tables and its generate failed, the two disagree forever. | Regenerated on every path, including the idempotent one. |
-
-The last two are why `--button-mode READ` exists — it dumps `MODAL`, `BUTCODE`,
-`FUN`, `BUT`, `ACT` and `SET` in one line so you can see which of the five is
-missing instead of guessing. `--button-mode GENERATE` re-runs `RS_CUA_GENERATE`
-alone.
-
-**"Already there" means wired, not present.** The idempotency check tests all
-five conditions, not just `FUN`. Testing only `FUN` is what made this
-unrepairable on NS4: regenerating the screen cleared `BUTCODE`, every later call
-answered "already in CUA" and returned without putting it back.
-
-### Before reaching for any of this: which toolbar?
-
-A screen carries two, and they have nothing to do with each other.
-
-- The **application toolbar** comes from the screen's PF-STATUS. That is what
-  this section is about, and what fires `sy-ucomm` in `user_command_<dynpro>`.
-- An **ALV grid's own toolbar** (Sort / Filter / Export) belongs to
-  `cl_gui_alv_grid`. A button there is pure ABAP — handle the `toolbar` event,
-  append to `e_object->mt_toolbar`, call `set_toolbar_interactive( )`, and handle
-  `user_command`. No CUA, no generator FM, no SOAP-RFC, and unaffected by
-  whatever a docking container is covering.
-
-Ask which one is wanted first. On NS4 (2026-09-04) every CUA table was made
-correct, `MODAL` fixed, the status regenerated — and the application toolbar row
-still did not render on a screen whose docking container takes 95% from the top.
-That case is parked in `docs/specs/2026-09-04-cua-buton-parked/`; the grid's own
-toolbar is the route that does not depend on any of it.
-
----
-
-## Troubleshooting
-
-| Symptom | Cause / Fix |
-|---|---|
-| SOAP Fault "FM not found" / HTTP 404 | FM missing or **not Remote-Enabled**. Re-run `scripts/bootstrap_fm.py`: it creates the FM Remote-Enabled. |
-| `400 Session Timed Out` | You called via classrun, not SOAP-RFC. This skill uses SOAP-RFC — don't bypass it. |
-| Runtime `00256 "select a valid function"` | Donor `act` (active-function list) was pruned. The FM intentionally KEEPS `act`; don't edit that out. |
-| Runtime `00264 "GUI status not generated"` | `RS_CUA_GENERATE` not called. The FM calls it after WRITE — if you reimplement, keep it. |
-| Buttons unresponsive | `fun-type='E'` left as-is. The FM forces BACK/EXIT/CANCEL to NORMAL type. |
-| ALV doesn't fill the window | Custom control `c_resize_v/h='X'` not set. The FM sets it for CONTAINER. |
-| INSERT `illegal_field_value` (rc=6) | CUST_CTRL `element_of='SCREEN'`. Must be EMPTY (FM leaves it empty). |
-| GUI texts in German/blank | Call with `--language TR` (or your target language). |
-| `mandatory parameter BIV` (RABAX) | `biv` from FETCH must be passed to WRITE. The FM does this. |
-| **FIELDS:** `fields_dropped` — rc=0 but the screen holds fewer fields | The root container row is missing from the FM. `RPY_DYNPRO_INSERT` binds every elementary field to an entry in `CONTAINERS`; without `type='SCREEN' name='SCREEN'` it skips them all silently. Check that `APPEND VALUE #( type = 'SCREEN' name = 'SCREEN' )` is still in `ZND_FM_SCREEN_FIELDS`. |
-| **FIELDS:** value fields render empty at runtime | The bound name is not a GLOBAL variable of the program. A local variable or class attribute cannot bind to a screen — move it to a program-level `DATA`. |
-| **FIELDS:** activation says *"Dynpros cannot be defined for a class pool"* | `CALL SCREEN` sits in a class. Move the screen logic (CALL SCREEN, PBO/PAI modules, the event handler) into the **program**; leave the class as data/business logic. |
-| **FIELDS:** `"CMT1" was already declared` / `Parameter already defined` | You reached for `SELECTION-SCREEN BEGIN OF SCREEN 100`, which collides with the program's existing PARAMETERS. Use a real Dynpro — that is what this type generates. |
-| **FIELDS:** `SET PF-STATUS 'STAT0100'` fails / no titlebar | This type does not create the GUI status. Run `--screen-type DOCKING` once for the same dynpro number first. |
-
----
-
-## Safety / scope notes
-
-- **Customer namespace only** — `generate_screen.py` refuses non-Z/Y target programs.
+- **DEV systems only (sandbox or customer DEV); never QA or production.** The engine
+  refuses every writing mode (`WRITE`, `DELETE`, `STATUS_GENERATE`, `INSTALL`) on a
+  connection whose tier is not DEV or that is read-only; `sap-adt-readonly` does not offer
+  this tool at all.
+- **Customer namespace only** — writing modes refuse a program outside Z/Y. The one exception is
+  the main program of a Z/Y function group, `SAPL<group>` (it starts with S, the group is what
+  decides): `SAPLZND_FG_DEMO` is allowed, `SAPLSPO1` and `SAPMV45A` are not. For such a
+  program the group must exist in TADIR (`R3TR FUGR`), the request is chosen for the group (a main
+  program has no `PROG` row of its own) and the master language is read from the group's row.
+  The same program is open by every route: `DOCKING`/`CONTAINER`, `LAYOUT`, `READ`, `DELETE`,
+  `STATUS_READ`, `STATUS_GENERATE` and the command line. An include of the group (`LZND_FG_DEMOTOP`)
+  is still refused.
+- **A function group's main program gets its GUI status like any program** (NS4, 2026-12-15). SAP's
+  `RS_CUA_INTERNAL_WRITE` refuses `tr_key-obj_type = PROG` for a function pool (`TRDIR-SUBC F`), so
+  the generators write its CUA under `FUGR` and the group's name; `DOCKING`/`CONTAINER` give
+  `STAT<n>` and `TIT<n>` there too, and the CUA is the ordinary one.
+  **A generator installed before that change still passes `PROG`:** the screen is written, the status
+  is not, and the answer is `status_not_written` (`screen_written: true`, `status rc=2`). The
+  generators are installed per system: `CHECK` shows `same_as_kit: false`, `INSTALL` with
+  `recreate: true` updates them (an FM somebody extended is refused); or maintain the status in SE41.
+- A `guardrail_violation` (`GR_READONLY` / `GR_TIER` / `GR_NAMESPACE`) is not a fault to
+  work around: stop and tell the user.
 - **Transports** — never fabricate. Run `adt_list_transports` (`sap-adt`) and ask the
   user, exactly as for every other write operation.
-- **SAP API Policy** — this plugin already carries a policy notice; the SOAP-RFC channel
-  is within that same already-warned posture. Personal sandbox / R&D use only.
-
----
-
-## References
-
-- `scripts/bootstrap_fm.py` — one-time installer (FG + FM + source push + activate; $TMP by default).
-- `scripts/generate_screen.py` — the SOAP-RFC caller (CLI + importable core).
-- `references/SCREEN_GEN_RECIPE.md` — deep mechanics (RPY_DYNPRO_INSERT, the CUA
-  fetch/prune/rename/generate sequence, proven CUST_CTRL values, ESC/exit).
-- `bootstrap/ZND_FM_SCREEN_GEN.func.abap` — the screen + GUI status FM (install once).
-- `bootstrap/ZND_FM_ADD_CUA_BUTTON.func.abap` — the toolbar button FM
-  (`--add-button`). Writes the CUA tables but the button does not appear (see Toolbar
-  buttons); kept for `--button-mode READ`.
-- `bootstrap/ZND_FM_SCREEN_FIELDS.func.abap` — the label/value field-pair FM
-  (`FIELDS` type; install once). Proven on NS4 2026-09-03 against
-  `ZOO031_P_PURCHASE_ORDER`/0100, 12 pairs.
-- `bootstrap/ZAI_P_ALV_TEMP1.prog.abap` — docking ALV reference.
-- `bootstrap/ZAI_P_ALV_TEMP2.prog.abap` — custom-control container reference.
-- `bootstrap/ZAI_P_ALV_TEMP3.prog.abap` — split / master-detail reference.
-- Companion skill: `../sap-adt/SKILL.md` (connection, transports, push, activate).
+- **SAP API Policy v1.1 (May 2026)** — this plugin carries the policy notice (Q33–34); the
+  SOAP-RFC channel is within that same already-warned posture.

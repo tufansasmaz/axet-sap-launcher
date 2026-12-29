@@ -1,6 +1,6 @@
 """office-pptx — build a native, editable .pptx via python-pptx.
 
-Unlike the Marp route (office-slides), this produces real PowerPoint shapes
+Unlike the Marp data deck (generate_slides.py beside it), this produces real PowerPoint shapes
 (text boxes, tables) the user can edit afterwards — ideal for a polished
 management deck with branding.
 
@@ -68,8 +68,10 @@ def _require_pptx():
 
 def _mask(spec, on):
     """Recursively redact all strings in the spec when --redact-pii is set."""
-    if not on or redact_text is None:
+    if not on:
         return spec
+    if redact_text is None:
+        sys.exit("ERROR: --redact-pii requested but lib/redact.py not importable")
     if isinstance(spec, str):
         return redact_text(spec)
     if isinstance(spec, list):
@@ -272,7 +274,8 @@ def build(spec: dict, out_path: str) -> None:
                     cp.font.name = BODY_FONT
                     cp.font.color.rgb = RGBColor(*INK)
 
-    prs.save(out_path)
+    from doc_guard import save_checked   # no tool or AI name in a document
+    save_checked(prs, out_path)
 
 
 def main(argv=None) -> int:
@@ -299,7 +302,12 @@ def main(argv=None) -> int:
         spec = md_to_spec(open(args.md, encoding="utf-8").read(), args.title)
 
     spec = _mask(spec, args.redact_pii)
-    build(spec, args.output)
+    from doc_guard import DocGuardError
+    try:
+        build(spec, args.output)
+    except DocGuardError as exc:
+        print(exc, file=sys.stderr)
+        return 3
     print(f"[office-pptx] wrote {args.output} "
           f"({len(spec.get('slides', []))} slides)")
     return 0

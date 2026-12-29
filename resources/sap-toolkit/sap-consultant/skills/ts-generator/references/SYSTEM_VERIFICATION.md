@@ -2,8 +2,8 @@
 
 The TS names standard objects a developer will build against — a BAPI and its
 parameters, a table and its fields, a data element. Until 2026-08-21 nothing checked
-any of them: the only mandatory check asks ROSA whether an object is *released for
-ABAP Cloud*, which is a statement about SAP's product, not about this customer's
+any of them: the only mandatory check asks SAP's release lists (the `clean-core`
+skill) whether an object is *released for ABAP Cloud*, which is a statement about SAP's product, not about this customer's
 system. So a wrong field name reached the developer and surfaced at activation, or
 at runtime.
 
@@ -121,3 +121,48 @@ Before writing `✗ bulunamadı`, make sure the same query returns an object kno
   Cloud"* are different questions; both columns stay.
 - It does not write. Read-only queries, through the surface every TS-writing role
   already installs (`sap-adt-readonly`).
+
+---
+
+## STEP 5a as it stood in SKILL.md (moved 2026-11-20, text unchanged)
+
+### STEP 5a: Verify the object list against the system (SKIP CLEANLY IF OFFLINE)
+
+**On `public` this step does not run:** its catalog queries are not possible on that
+platform. Leave the Doğrulama column out and write *"Nesne listesi sistemde
+doğrulanmadı: Public Cloud'da katalog tabloları okunamaz; doğrulama §1.3'teki release
+kontrolüdür."* above the §2.1 table.
+
+**First decide whether there is a system at all.** No `.conn_adt`, no `adt_sql`, VPN
+down, or the first query errors → **stop this step immediately**, leave the
+**Doğrulama column out of §2.1** and put one sentence above the table instead
+(*"Nesne listesi sistemde doğrulanmadı: bağlantı yoktu."*), and carry on. A column
+holding the same "— doğrulanamadı" thirty times says it thirty times and squeezes
+the columns that carry the design. That is a supported
+outcome, not a degraded one: a TS is often written before anyone has a system.
+**Never ask the user to set up a connection in order to write a TS**, and never let
+this step change what the TS says when it cannot run.
+
+With a connection, verify the whole §2.1 list in **six or seven `adt_sql` calls
+whatever its size** — one per catalog table, each carrying an `IN` list, read as a
+set difference. The queries, the reasoning and the traps are in this file; use them
+as written, in particular the second `IN` list on `FUPARAREF` (without it one BAPI
+returns 57 rows).
+
+Two readings of the same result:
+
+- **consumed** standard objects — tables and their fields, FMs and their parameter
+  names *and directions*, data elements, domains, classes, CDS → must exist;
+- **created** `Z`/`Y` names this TS invents → must **not** exist; one that does is a
+  name collision, and it is one edit now against a rename across five parts later.
+
+Fill the §2.1 verification column: `✓ doğrulandı` · `✗ bulunamadı` ·
+`⚠ ad çakışması` · `— doğrulanamadı` (the last only for an object type with no
+cheap check). **A `✗` or `⚠` is a defect in the TS — fix it
+here, before the self-check.** It is not a warning to pass on to the developer.
+
+This is read-only, catalog tables only, through the SAP surface the role installed (`sap-adt-readonly`, or
+`sap-adt` for the technical consultant, who has no read-only surface). It does not replace the §1.3 Clean Core column:
+*"exists on this system"* and *"released for ABAP Cloud"* are different questions and
+both columns stay. Nor does one fill the other: `✓ doğrulandı` here never turns a
+§1.3 `Doğrulanamadı` into `Released`.

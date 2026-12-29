@@ -1,0 +1,25 @@
+{
+ "what": "S/4HANA OpenAPI specs (API_*, OP_*, CE_*) from the SAP Business Accelerator Hub",
+ "source": "https://api.sap.com (APIContent spec download, JSON, one per API)",
+ "source_note": "downloaded by the maintainer in their own logged-in browser session; this repo holds no account, cookie or token",
+ "fetched": "2026-11-19",
+ "built": "2026-11-19",
+ "source_file": "s4-api-specs-2026-11-19.jsonl.gz",
+ "source_sha256": "aef0b047f55915d94770df96f33360b6b6deb9bb4e5b26e0b849c553f3965462",
+ "count": 1176,
+ "kinds": {
+  "odata-v2": 460,
+  "odata-v4": 419,
+  "rest": 22,
+  "soap": 275
+ },
+ "projection_sha256": "35a3ac721507c600e897b24994afff757e0e80dd7dd3cc4b141dff02c99379fa",
+ "file": "specs.db",
+ "sha256": "3fa6c46646d410f3ef65aa57d258d129f843a72552c1152706bc31eae29344a4",
+ "bytes": 6512640,
+ "storage": "SQLite, one row per API, spec = compact JSON (source key order kept) compressed with LZMA",
+ "terms": "SAP's content; the SAP Business Accelerator Hub terms of use apply; not Apache-2.0",
+ "terms_url": "https://help.sap.com/viewer/c8d59beee28140499436402f31a98063/Cloud/en-US",
+ "copyright_url": "https://www.sap.com/corporate/en/legal/copyright.html",
+ "schema": "1"
+}

@@ -93,7 +93,7 @@ Replace `<sap-toolkit>` with wherever this repo was cloned.
 | **sap-consultant** | the ADT engine + its wrapper, plus the analysis, spec, incident and CR skills | read, and write on DEV | ✅ for anything `adt_*` |
 | **abapgit-bridge** | `abapgit-workflow`, `abapgit-export-zip`, `abapgit-import-status-zip`, `abapgit-howto` | none (developer carries ZIPs) | ❌ |
 | **sapgui-scriptter** | SAP GUI screenshots and the abapGit deploy loop | drives the real GUI — see its own rules | ❌ |
-| **office-tools** | `office-excel-*`, `office-slides`, `office-pdf`, `office-pptx`, `office-docx`, `office-manual` | n/a | ❌ |
+| **office-tools** | `office-excel-*`, `office-pdf`, `office-pptx`, `office-docx`, `office-manual` | n/a | ❌ |
 | **axet-flows**, **celonis**, **sap-datasphere**, **sap-ecosystem**, **ntt-s4-migrator**, **ntt-atc-batch-remediator** | their own skills, as-is | varies | ❌ |
 
 **The authoritative list is not this table.** Which skills exist is
@@ -114,8 +114,8 @@ Repo layout (each `skills/<name>` folder is installed into a project's `.axet-co
 ```
 sap-toolkit/
 ├── sap-consultant/skills/{sap-adt, sap-adt-readonly, sap-adt-router-bridge, clean-core, sap-docs, abap-code-checker, abap-code-review, sap-incident, sap-cr-scope, sap-cr-handover, fs-generator, ts-generator, ...}/
-│   ├── sap-adt/scripts/adt_gated_server.py               # the engine (50 tools) behind NTT Studio write approval, 53 tools (DEV only)
-│   ├── sap-adt-readonly/scripts/adt_readonly_server.py   # the wrapper, 27 tools — imports the engine next door
+│   ├── sap-adt/scripts/adt_gated_server.py               # the engine (71 tools) behind NTT Studio write approval, 74 tools (DEV only)
+│   ├── sap-adt-readonly/scripts/adt_readonly_server.py   # the wrapper, 28 tools on install — imports the engine next door
 │   ├── fs-generator/scripts/{extract_pdf.js, render_pdf.py}  # requirements → FS → branded PDF
 │   └── ts-generator/scripts/{extract_pdf.js, merge_and_pdf.py}  # FS→TS: PDF in, branded PDF out
 ├── abapgit-bridge/skills/{abapgit-workflow, abapgit-export-zip, ...}/
@@ -138,7 +138,7 @@ sap-toolkit/
 - **aXet.code** — NTT DATA's Crush-based CLI assistant
 - **Python 3.10+** — the SAP server and Office scripts use 3.10 type-hint syntax
 - **Git**
-- **Node.js 18+** — for `office-slides --render` (Marp) and `ts-generator` PDF extraction
+- **Node.js 18+** — for `office-pptx`'s `generate_slides.py --render` (Marp) and `ts-generator` PDF extraction
   (`pdfjs-dist`, via `npm install` in the skill's `scripts/`); optional otherwise
 - **SAP credentials** — a `.conn_adt` file, for the read-only SAP server (see
   [Configuration](#configuration))
@@ -173,7 +173,7 @@ git clone https://github.com/global-innovation-lab/sap-toolkit.git ~/sap-toolkit
 
 Run the installer **from inside the project** where aXet.code will be used (the target
 defaults to the current directory). It populates `<project>/.axet-code/skills/` with all
-21 skill folders. Re-run it in each additional project that needs the skills.
+17 skill folders. Re-run it in each additional project that needs the skills.
 
 > **Use `--copy` / `-Copy` — it's the reliable default.** aXet.code discovers skills at
 > startup and its scanner does **not** always follow symlinks/junctions, so links can sit
@@ -193,7 +193,7 @@ bash ~/sap-toolkit/scripts/link-skills.sh --copy
 ```
 
 Both accept an explicit target, e.g. `... link-skills.sh --copy /path/to/project`, and
-print each skill installed plus the count (should be **21**).
+print each skill installed plus the count (should be **17**).
 
 **Then RESTART aXet.code in that project** — skills load at startup, so a session that was
 already open won't see them. After restart, ask it to `list skills` or invoke one with
@@ -218,10 +218,8 @@ for p in sap-consultant/skills/sap-adt-readonly sap-consultant/skills/clean-core
          sap-consultant/skills/fs-generator \
          abapgit-bridge/skills/abapgit-workflow abapgit-bridge/skills/abapgit-export-zip \
          abapgit-bridge/skills/abapgit-import-status-zip abapgit-bridge/skills/abapgit-howto \
-         office-tools/skills/office-excel-read office-tools/skills/office-excel-write \
-         office-tools/skills/office-excel-transform office-tools/skills/office-excel-report \
-         office-tools/skills/office-excel-compare office-tools/skills/office-excel-images \
-         office-tools/skills/office-slides office-tools/skills/office-pdf \
+         office-tools/skills/office-excel-read office-tools/skills/office-excel-transform \
+         office-tools/skills/office-excel-report office-tools/skills/office-pdf \
          office-tools/skills/office-pptx office-tools/skills/office-docx \
          office-tools/skills/office-manual; do
   n=$(basename "$p"); rm -rf "$dest/$n"; ln -s "$tk/$p" "$dest/$n"
@@ -238,7 +236,7 @@ pip install -r "$USERPROFILE/sap-toolkit/requirements.txt"
 # macOS/Linux — a venv avoids system-Python conflicts for office-tools
 python3 -m venv ~/sap-toolkit/.venv && ~/sap-toolkit/.venv/bin/pip install -r ~/sap-toolkit/requirements.txt
 
-# office-slides --render needs Marp (Node 18+)
+# office-pptx generate_slides.py --render needs Marp (Node 18+)
 npm install -g @marp-team/marp-cli
 # office-pdf only — headless Chromium, on demand (~130 MB)
 py -m pip install playwright && py -m playwright install chromium
@@ -278,8 +276,8 @@ becomes a different server with the same name.
 
 | Entrypoint | Surface | Default port |
 |---|---|---|
-| `sap-consultant/skills/sap-adt/scripts/adt_gated_server.py` | 68: the engine's 65 minus `adt_edit_source`/`adt_edit_method`, + `adt_dump_detail`, every write asks NTT Studio, + 4 `axet_*` (`axet_rfc_uret`) | 8787 |
-| `sap-consultant/skills/sap-adt-readonly/scripts/adt_readonly_server.py` | 19, and never a write | 8790 |
+| `sap-consultant/skills/sap-adt/scripts/adt_gated_server.py` | 74: the engine's 71 minus `adt_edit_source`/`adt_edit_method`, + `adt_dump_detail`, every write asks NTT Studio, + 4 `axet_*` (`axet_rfc_uret`) | 8787 |
+| `sap-consultant/skills/sap-adt-readonly/scripts/adt_readonly_server.py` | 28 on install (31 as NTT Studio starts it), and never a write | 8790 |
 
 The launcher starts whichever one the role and the tier call for, always on **8787**.
 
@@ -288,12 +286,12 @@ The launcher starts whichever one the role and the tier call for, always on **87
 | Lock | Mechanism |
 |---|---|
 | **Belt** | It forces `ADT_READONLY=true` into the environment before the engine loads, so every write path (`push`/`create`/`activate`/`delete`/…) refuses with `GR_READONLY`. |
-| **Suspenders** | The 28 tools that can write are **removed from the registry before the transport starts**, so they are neither listed nor callable: `POST /tool/adt_push` → `404 unknown_tool`. Unsetting `ADT_READONLY` afterwards does not bring them back — they do not exist in that process. |
+| **Suspenders** | The 38 tools that can write are **removed from the registry before the transport starts**, so they are neither listed nor callable: `POST /tool/adt_push` → `404 unknown_tool`. Unsetting `ADT_READONLY` afterwards does not bring them back — they do not exist in that process. |
 
 Belt alone would not be enough: with the write tools still advertised, the model plans a
 push, spends the turn on it, and only then learns it was refused.
 
-**Surface: 27 tools on install, 32 with all five gates open (30 as NTT Studio starts it).** These read tools are
+**Surface: 28 tools on install, 34 with all six gates open (31 as NTT Studio starts it).** These read tools are
 gated behind their own variable because "read-only" reads as "harmless" and these are not:
 
 | Tool | Variable | Why gated |
@@ -302,6 +300,8 @@ gated behind their own variable because "read-only" reads as "harmless" and thes
 | `adt_sql` | `ADT_RO_ALLOW_SQL` | business and personal data, any table the SAP user can see |
 | `adt_dumps` | `ADT_RO_ALLOW_DUMPS` | short-dump text, which carries field values |
 | `adt_dump_detail` | `ADT_RO_ALLOW_DUMP_DETAIL` | one dump's sections and its termination line (NTT Studio, `ntt_dump_detail.py`); field values on QA/PRD need the user's `GR_PII` approval |
+| `adt_spool_read` | `ADT_RO_ALLOW_SPOOL` | spool content: report output, business data (closed in NTT Studio) |
+| `adt_runtime_errors` | `ADT_RO_ALLOW_RUNTIME_LOG` | IDoc, RFC queue, update, application-log and OData error messages quote field values (closed in NTT Studio) |
 
 **Drift pin:** every tool the engine registers must be classified in the wrapper. A tool
 added upstream and left unclassified makes the read-only server **refuse to start**,
@@ -423,7 +423,7 @@ Invoke with `%skill-name`.
 ### SAP
 | Skill | What it does |
 |---|---|
-| `%sap-adt` | The full ADT surface, 53 tools, every write approved in NTT Studio. **Installed only for the technical-consultant role, and only serves writes on a `DEV` system.** |
+| `%sap-adt` | The full ADT surface (the write tool set), every write approved in NTT Studio. **Installed only for the technical-consultant role, and only serves writes on a `DEV` system.** |
 | `%sap-adt-readonly` | The same engine behind a surface that cannot write: source, SELECT-only SQL, search, ATC, syntax check, where-used, revisions, packages, transports, dumps. |
 | `%clean-core` | Clean Core / ABAP Cloud compatibility reference (knowledge, no SAP writes). |
 | `%sap-docs` | SAP documentation search & reference (knowledge). |
@@ -442,10 +442,9 @@ Invoke with `%skill-name`.
 ### Office documents
 | Skill | What it does |
 |---|---|
-| `%office-excel-read` / `-write` / `-transform` / `-report` / `-compare` / `-images` | Profile, write, reshape, style-report, diff, and extract images from Excel/CSV. |
-| `%office-slides` | Marp slide decks (PDF/PPTX/HTML) from tabular data. |
+| `%office-excel-read` / `-transform` / `-report` | Profile and diff (`-read`), reshape (`-transform`), write, style-report and extract images (`-report`) from Excel/CSV. Upstream merged `-compare`, `-write` and `-images` into these (2026-12). |
 | `%office-pdf` | Markdown → branded PDF (headless Chromium). |
-| `%office-pptx` | Native editable PowerPoint. |
+| `%office-pptx` | Native editable PowerPoint; also Marp decks from tabular data (`generate_slides.py`, formerly `%office-slides`). |
 | `%office-docx` | Markdown → native editable Word. |
 | `%office-manual` | Step-by-step user manuals (Word/PPTX). |
 
@@ -471,14 +470,14 @@ after a `git pull` that touched the `sap-consultant/` engine.
 ## Verify installation
 
 ```bash
-# skills linked into THIS project? (run from the project root — expect 21)
+# skills linked into THIS project? (run from the project root — expect 17)
 ls .axet-code/skills/                    # macOS/Linux
 cmd /c dir ".axet-code\skills"           # Windows
 
 # which surface is on 8787? read `server` and `tool_count`, never assume:
 python -c "import requests; print(requests.get('http://127.0.0.1:8787/health').json())"
-# read-only  -> {"ok": true, "server": "abaper-sap-adt-readonly-http", "readonly": true, "tool_count": 19, ...}
-# write      -> the gated engine, 53 tools
+# read-only  -> {"ok": true, "server": "abaper-sap-adt-readonly-http", "readonly": true, "tool_count": 31, ...}
+# write      -> the gated engine, 74 tools
 
 # on the read-only surface a write tool is refused:
 python -c "import requests; print(requests.post('http://127.0.0.1:8787/tool/adt_push', json={}).status_code)"

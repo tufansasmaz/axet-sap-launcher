@@ -106,6 +106,30 @@ def install(guardrails_mod, env_tier: Optional[str]) -> bool:
     get_active_tier.__ntt_original__ = original  # type: ignore[attr-defined]
     get_active_tier.__ntt_pinned__ = pinned  # type: ignore[attr-defined]
     guardrails_mod.get_active_tier = get_active_tier
+
+    # 2026-12-28 kit senkronu: motorun yazma kapısı (`require_writable_tier`,
+    # `write_refusal`, `write_gate`) artık `get_active_tier`'ı değil doğrudan
+    # `tier_and_source(conn_dir)`'u çağırıyor. Yalnız `get_active_tier` sarılsaydı
+    # `.conn_adt`'deki DEV satırı QA/PRD sabitlemesine rağmen yazmayı açardı
+    # (ölçüldü: test_ntt_tier.py "conn DEV + ortam QA" -> write: open).
+    current_src = getattr(guardrails_mod, "tier_and_source", None)
+    if callable(current_src):
+        original_src = getattr(current_src, "__ntt_original__", current_src)
+
+        def tier_and_source(conn_dir=None):
+            try:
+                tier, source = original_src(conn_dir)
+                from_conn = normalize(tier, aliases)
+            except Exception:  # noqa: BLE001 — okuma hatası kapıyı açmasın
+                from_conn, source = None, ""
+            chosen = stricter(pinned, from_conn) or pinned
+            if chosen != from_conn:
+                source = f"{ENV_KEY} (NTT Studio)"
+            return chosen, source
+
+        tier_and_source.__ntt_original__ = original_src  # type: ignore[attr-defined]
+        tier_and_source.__ntt_pinned__ = pinned  # type: ignore[attr-defined]
+        guardrails_mod.tier_and_source = tier_and_source
     return True
 
 

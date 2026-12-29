@@ -148,6 +148,10 @@ def show_current_config():
     print(f"\n.conn_adt location: {status['conn_path']}")
     print(f"File exists: {status['conn_exists']}")
     print(f"Configured: {status['configured']}")
+    from sapgui_landscape import read_kv
+    values = read_kv(Path(status['conn_path']))
+    for key in SHOWN_KEYS:
+        print(f"{key}: {values.get(key) or '(not set)'}")
 
     if status['missing']:
         print(f"\nMissing fields: {', '.join(status['missing'])}")
@@ -159,6 +163,47 @@ def show_current_config():
         print("\n[OK] SAP credentials are configured and ready to use")
     else:
         print("\n[WARNING] SAP credentials need to be configured")
+
+
+# Never through an argument: it lands in the transcript and in the process list.
+SECRET_WORDS = ("PASSWORD", "PASSWD", "SECRET", "TOKEN", "PRIVATE")
+# The write gate's own settings. A person changes them, not a command an agent runs.
+GUARD_KEYS = ("ADT_SAP_TIER", "ADT_READONLY")
+TEMPLATE_KEYS = ("ADT_SAP_URL", "ADT_SAP_USER", "ADT_SAP_PASSWORD", "ADT_SAP_CLIENT", "ADT_SAP_LANGUAGE")
+SHOWN_KEYS = ("ADT_SAP_URL", "ADT_SAP_USER", "ADT_SAP_CLIENT", "ADT_SAP_LANGUAGE", "ADT_SAP_TIER")
+
+
+def set_values(pairs, project):
+    """(ok, message): write KEY=VALUE pairs into the project's .conn_adt.
+
+    aXet.code's file tools refuse the file (.axetcode-denylist), so this is how an agent
+    creates it or changes one line without seeing the password. A new file gets empty user
+    and password lines for the person to fill; every other line of an existing one stays.
+    """
+    from sapgui_landscape import merge_kv, read_kv
+    path = Path(project) / ".conn_adt"
+    current = read_kv(path)
+    new = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        key, value = key.strip().upper(), value.strip()
+        if not sep or not key.replace("_", "").isalnum() or "\n" in value or "\r" in value:
+            return False, f"not KEY=VALUE on one line: {key or pair[:20]}"
+        if any(w in key for w in SECRET_WORDS):
+            return False, f"{key} is a secret: the person types it into the file, never an argument"
+        if key in GUARD_KEYS and path.is_file() and current.get(key) != value:
+            return False, f"{key} decides whether this system can be written to: the person changes it in the file"
+        new[key] = value
+    old_url = current.get("ADT_SAP_URL", "")
+    if old_url and new.get("ADT_SAP_URL", old_url).rstrip("/") != old_url.rstrip("/"):
+        return False, ("another address can be another system, with another tier: use the launcher's Project "
+                       "Settings or sapgui_landscape.py --connect <SID> --tier <DEV|QA|PRD>")
+    if not path.is_file():
+        new = {**{k: "" for k in TEMPLATE_KEYS}, "ADT_SAP_LANGUAGE": "EN", **new}
+    path.write_text(merge_kv(path, new, "set by setup_credentials.py"), encoding="utf-8")
+    empty = [k for k in ("ADT_SAP_USER", "ADT_SAP_PASSWORD") if not read_kv(path).get(k)]
+    todo = f" The person still fills {' and '.join(empty)} in the file." if empty else ""
+    return True, f"wrote {', '.join(k for k in new if new[k])} to {path}.{todo} Restart the ADT server."
 
 
 def test_connection():
@@ -207,6 +252,9 @@ Examples:
   # Show current configuration
   python setup_credentials.py --show
 
+  # Create .conn_adt without the user and password, or change one setting of it
+  python setup_credentials.py --cwd <project> --set ADT_SAP_URL=https://server.com:44300 --set ADT_SAP_CLIENT=100
+
   # Test connection
   python setup_credentials.py --test
 
@@ -221,6 +269,8 @@ Examples:
                        help='Test SAP connection')
     parser.add_argument('--json', type=str,
                        help='Setup from JSON string (for LLM agent usage)')
+    parser.add_argument('--set', action='append', metavar='KEY=VALUE', default=[],
+                       help='Write one setting to .conn_adt (repeat it); never a password')
     parser.add_argument('--cwd', type=str,
                        help='Working directory containing .conn_adt')
 
@@ -231,7 +281,11 @@ Examples:
         from sap_adt_lib import set_explicit_working_dir
         set_explicit_working_dir(args.cwd)
 
-    if args.show:
+    if args.set:
+        ok, message = set_values(args.set, args.cwd or os.environ.get('ADT_CWD') or os.getcwd())
+        print(("[OK] " if ok else "[ERROR] nothing written: ") + message)
+        sys.exit(0 if ok else 1)
+    elif args.show:
         show_current_config()
     elif args.test:
         test_connection()

@@ -1,0 +1,175 @@
+{
+  "_what": "The HR section set: what an FS, a BBP and a test document add when their module is HR. Not a template: each section is a sub-heading under a number the document already has, written only when the development or the chapter touches it (the FS rule: a section with nothing to say is not written). The master. scripts/sync_hr_sections.py writes references/HR_SECTIONS.md into fs-generator, bbp-creator and process-test from it; titles and columns here are the Turkish words, their English is the `hr` table of doc_language.json (the one place of a document's words); scripts/test_hr_skills.py holds the copies equal and every word present. Change the set HERE, then run py scripts/sync_hr_sections.py. Decided 2026-11-27 (docs/specs/2026-11-27-hr-consultant/PLAN.md).",
+  "modules": [
+    "HR",
+    "HCM",
+    "PA",
+    "OM",
+    "PT",
+    "PY",
+    "SF"
+  ],
+  "rules": [
+    "Also when the development reads or writes HCM data (PA*, HRP*, PCL*, T5*, T7* tables), whatever its module field says.",
+    "A section is a sub-heading under the document's own number (FS `6.1`, BBP `4.10`), numbered in the order written; it is written only when the development touches it.",
+    "Everything that is a list is the section's table; its columns are the ones below, in the document's language.",
+    "Facts come from the system, not from memory: each section names the tables to read (`hr-config` read, `hr-diagnose` SQL, `tr-payroll`). What could not be read is an [Açık Konu], never a guess.",
+    "Legal values (rates, ceilings, brackets) are never written from memory: the customer's payroll team confirms them from the official source, and the section names who confirmed and the effective date."
+  ],
+  "sections": [
+    {
+      "id": "org",
+      "title": "Organizasyon Yapısı (PA / OM)",
+      "columns": [
+        "Unsur",
+        "Kod",
+        "Açıklama"
+      ],
+      "holds": "Personnel areas and subareas, employee groups and subgroups, payroll areas the development uses; the OM objects (O, S, C, P) and relations (A002, A003, A008, A012) it reads or creates; whether PA-OM integration is on (T77S0 PLOGI ORGA) and what the default position means for it.",
+      "read": "T500P, T001P, T501, T503K, T549A, T77S0, HRP1000, HRP1001",
+      "fs": "4",
+      "bbp": "4.3"
+    },
+    {
+      "id": "infotypes",
+      "title": "Bilgi Tipleri ve Ekranlar",
+      "columns": [
+        "Bilgi Tipi",
+        "Alt Tip",
+        "Zaman Kısıtı",
+        "Okuma / Yazma",
+        "Alanlar",
+        "Ekran Kontrolü"
+      ],
+      "holds": "Every infotype and subtype the development reads or writes, with its time constraint (T582A-ZEITB) and the fields; screen control for a field that becomes required, optional or hidden (T588M, the module pool MP<nnnn>00); a customer infotype (9nnn, PM01) or an infotype BAdI (HRPAD00INFTY) named, not designed.",
+      "read": "T582A, T591A, T588M, T777D, DD03L of P<nnnn>",
+      "fs": "7",
+      "bbp": "4.4"
+    },
+    {
+      "id": "actions",
+      "title": "Personel İşlemleri",
+      "columns": [
+        "İşlem",
+        "İşlem Nedeni",
+        "Bilgi Grubu",
+        "Statü",
+        "Tetikleyen"
+      ],
+      "holds": "The personnel actions (MASSN) and reasons (MASSG) in the process, the infogroup each runs through for the user group (T588D), the status it sets (STAT1/STAT2/STAT3 in T529A), dynamic actions it triggers (T588Z) and additional actions (IT0302).",
+      "read": "T529A, T529T, T530, T530T, T588D, T588Z",
+      "fs": "4",
+      "bbp": "4.5"
+    },
+    {
+      "id": "features",
+      "title": "Özellikler (Features)",
+      "columns": [
+        "Özellik",
+        "Amaç",
+        "Karar Alanları",
+        "Dönen Değer",
+        "Değişiklik"
+      ],
+      "holds": "The features (PE03) the development relies on or changes, e.g. ABKRS (default payroll area), LGMST (default wage types), NUMKR (number range), SCHKZ (work schedule rule), TARIF (pay scale), PINCH (administrator group): the fields the decision tree asks and the value it returns for the cases in scope.",
+      "read": "T549B, T549D",
+      "fs": "6",
+      "bbp": "4.10"
+    },
+    {
+      "id": "time",
+      "title": "Zaman Yönetimi",
+      "columns": [
+        "Nesne",
+        "Kod",
+        "Açıklama",
+        "Kural / Etki"
+      ],
+      "holds": "Work schedule rules and daily work schedules, the public holiday calendar, absence and attendance types with their counting rules, quota types, time types, the time evaluation schema and its rules, and the infotypes in play (2001, 2002, 2006, 2010).",
+      "read": "T508A, T550A, THOC, T554S, T556C, T556A, T555A, T52C0, T52C1, T52C5",
+      "fs": "6",
+      "bbp": "4.10"
+    },
+    {
+      "id": "schema",
+      "title": "Bordro Şeması ve Kuralları",
+      "columns": [
+        "Şema",
+        "Satır",
+        "Fonksiyon / Kural",
+        "Değişiklik",
+        "Gerekçe"
+      ],
+      "holds": "The payroll driver and the customer schema the change goes into (a copy of the country schema, never SAP's own), the schema line (T52C1) and the rule (PCR, T52C5) with its ESG and wage type grouping; a constant it reads (T511K); what the change does to the result, said with the wage types it moves.",
+      "read": "T52C0, T52C1, T52C5, T52BA, T511K",
+      "fs": "6",
+      "bbp": "4.10"
+    },
+    {
+      "id": "wagetypes",
+      "title": "Ücret Türleri",
+      "columns": [
+        "Ücret Türü",
+        "Metin",
+        "Bilgi Tipi İzni",
+        "İşleme Sınıfları",
+        "Kümülasyon",
+        "Değerleme"
+      ],
+      "holds": "Each customer wage type, copied from which model wage type, the infotypes it is permitted in (T511, T512Z), its processing classes and the values that matter (T512W), cumulations and evaluation classes, valuation (T539J) and posting (symbolic account, T52EL).",
+      "read": "T512W, T512T, T511, T512Z, T539J, T52EL",
+      "fs": "6",
+      "bbp": "4.10"
+    },
+    {
+      "id": "legal",
+      "title": "Yasal Gereklilikler",
+      "columns": [
+        "Konu",
+        "Yasal Dayanak",
+        "Tablo / Sabit",
+        "Geçerlilik",
+        "Teyit Eden"
+      ],
+      "holds": "The legal rules the development touches and where the system keeps each one. Turkey: SGK rates and ceiling (T7TRS02), income tax brackets (T7TRT01), stamp tax (T7TRP02), minimum wage exemptions (T7TRS05, T7TRS13), the Muhtasar ve Prim Hizmet declaration mapping (T7TRS16). Each row names its effective date and who confirmed the value; `tr-payroll legal --expect` compares them with the system.",
+      "read": "T7TRS02, T7TRT01, T7TRP02, T7TRS05, T7TRS13, T7TRS16 (Turkey); the country's own tables elsewhere",
+      "fs": "6",
+      "bbp": "4.10"
+    },
+    {
+      "id": "auth",
+      "title": "HR Yetkileri",
+      "columns": [
+        "Rol",
+        "Yetki Nesnesi",
+        "Alan",
+        "Değer",
+        "Gerekçe"
+      ],
+      "holds": "The HR authorization the development needs or checks: P_ORGIN / P_ORGINCON (infotype, subtype, access type, personnel area, employee group and subgroup, organizational key), P_PERNR for one's own record, structural authorization (T77S0 AUTSW, profiles in T77PR, assignment T77UA), PLOG for OM. A role that holds SAP_ALL is never the answer.",
+      "read": "hr-diagnose auth (UST04 -> UST10C -> UST10S -> UST12), T77S0, T77UA, T77PR",
+      "fs": "8",
+      "bbp": "4.6"
+    },
+    {
+      "id": "sf",
+      "title": "SuccessFactors Entegrasyonu",
+      "columns": [
+        "EC Tarafı",
+        "HCM Alanı",
+        "Eşleme",
+        "Sahibi"
+      ],
+      "holds": "Which Employee Central entities reach HCM and what they become, the code lists and key maps the project fills, and who owns each mapping. The mapping itself is sf-hcm-integration's document (docs/_Project/Integration/SF_HCM_Mapping_<country>.md): cite it, do not copy it; only the rows this development depends on are listed here.",
+      "read": "sf-hcm-integration (T77SFEC_*, HRSFEC_*)",
+      "fs": "7",
+      "bbp": "4.7"
+    }
+  ],
+  "test": [
+    "Test data are test employees from an hr-test-data plan: each TD row names the personnel number, the action, the infotypes it was hired with, and the plan's marker; `created_by_test` true and the approver of the hire, as for any created data.",
+    "A payroll case is a simulation (`hr_data.py simulate`): its actual result is the wage type amounts tr-payroll reads from the log (`tr_payroll.py result`), e.g. /101, /560, with the period; a real payroll run is never part of a test.",
+    "An authorization case names the user and the employee, and its actual result is `hr_diagnose.py auth`'s answer, not a screenshot of a refusal.",
+    "After the run the test employees go with `hr_data.py teardown --plan <plan> --yes`; the test document says they were removed."
+  ]
+}

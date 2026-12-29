@@ -2,12 +2,13 @@
 name: sap-adt-router-bridge
 description: >
   Use when an SAP system is reachable only through SAProuter and its HTTP ports are
-  shut — ADT connects fail at TCP connect, curl times out, but SAP GUI works. Starts a
-  local shim that turns ADT HTTP calls into RFC calls to SADT_REST_RFC_ENDPOINT through
-  the router. Two backends: pyrfc 3.3.1 on the NetWeaver RFC SDK 7.50, or SAP JCo taken
+  shut — ADT fails at TCP connect, curl times out, but SAP GUI works. Starts a
+  local shim that turns ADT HTTP calls, and function-module calls over SOAP-RFC (screen,
+  form, proxy generators, HR), into RFC calls through the router. Two backends: pyrfc 3.3.1 on the RFC SDK 7.50, or SAP JCo
   from an existing Eclipse/ADT install via JPype when neither may be downloaded. It sits
-  underneath sap-adt as a transport, so every guard the engine has still applies; it is
-  not a second engine and not a way around read-only.
+  under sap-adt as a transport, so every guard the engine has still applies; it is
+  not a second engine and not a way around read-only. When the system also publishes a
+  web address, it switches to it once verified.
   Triggers in Turkish or English: "SAProuter", "router üzerinden bağlan", "routerlı
   sistem", "HTTP portu kapalı", "port kapalı SAP", "RFC bridge", "JCo bridge", "pyrfc",
   "NetWeaver RFC SDK 7.50", "NI protokol", "RFC SDK yok", "SADT_REST_RFC_ENDPOINT",
@@ -30,6 +31,10 @@ allowed-tools: Bash(py:*), Bash(python:*), Read, Write, Edit, Grep, Glob
 > script bilerek yukarı akışınkinden farklıdır; `.env` doldurup elle başlatma. Köprü ayakta
 > değilse `rfc-bridge.log`'u oku ve kullanıcıdan sistemden çıkıp yeniden bağlanmasını iste.
 > Arayüz şüphesi varsa `scripts/adt_rfc_probe.py` (`.conn_adt`'i okur) kullanılabilir.
+>
+> 2026-12 kitindeki eklemeler de burada **yok**: `adt_call.py`'nin köprüyü kendisi başlatması,
+> `external_url.py` ile `.conn_adt`'yi doğrudan adrese çevirme ve köprünün SOAP-RFC yolu
+> (`soap_over_rfc.py`). Köprü NTT Studio'nun kendi sürümü; `.conn_adt`'ye elle dokunma.
 
 Some customer landscapes publish SAP only through SAProuter's NI protocol. SAP GUI
 connects; 443, 8000 and 44300 are closed at the firewall, so every ADT client — this
@@ -49,6 +54,8 @@ That process is `scripts/adt_rfc_bridge.py`.
          ->  pyrfc | JPype+JCo   whichever RFC library this machine has
          ->  RFC via SAProuter   /H/<router-host>/S/3299
          ->  SADT_REST_RFC_ENDPOINT -> ADT framework
+
+  a skill script  ->  127.0.0.1:8410/sap/bc/soap/rfc  ->  the function module itself, over RFC
 ```
 
 ## It is a transport, not an engine
@@ -112,10 +119,11 @@ py -m pip install JPype1
 
 Not in `requirements.txt` on purpose: it is the only thing in the marketplace that
 needs a JVM, and every consultant who never meets a routed system would pay for it.
-Same rule as the Chromium engine behind `office-pdf`.
 
 No JCo download either. If Eclipse with the ADT plugin is installed, its JRE and its
-`com.sap.conn.jco*` jars are what the bridge uses. It finds them by glob, so an ADT
+`com.sap.conn.jco*` jars are what the bridge uses -- an Eclipse unpacked under Program
+Files or `~\eclipse`, or one set up by the Eclipse Installer (both live in
+`~\.p2\pool\plugins`). It finds them by glob and takes the newest version, so an ADT
 update from JCo 3.1.12 to 3.1.13 needs no edit here. `JCO_JRE` and `JCO_P2_POOL`
 override the search when the install sits somewhere unusual.
 
@@ -179,6 +187,93 @@ tools, same session rules, same transports.
 Leave the bridge running for the whole session. Restarting it drops the SAP session,
 which invalidates any lock the engine is holding.
 
+In aXet.code nobody has to start it: `adt_call.py` looks at the bridge's port before every
+tool call and starts the bridge when nothing listens (log: `.axet-code/logs/adt-bridge.log`;
+the answer then carries `bridge_started: true`). Measured 2026-12-09 on a routed DEV system:
+about 6 s for the start, the bridge stays up between the agent's commands and ends when
+aXet.code closes; the next session's first call starts it again. Its SAP session, and any
+lock held through it, end with it.
+
+**A refused logon is remembered.** The bridge ends (exit 4) and does not start again, by hand
+or from `adt_call.py`, until the user, password, client or route in `.conn_adt` / `.env` is a
+different one: every start is a logon attempt, and a few refused ones lock the account. Correct
+the credentials; do not delete `.tmp/adt_router_bridge.refused` to get past it. A file that was
+only saved again, or touched by a sync client, changes nothing.
+
+## Function modules over SOAP-RFC
+
+`/sap/bc/soap/rfc` is an ICF service, not ADT, and a routed system has no HTTP port to post it
+to. The bridge answers that one path itself (`scripts/soap_over_rfc.py`): it reads the envelope,
+calls the function module over RFC and writes the answer in the shape SAP's handler gives, so
+`screen-gen`, `adobe-gen`, proxy and number-range generation, translations and the HR function
+modules work unchanged. What it keeps the same as SAP:
+
+- each request is a logon of its own, closed after the call (never the ADT session and its locks);
+- the request's `sap-language` is the logon language; another `sap-client` than the bridge's is refused;
+- the caller's Basic credentials are required (every kit script sends them), which also keeps a
+  web page open on this PC from posting to the port; a request addressed to any host name other
+  than `127.0.0.1` / `localhost` is refused on every path;
+- a classic exception and "function module not found" read as SAP words them, so a generator
+  still installs its function module when it is missing.
+
+**Only the kit's function modules are carried** (`kit_fm()`): `ZND_FM_*` and the three standard
+ones the kit calls (`RPY_FUNCTIONMODULE_INSERT`, `RS_TESTDATA_DIRECTORY_GET`,
+`SPRX_BCKG_CREATE_OR_CHANGE_RFC`). Anything else is answered 403 before a logon is opened, so the
+bridge cannot be used as a general RFC door (`RFC_READ_TABLE`, `SXPG_COMMAND_EXECUTE`, ...). A
+new kit script calling another standard FM adds it to that list, with a test.
+
+Different from SAP: the text of a dump, and the `<Text>` of a classic exception, are the RFC
+library's (the exception's name, message class and number are SAP's). Only the function module's name is
+logged, never its parameters. A function module that is not remote-enabled cannot be called,
+as over SOAP.
+
+The RFC library's remembered signature of the function module is dropped before each call.
+Generators are installed and updated through this path (`RPY_FUNCTIONMODULE_INSERT` creates
+one bare, the ADT push gives it its interface, `bootstrap_fm.py --force` changes it), and an
+older signature would make SAP answer "Type conflict in a function module call".
+
+Measured 10.12.2026 with the area menu generator: on a routed S/4 customer system through
+SAProuter over JCo, it installed itself, was updated with `--force` and created a menu with a
+transport; on S25 over JCo, `create`, `add`, `read` and a missing module ("not found") gave the
+same answers as over HTTP.
+
+## When the system has a web address, leave the bridge
+
+Many routed systems still publish a web address: the one `/n/ui2/flp` opens, kept in table
+`HTTPURLLOC`. Reached directly, the system needs no bridge process, no JVM and no RFC library.
+
+`selftest` (before any server runs) and a starting bridge look for it, and switch `.conn_adt`
+to it only when all of these hold, in this order:
+
+1. it is HTTPS;
+2. **without a password**, `/sap/bc/adt/discovery` and `/sap/bc/soap/rfc` answer SAP's `401`
+   whose logon realm names this system id (read over the RFC connection) and client, with a
+   certificate this PC trusts;
+3. a person has named the host: `BRIDGE_DIRECT_HOST=<host>` in `.env`, or `--trust-host <host>`
+   by hand. The realm in 2 is text any server can send: it narrows the choice but is no proof of
+   identity, so the password goes to no host that nobody named. Without it the message names the
+   host and the line to add;
+4. one logon succeeds -- a refused one is remembered and not tried again until `.conn_adt`
+   changes;
+5. the client's `T000` row and the latest transports are the same over the bridge and over the
+   address (a system copy that kept the old `HTTPURLLOC` row fails here or at 2).
+
+Then `.conn_adt.bak` is written, `ADT_SAP_URL` becomes the address, `ADT_BRIDGE_URL` keeps the
+bridge, `ADT_EXTERNAL_URL` / `ADT_FLP_URL` are added, and the new connection is checked -- a running
+project server is restarted and asked, else the engine's own client reads once from the new file.
+If that check fails the old file comes back. **Stop the bridge afterwards** (its SAP session, and
+any lock held through it, end with it). An MCP server the agent itself holds (Claude Code) must be
+reconnected.
+
+Whatever does not hold is printed as `[EXTERNAL] ...` and the bridge stays. DEV only. `BRIDGE_DIRECT=off` in `.env` keeps the bridge. By hand, from `sap-adt`:
+`py scripts/external_url.py --cwd <project>` shows what it would do, `--write` does it. To go
+back to the bridge, set `ADT_SAP_URL` to the `ADT_BRIDGE_URL` value and restart the server.
+
+Measured (2026-12-05, one sandbox behind a SAProuter, JCo): `--connect` 0.3 s, then `selftest`
+13 s from JVM start to the switch and the process end; the engine read through the new address
+afterwards. Not measured: the switch from a bridge already serving, the pyrfc backend, a system with
+more than one `HTTPURLLOC` row.
+
 ## Two kinds of system this does not reach
 
 Field testing across a customer landscape put every routed system on the bridge except
@@ -236,8 +331,9 @@ pre-check is wrong.
 py plugins/sap-consultant/skills/sap-adt-router-bridge/scripts/adt_write.py PROG ZFOO ./zfoo.abap T74K900123
 ```
 
-Use it **only** for that failure. It carries none of the engine's guards — no
-ghost-transport prevention, no source-drift check, no namespace guard, no tier check —
+Use it **only** for that failure. It carries none of the engine's object guards — no
+ghost-transport prevention, no source-drift check, no namespace guard — only the write
+gate (DEV only, asked for `ADT_CWD` or the current folder before the LOCK; exit 3) —
 so the transport is your decision and so is verifying the result afterwards. It always
 unlocks in a `finally`, which is the one discipline it does keep.
 

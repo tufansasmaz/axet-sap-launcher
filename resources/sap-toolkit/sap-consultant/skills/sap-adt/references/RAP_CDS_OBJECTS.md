@@ -265,35 +265,18 @@ Confirmed working with 11,687 results for table MARA.
 
 ---
 
-## Implementation Priority
+## Tools per type
 
-Based on discovery results, recommended implementation order:
+Every type below has its own create tool in the engine (the per-type scripts this
+section once planned were never kept; see [SCRIPTS_REFERENCE.md](SCRIPTS_REFERENCE.md)):
 
-### Phase 1: CDS DDL Source (Already Implemented)
-- `create_cds_view.py` already exists
-- Read via `download_object.py` with type `cds`
-- Source at `/source/main` as `text/plain`
-
-### Phase 2: Service Definition (SRVD)
-- New script: `create_service_definition.py`
-- XML namespace confirmed: `http://www.sap.com/adt/ddic/srvdsources`
-- Content-Type: `application/vnd.sap.adt.ddic.srvd.v1+xml`
-
-### Phase 3: Service Binding (SRVB)
-- New script: `create_service_binding.py`
-- XML namespace confirmed: `http://www.sap.com/adt/ddic/ServiceBindings`
-- Content-Type: `application/vnd.sap.adt.businessservices.servicebinding.v2+xml`
-- Binding types endpoint available for discovery
-
-### Phase 4: Behavior Definition (BDEF)
-- New script: `create_behavior_definition.py`
-- XML namespace confirmed: `http://www.sap.com/wbobj/blue`
-- Content-Type: `application/vnd.sap.adt.blues.v1+xml`
-
-### Phase 5: Metadata Extension (DDLX)
-- New script: `create_metadata_extension.py`
-- XML namespace confirmed: `http://www.sap.com/adt/ddic/ddlxsources`
-- Content-Type: `application/vnd.sap.adt.ddic.ddlx.v1+xml`
+| Type | Create tool | XML namespace | Content-Type |
+|---|---|---|---|
+| CDS DDL source | `adt_create_cds_view` (read: `adt_get_source`, type `cds`; source at `/source/main` as `text/plain`) | | |
+| Service Definition (SRVD) | `adt_create_service_definition` | `http://www.sap.com/adt/ddic/srvdsources` | `application/vnd.sap.adt.ddic.srvd.v1+xml` |
+| Service Binding (SRVB) | `adt_create_service_binding` (binding types endpoint available for discovery) | `http://www.sap.com/adt/ddic/ServiceBindings` | `application/vnd.sap.adt.businessservices.servicebinding.v2+xml` |
+| Behavior Definition (BDEF) | `adt_create_behavior_definition` | `http://www.sap.com/wbobj/blue` | `application/vnd.sap.adt.blues.v1+xml` |
+| Metadata Extension (DDLX) | `adt_create_metadata_extension` | `http://www.sap.com/adt/ddic/ddlxsources` | `application/vnd.sap.adt.ddic.ddlx.v1+xml` |
 
 ---
 
@@ -341,7 +324,7 @@ POST /sap/bc/adt/activation
 
 | Object Type | Endpoint Exists | XML Accepted | Create Works | Read / activate / delete |
 |-------------|----------------|--------------|--------------|------------|
-| CDS (DDLS) | Yes | Yes | Yes (existing script) | Yes (Z0001_V_MSEG) |
+| CDS (DDLS) | Yes | Yes | Yes (`adt_create_cds_view`) | Yes (Z0001_V_MSEG) |
 | SRVD | Yes | Yes | Yes (`adt_create_service_definition`) | Yes (NS4 + JMB, 2026-11-11) |
 | SRVB | Yes | Yes | Yes | Yes; delete needs `adt_unpublish_service_binding` first (2026-11-11) |
 | BDEF | Yes | Yes | Yes | Yes (managed RAP stacks, NS4 2026-11-11) |

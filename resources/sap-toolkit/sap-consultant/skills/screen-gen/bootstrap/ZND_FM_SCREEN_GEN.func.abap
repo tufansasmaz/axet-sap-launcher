@@ -85,7 +85,8 @@ FUNCTION znd_fm_screen_gen
         cancelled             = 1
         not_found             = 2
         permission_error      = 3
-        OTHERS                = 4.
+        error_message         = 98
+        OTHERS                = 99.
     ev_rc = sy-subrc.
     IF sy-subrc = 0.
       ev_message = |HEADER lines={ ls_header-lines } cols={ ls_header-columns }; container={ lines( lt_cont ) }|.
@@ -101,7 +102,7 @@ FUNCTION znd_fm_screen_gen
       EXPORTING program = iv_program language = sy-langu state = 'A'
       TABLES sta = sta fun = fun men = men mtx = mtx act = act
              but = but pfk = pfk set = sett doc = doc tit = tit biv = biv
-      EXCEPTIONS OTHERS = 0.
+      EXCEPTIONS error_message = 98 OTHERS = 99.
     ev_message = ev_message && | TITLES={ lines( tit ) }:|.
     LOOP AT tit INTO DATA(ls_tt).
       ev_message = ev_message && | { ls_tt-code }|.
@@ -136,7 +137,8 @@ FUNCTION znd_fm_screen_gen
       CHANGING
         corrnum         = iv_transport
       EXCEPTIONS
-        OTHERS          = 0.
+        error_message   = 98
+        OTHERS          = 99.
     ev_message = |Dynpro { iv_program }/{ iv_dynpro } silindi|.
     RETURN.
   ENDIF.
@@ -194,7 +196,8 @@ FUNCTION znd_fm_screen_gen
       CHANGING
         corrnum         = iv_transport
       EXCEPTIONS
-        OTHERS          = 0.
+        error_message   = 98
+        OTHERS          = 99.
   ENDIF.
 
   CALL FUNCTION 'RPY_DYNPRO_INSERT'
@@ -216,7 +219,8 @@ FUNCTION znd_fm_screen_gen
       field_not_allowed      = 7
       not_generated          = 8
       illegal_field_position = 9
-      OTHERS                 = 10.
+      error_message          = 98
+      OTHERS                 = 99.
   l_screen_rc = sy-subrc.
 
 *--- 2) GUI status + titlebar (merge into target program's OWN CUA if it
@@ -252,7 +256,8 @@ FUNCTION znd_fm_screen_gen
     EXCEPTIONS
       not_found       = 1
       unknown_version = 2
-      OTHERS          = 3.
+      error_message   = 98
+      OTHERS          = 99.
   lv_target_exists = COND #( WHEN sy-subrc = 0 AND lines( sta ) > 0 THEN abap_true ELSE abap_false ).
 
   IF lv_target_exists = abap_true.
@@ -279,8 +284,8 @@ FUNCTION znd_fm_screen_gen
       APPEND VALUE #( status = l_status function = 'CANCEL' ) TO sett.
 
       IF NOT line_exists( fun[ code = 'BACK' ] ).   APPEND VALUE #( code = 'BACK'   fun_text = 'Geri'  ) TO fun. ENDIF.
-      IF NOT line_exists( fun[ code = 'EXIT' ] ).   APPEND VALUE #( code = 'EXIT'   fun_text = 'Cikis' ) TO fun. ENDIF.
-      IF NOT line_exists( fun[ code = 'CANCEL' ] ). APPEND VALUE #( code = 'CANCEL' fun_text = 'Iptal' ) TO fun. ENDIF.
+      IF NOT line_exists( fun[ code = 'EXIT' ] ).   APPEND VALUE #( code = 'EXIT'   fun_text = 'Çıkış' ) TO fun. ENDIF.
+      IF NOT line_exists( fun[ code = 'CANCEL' ] ). APPEND VALUE #( code = 'CANCEL' fun_text = 'İptal' ) TO fun. ENDIF.
       LOOP AT fun ASSIGNING FIELD-SYMBOL(<fn3>) WHERE code = 'BACK' OR code = 'EXIT' OR code = 'CANCEL'.
         CLEAR <fn3>-type.
       ENDLOOP.
@@ -317,7 +322,8 @@ FUNCTION znd_fm_screen_gen
       EXCEPTIONS
         not_found       = 1
         unknown_version = 2
-        OTHERS          = 3.
+        error_message   = 98
+        OTHERS          = 99.
     IF sy-subrc <> 0.
       l_stat_rc = 100 + sy-subrc.
     ELSE.
@@ -354,8 +360,8 @@ FUNCTION znd_fm_screen_gen
 *     (Toolbar'da donör ALV fonksiyonlari kalır; tam-minimal status from-scratch CUA işi.)
 *     BACK/EXIT/CANCEL fun + set'te yoksa garanti et (donörde varsa dokunma).
       IF NOT line_exists( fun[ code = 'BACK' ] ).   APPEND VALUE #( code = 'BACK'   fun_text = 'Geri'  ) TO fun. ENDIF.
-      IF NOT line_exists( fun[ code = 'EXIT' ] ).   APPEND VALUE #( code = 'EXIT'   fun_text = 'Cikis' ) TO fun. ENDIF.
-      IF NOT line_exists( fun[ code = 'CANCEL' ] ). APPEND VALUE #( code = 'CANCEL' fun_text = 'Iptal' ) TO fun. ENDIF.
+      IF NOT line_exists( fun[ code = 'EXIT' ] ).   APPEND VALUE #( code = 'EXIT'   fun_text = 'Çıkış' ) TO fun. ENDIF.
+      IF NOT line_exists( fun[ code = 'CANCEL' ] ). APPEND VALUE #( code = 'CANCEL' fun_text = 'İptal' ) TO fun. ENDIF.
       IF NOT line_exists( sett[ status = l_status function = 'BACK' ] ).   APPEND VALUE #( status = l_status function = 'BACK' )   TO sett. ENDIF.
       IF NOT line_exists( sett[ status = l_status function = 'EXIT' ] ).   APPEND VALUE #( status = l_status function = 'EXIT' )   TO sett. ENDIF.
       IF NOT line_exists( sett[ status = l_status function = 'CANCEL' ] ). APPEND VALUE #( status = l_status function = 'CANCEL' ) TO sett. ENDIF.
@@ -390,10 +396,21 @@ FUNCTION znd_fm_screen_gen
 *   Devclass = hedef programin GERÇEK paketi (TADIR'dan turetilir) -> FM herhangi
 *   bir paketteki program için çalışır (sabit paket adi GOMULMEZ). Program henuz
 *   TADIR'da yoksa boş kalır (RS_CUA_INTERNAL_WRITE programin paketini kendi turetir).
-    SELECT SINGLE devclass FROM tadir INTO l_trkey-devclass
-      WHERE pgmid = 'R3TR' AND object = 'PROG' AND obj_name = iv_program.
-    l_trkey-obj_type = 'PROG'.
-    l_trkey-obj_name = iv_program.
+*   Fonksiyon havuzu (SAPL<grup>, TRDIR-SUBC F): SAP PROG anahtarini reddeder
+*   (RS_CUA_INTERNAL_WRITE, mesaj EU 651) -> obje FUGR + grup adi (bastaki SAPL atilir,
+*   /ns/ oneki kalir); paket de TADIR'in FUGR satirindan gelir. Sub-key her durumda
+*   CUAD + programin adidir.
+    SELECT SINGLE subc FROM trdir WHERE name = @iv_program INTO @DATA(l_subc).
+    IF sy-subrc = 0 AND l_subc = 'F'.
+      l_trkey-obj_type = 'FUGR'.
+      l_trkey-obj_name = replace( val = iv_program sub = `SAPL` with = `` occ = 1 ).
+    ELSE.
+      l_trkey-obj_type = 'PROG'.
+      l_trkey-obj_name = iv_program.
+    ENDIF.
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid = 'R3TR' AND object = @l_trkey-obj_type AND obj_name = @l_trkey-obj_name
+      INTO @l_trkey-devclass.
     l_trkey-sub_type = 'CUAD'.
     l_trkey-sub_name = iv_program.
 
@@ -419,7 +436,8 @@ FUNCTION znd_fm_screen_gen
       EXCEPTIONS
         not_found    = 1
         invalid_data = 2
-        OTHERS       = 3.
+        error_message = 98
+        OTHERS        = 99.
     l_stat_rc = sy-subrc.
 
 *   WRITE tanimi yazar ama runtime CUA load'unu URETMEZ (hata 00264:
@@ -435,7 +453,8 @@ FUNCTION znd_fm_screen_gen
           object_not_found     = 2
           object_not_specified = 3
           permission_failure   = 4
-          OTHERS               = 5.
+          error_message        = 98
+          OTHERS               = 99.
       l_gen_rc = sy-subrc.
     ENDIF.
   ENDIF.

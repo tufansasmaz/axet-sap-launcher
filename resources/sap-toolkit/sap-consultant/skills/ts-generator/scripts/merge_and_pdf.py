@@ -11,9 +11,9 @@ Arguments:
     title       Optional: PDF title (default: the document's own leading `# ...` line)
 
 Examples:
-    python merge_and_pdf.py ./ts-output
-    python merge_and_pdf.py ./ts-output PP007
-    python merge_and_pdf.py ./ts-output PP007 "PP007 - MRP Teknik Spesifikasyon"
+    python merge_and_pdf.py "docs/PP007 SAP-1234 MRP/TS"
+    python merge_and_pdf.py "docs/PP007 SAP-1234 MRP/TS" PP007
+    python merge_and_pdf.py "docs/PP007 SAP-1234 MRP/TS" PP007 "PP007 - MRP Teknik Spesifikasyon"
 
 This script renders the PDF by shelling out to the office-pdf skill's md_to_pdf.py.
 It resolves that script from this repo's layout automatically:

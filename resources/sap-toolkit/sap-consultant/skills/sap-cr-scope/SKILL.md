@@ -57,6 +57,8 @@ one that a single search ends with *"do not build this"*.
 Accept whatever arrives — an e-mail, a meeting note, a screenshot with an arrow drawn on it,
 one sentence in Turkish. Open the case immediately:
 
+`case.py` is a plugin-root script: `${CLAUDE_PLUGIN_ROOT}/scripts/case.py` under Claude Code, `<PLUGIN_ROOT>/scripts/case.py` in an installed copy (aXet.code; the managed block at the top names `PLUGIN_ROOT`).
+
 ```bash
 py "${CLAUDE_PLUGIN_ROOT}/scripts/case.py" new --kind cr \
   --ticket CR-2291 --system DEV/100 \

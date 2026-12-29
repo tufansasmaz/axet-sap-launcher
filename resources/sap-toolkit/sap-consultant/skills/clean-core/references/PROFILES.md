@@ -22,8 +22,8 @@ clean_core: s4-balanced
   lead should set it in the central brief. If the person cannot say, or says "taslak",
   use the strictest profile of the brief's platform (`public` on Public Cloud,
   `s4-strict` on Private Cloud / on-premise, `ecc` on ECC) and write at the top of the
-  Clean Core section: *"Clean Core profili reçetede yok; en katı varsayımla (`<profil>`)
-  yazıldı."* A document never quietly uses a looser profile than it was given.
+  Clean Core section: *"Projenin standart nesne kuralı henüz belirlenmedi; en katı
+  varsayımla yazıldı."*, then that profile's sentence from the next section. A document never quietly uses a looser profile than it was given.
 - The line names a profile that does not fit the brief's product (`s4-legacy` on a
   Public Cloud brief) → stop and say so. The checker refuses that combination too.
 
@@ -67,6 +67,22 @@ Which one, in a sentence:
 RISE and on-premise share the three `s4-` profiles: it is the same stack, and the
 difference between them is commercial, not technical.
 
+## The profile name is never written in a document
+
+`s4-balanced` and the others are this kit's own setting names, not SAP terms, and a
+document the kit writes can reach the customer (2026-12-28: "Clean Core profili s4-legacy
+olarak uygulanır" was reported from an FS&TS). A document writes what the profile **means**, in this sentence;
+"Clean Core" as a section title and SAP's levels A-D stay. The document builders refuse
+the `s4-` names (`doc_guard.py`). In chat with the consultant the name is fine.
+
+| profile | Turkish document | English document |
+|---|---|---|
+| `public` | Yalnız SAP'nin yayımladığı (released) nesneler ve API'ler kullanılır; standart nesnede modifikasyon yapılmaz. | Only objects and APIs released by SAP are used; standard objects are not modified. |
+| `s4-strict` | SAP'nin yayımladığı API'ler kullanılır; klasik API ve klasik genişletme yalnız gerekçesi yazılarak kullanılır; standart nesnede modifikasyon yapılmaz, SAP'nin kullanımdan kaldırdığı nesne kullanılmaz. | APIs released by SAP are used; a classic API or classic extension only with its written reason; standard objects are not modified and objects SAP has deprecated are not used. |
+| `s4-balanced` | Önce SAP'nin yayımladığı API'ler kullanılır; klasik API ve klasik BAdI kullanılabilir; ikamesi olan SAP iç nesnesi gerekçesiyle kullanılır; standart nesnede modifikasyon yapılmaz, SAP'nin kullanımdan kaldırdığı nesne kullanılmaz. | APIs released by SAP come first; classic APIs and classic BAdIs may be used; an internal SAP object with a successor needs its reason; standard objects are not modified and objects SAP has deprecated are not used. |
+| `s4-legacy` | Klasik API ve klasik BAdI kullanılır; SAP iç nesneleri listelenerek kullanılır; yeni geliştirme standart nesnede yeni modifikasyon yapmaz, SAP'nin kullanımdan kaldırdığı nesneyi yeni kullanmaz. | Classic APIs and classic BAdIs are used; internal SAP objects are used and listed; new development adds no modification of a standard object and no new use of an object SAP has deprecated. |
+| `ecc` | SAP, ECC için yayımlanmış nesne listesi sunmadığından nesne seviyesi ölçülmez; standart nesnede modifikasyon yapılmaz. | SAP publishes no release list for ECC, so object levels are not measured; standard objects are not modified. |
+
 ## What each decision means, and what the document writes
 
 | decision | meaning | written in the document as |
@@ -78,7 +94,7 @@ difference between them is commercial, not technical.
 | `forbidden` | do not use; take the successor, or redesign | `Yasak (ikame: <nesne>)` — `(ikame yok)` when none |
 | `no_new` | no new use; an existing use is carried and listed | `Yeni kullanım yasak` / for existing code `Taşındı, envanterde` |
 | `blocked` | nobody answered for this object: not used until verified | `Doğrulanamadı — doğrulanana kadar kullanılmaz` |
-| `unverified` | nobody answered for this object: may be used, listed as unverified | `Doğrulanamadı` + why (*çevrimdışı* / *SAP deposunda kayıt yok*) |
+| `unverified` | nobody answered for this object: may be used, listed as unverified | `Doğrulanamadı` + why (*SAP deposunda kayıt yok* / *kit indeksi eksik*) |
 | `not_measured` | ECC: no release list exists | `Ölçülmez (ECC)` |
 
 Every `reason`, `approval` and `no_new` (existing) row is a decision someone owns. The

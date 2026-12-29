@@ -3,9 +3,9 @@ name: sapgui-screenshots
 description: >
   Capture classic Windows SAP GUI screens and turn a transaction walkthrough into a
   step-by-step user manual. Use when the user wants screenshots of SAP GUI (SE16, SE09,
-  ST22, any tcode) or a "how-to" guide / manual from SAP screens. Preflight detects whether
-  SAP GUI Scripting is usable and GUIDES toward the best capture path (clean scripting →
-  enable temporarily → WebGUI+Playwright). Batched driver navigates a transaction and captures
+  ST22, any tcode) or a "how-to" guide / manual from SAP screens. Not for "go into screen X" or a
+  test: that is sap-enduser-doc / process-test, whose route tries WebGUI first. When classic
+  SAP GUI is really wanted, preflight detects whether scripting is usable. Batched driver navigates a transaction and captures
   each step in ONE run, emitting a manifest for office-tools' office-manual (docx/pptx/pdf).
   Triggers: "screenshot SAP GUI", "capture SE16/ST22", "make a user manual / guide from SAP",
   "document this transaction", "table contents manual".
@@ -29,7 +29,25 @@ Produces real classic **Windows SAP GUI** screenshots and assembles them into a
 user manual (Word/PPTX/PDF) via the **office-tools `office-manual`** skill.
 Windows-only; needs `pywin32` + `Pillow`.
 
-## ALWAYS preflight first (don't probe-loop)
+## The route first (2026-12-25)
+
+The kit has ONE order for reaching an SAP screen: the project's, by default WebGUI, then SAP GUI
+scripting. Ask it before anything here:
+
+```bash
+py <PLUGIN_ROOT>/../sap-consultant/skills/sap-enduser-doc/scripts/screen_route.py --cwd <project folder>
+```
+
+- `webgui` → this skill is not the way: `sap-enduser-doc`'s `capture.js` takes the pictures
+  (its `references/SCREEN_DRIVERS.md`; for a single screen, section 5).
+- `sapgui-scripting` → its `sapgui_drive.py`, same file.
+- Go on below only when the person asked for the classic Windows screens by name, or the route
+  answered `null` and SAP GUI is open.
+
+`<PLUGIN_ROOT>` is in the managed block at the top; under Claude Code use the `sap-enduser-doc`
+skill's own folder.
+
+## Then preflight (don't probe-loop)
 
 ```bash
 py plugins/sapgui-scriptter/skills/sapgui-screenshots/scripts/gui_navigate_capture.py --preflight
@@ -72,9 +90,11 @@ py plugins/sapgui-scriptter/skills/sapgui-screenshots/scripts/gui_navigate_captu
   --steps steps.json --shot-dir screenshots --emit-manifest steps.manifest.json
 
 # 2) build the manual (ONE call)
-py plugins/office-tools/skills/office-manual/scripts/build_manual.py \
-  --manifest steps.manifest.json --output guide.pdf
+py <PLUGIN_ROOT>/../office-tools/skills/office-manual/scripts/build_manual.py --manifest steps.manifest.json --output guide.pdf
 ```
+
+`<PLUGIN_ROOT>` is in the managed block at the top. Under Claude Code each plugin has its own
+folder: use the `office-manual` skill there.
 
 ### steps.json
 
@@ -82,7 +102,7 @@ py plugins/office-tools/skills/office-manual/scripts/build_manual.py \
 {
   "title": "How to View Table Contents in SE16 - ZAI_T_AI_CONFIG",
   "author": "NTT DATA",
-  "window": "optional title substring to target (else the active SAP session)",
+  "window": "part of the window's title, or its number from --list; needed when several SAP windows are open",
   "steps": [
     {"action": "okcode", "value": "/nSE16", "title": "Open SE16", "description": "...", "shot": true},
     {"action": "type",   "value": "ZAI_T_AI_CONFIG", "title": "Enter table", "description": "...", "shot": true},
@@ -111,6 +131,8 @@ the developer to run, then reads the emitted screenshots/manifest and builds the
 
 - **Single-click** the OK-code field — a double-click opens the combo dropdown and eats keystrokes.
 - **Foreground** is forced past Windows' focus-steal lock (AttachThreadInput); the script is DPI-aware.
+- It stops before typing when the named window is not open, several are and none is named, or another
+  window is in front.
 - Stale window handle mid-run is re-resolved once (SAP GUI reuses the session window for `/n`).
 - For a **WebGUI** system there is no classic window to grab — use the Playwright fallback.
 

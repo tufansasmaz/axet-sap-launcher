@@ -51,7 +51,8 @@ CLASS @@CLASS@@ IMPLEMENTATION.
       CHANGING
         ie_outputparams = ls_params
       EXCEPTIONS
-        OTHERS          = 5.
+        error_message   = 98
+        OTHERS          = 99.
     IF sy-subrc <> 0.
       out->write( |FP_JOB_OPEN failed, subrc { sy-subrc }| ).
       RETURN.
@@ -62,7 +63,15 @@ CLASS @@CLASS@@ IMPLEMENTATION.
       EXPORTING
         i_name     = '@@FORM@@'
       IMPORTING
-        e_funcname = lv_fm.
+        e_funcname = lv_fm
+      EXCEPTIONS
+        error_message = 98
+        OTHERS        = 99.
+    IF sy-subrc <> 0.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO DATA(lv_fm_msg).
+      out->write( |form @@FORM@@ has no function module: { lv_fm_msg }| ).
+      RETURN.
+    ENDIF.
     out->write( |form @@FORM@@ -> function module { lv_fm }| ).
 
     DATA(ls_doc) = VALUE sfpdocparams( langu = 'T' country = 'TR' ).
@@ -75,9 +84,10 @@ CLASS @@CLASS@@ IMPLEMENTATION.
       IMPORTING
         /1bcdwb/formoutput = ls_fo
       EXCEPTIONS
-        OTHERS             = 4.
+        error_message      = 98
+        OTHERS             = 99.
     out->write( |call subrc { sy-subrc } { sy-msgty }{ sy-msgid }{ sy-msgno } { sy-msgv1 } rows { lines( lt_p2 ) }| ).
-    CALL FUNCTION 'FP_JOB_CLOSE' EXCEPTIONS OTHERS = 4.
+    CALL FUNCTION 'FP_JOB_CLOSE' EXCEPTIONS error_message = 98 OTHERS = 99.
 
     out->write( |pdf { xstrlen( ls_fo-pdf ) } bytes| ).
     DATA(lv_b64) = cl_http_utility=>encode_x_base64( ls_fo-pdf ).

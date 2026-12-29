@@ -14,8 +14,9 @@ description: >
 
 # project-store — approved documents, in one place, with a record
 
-A generated FS or TS used to stay in `./fs-output/` on one consultant's disk. This
-skill puts the approved version into the shared **Projects** folder — synced from
+A generated FS or TS stays in the project's own `docs/FS|TS/<Module>/<development>/` folder
+(the one docs layout, [`references/DOCS_LAYOUT.md`](references/DOCS_LAYOUT.md)) on one
+consultant's disk. This skill puts the approved version into the shared **Projects** folder — synced from
 SharePoint — and writes a record beside it: who approved it, when, and the hash of
 every file, so a later edit is detectable.
 
@@ -25,7 +26,7 @@ Projects/
     ├── 00 Belge Listesi.xlsx    <- every document, one row; rebuilt on each save
     ├── _liste.json              <- the development list (Orbit / Trace Lens)
     ├── _Proje/                  <- project documents: BBP, Fast-Scan, Toplanti-Notlari
-    ├── PRJK-1911 SD007/         <- one folder per development ITEM: key + code
+    ├── SD007 PRJK-1911/         <- one folder per development ITEM: code + key
     │   ├── FS/
     │   │   ├── SD007-Commercial-Invoice.docx
     │   │   ├── SD007-Commercial-Invoice.md
@@ -39,7 +40,13 @@ One folder per development item, and a kind folder **always** inside it. The
 work ships per item — Customer K carries six deliverables for a single
 development — so a kind-first layout filed one job in six places.
 
-The item folder is the item **id**, never its title. The store already sits
+The item folder is the development **code and the key**, never the title. Since
+2026-11-19 the code leads (`SD007 PRJK-1911`), the same order as the project's local
+docs/ layout, because some projects have no tracker key. The tool matches on the key
+wherever it stands, so a folder made earlier (`PRJK-1911 SD007`) is still found and
+no second folder appears; `reconcile` proposes turning it around and renames only
+with `--apply --rename` — ask first, a rename replays on every synced machine.
+The title stays out. The store already sits
 ~120 characters deep inside a synced OneDrive root that is longer on some
 machines, and Windows still refuses 260: measured on 2026-09-20, `<id> - <title>`
 folders reach 275 on a plausible root, and OneDrive then stops syncing the file
@@ -91,7 +98,7 @@ quietly, which is the same failure the project code was tightened against.
   `--item`; it files under `_Proje/<KIND>/`. Passing one is refused.
 - **They pick an item** → `--item <id>`: the Orbit key (`PRJK-2768`) or the
   development code (`QM014`) when only one item carries it. It lands in the
-  item's folder, which is always named by the key.
+  item's folder, which is always found by the key (named `<code> <key>`).
 - **The work is not in the list** → omit `--item`. It lands in `_Listesiz/`.
 - **No list is loaded yet** → everything lands in `_Listesiz/`. Still pass
   `--item` if they can name the id: it is written into the record, and that is
@@ -100,7 +107,10 @@ quietly, which is the same failure the project code was tightened against.
   dropping `--item` unless the person confirms the work really is unlisted.
 
 The kind vocabulary comes from the list too. `--kind` outside it is refused,
-so `Test`, `Testler` and `test-dokumani` cannot become three folders.
+so `Test`, `Testler` and `test-dokumani` cannot become three folders. One kind is
+the kit's own and always accepted: `Kart`, the dev-memory card of a finished
+development (`dev-memory.html` + `.md`), which no tracker list names because it is
+the team's, not the customer's. The same question and the same `--approved` gate apply.
 
 ## When the list arrives later — `reconcile`
 
@@ -140,7 +150,7 @@ Save the Word file **and** its Markdown source together, in one `save`.
 | 6 | `--item` is not in the development list | it was NOT saved; show `items` and let them pick, or confirm the work is unlisted |
 
 **Nothing is saved on 3.** Say so — do not report success because a local file
-exists. The local copy in `./fs-output/` is still there.
+exists. The local copy in `docs/<Type>/<Module>/<development>/` is still there.
 
 ## Then offer Orbit — a second, separate yes
 
@@ -163,7 +173,8 @@ py <SCRIPTS>/orbit_publish.py status  --record <X.onay.json>
    `--confirmed` only on a clear yes. The approval of the document is NOT this
    yes — publishing puts it where the whole project team (and possibly the
    customer) reads.
-3. Publishing again updates the same page; it never makes a second one.
+3. Publishing again, also as a later version (`-v2`), updates the same page; it never makes
+   a second one. An older version than the one on Orbit is refused (exit 5).
 4. **A trial run** — only when the person says it is a test ("deneme"): add
    `--title-prefix "[DENEME] "` to `plan` and `publish` so the team can tell the
    page apart, and offer `unpublish --confirmed` afterwards, which removes the
@@ -186,10 +197,17 @@ images do not go over yet. Say so when the TS has either.
 
 Re-approving the same document writes `<name>-v2`, `-v3` beside the first. An
 approved version is never replaced, so "which version did the customer see" always
-has an answer.
+has an answer. A file that is there without an approval record is not replaced
+either: the save becomes the next version and says so.
+
+One `save` holds one file per type (`.docx` + `.md` + `.pdf`), all under the first
+one's name. Two `.docx` files are refused (exit 2): save an appendix on its own.
 
 ## Things that bite
 
+- **"approval record(s) could not be read".** The list shows those
+  documents only as "Onay kaydı okunamadı". Let OneDrive finish, run `index` again; if it stays, the record is
+  damaged: tell the person which one.
 - **Identity warning.** If OneDrive and Windows name different accounts, the save
   still happens but prints a warning — SharePoint will stamp the OneDrive account.
   Tell the person.

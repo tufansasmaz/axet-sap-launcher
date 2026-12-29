@@ -64,45 +64,18 @@ def extract_method(text: str, name: str) -> Optional[str]:
     if not text or not name:
         return None
     lines = text.splitlines()
-    name_esc = re.escape(name)
-
-    method_start_re = re.compile(rf'^\s*METHOD\s+{name_esc}\s*\.', re.IGNORECASE)
-    method_end_re = re.compile(r'^\s*ENDMETHOD\s*\.', re.IGNORECASE)
-    method_block = _extract_block(lines, method_start_re, method_end_re)
-    if method_block is not None:
-        decl = _find_methods_declaration(lines, name)
-        return f"{decl}\n\n{method_block}" if decl else method_block
-
-    form_start_re = re.compile(rf'^\s*FORM\s+{name_esc}\b', re.IGNORECASE)
-    form_end_re = re.compile(r'^\s*ENDFORM\s*\.', re.IGNORECASE)
-    form_block = _extract_block(lines, form_start_re, form_end_re)
-    if form_block is not None:
-        return form_block
-
+    for kind in ('method', 'form'):
+        opener = _opener_re(kind, name)
+        start = next((i for i, line in enumerate(lines) if opener.search(_code_only(line))), None)
+        if start is None:
+            continue
+        end = _unit_end(lines, start, kind)
+        # No terminator: show what is there to the end of the source rather than nothing.
+        last = end[0] if end else len(lines) - 1
+        block = "\n".join(f"{i + 1}: {lines[i]}" for i in range(start, last + 1))
+        decl = _find_methods_declaration(lines, name) if kind == 'method' else None
+        return f"{decl}\n\n{block}" if decl else block
     return None
-
-
-def _extract_block(lines: list[str], start_re: "re.Pattern[str]", end_re: "re.Pattern[str]") -> Optional[str]:
-    """Find the first line matching `start_re`, then the next line at/after it
-    matching `end_re`; return the numbered lines in between (inclusive). If no
-    terminator is found before EOF, take through EOF rather than fail hard.
-    Returns None if `start_re` never matches.
-    """
-    start_idx = None
-    for i, line in enumerate(lines):
-        if start_re.search(line):
-            start_idx = i
-            break
-    if start_idx is None:
-        return None
-
-    end_idx = len(lines) - 1
-    for j in range(start_idx, len(lines)):
-        if end_re.search(lines[j]):
-            end_idx = j
-            break
-
-    return "\n".join(f"{i + 1}: {lines[i]}" for i in range(start_idx, end_idx + 1))
 
 
 def _find_methods_declaration(lines: list[str], name: str) -> Optional[str]:
@@ -118,7 +91,7 @@ def _find_methods_declaration(lines: list[str], name: str) -> Optional[str]:
             end_idx = i
             for j in range(i, min(i + 40, len(lines))):
                 end_idx = j
-                if '.' in lines[j]:
+                if '.' in _code_only(lines[j]):
                     break
             return "\n".join(f"{k + 1}: {lines[k]}" for k in range(i, end_idx + 1))
     return None
@@ -141,11 +114,66 @@ def has_implementation_body(text: str) -> bool:
                           re.IGNORECASE | re.MULTILINE))
 
 
+# A name ends at its period, at the end of its line, or (AMDP) before BY DATABASE PROCEDURE.
+# FORM and MODULE names may hold a hyphen, so \b would let `get` match `get-data`.
 _UNIT_RES = {
-    'method': (r'METHOD\s+{n}\s*\.', r'ENDMETHOD\s*\.'),
-    'form': (r'FORM\s+{n}\b', r'ENDFORM\s*\.'),
-    'module': (r'MODULE\s+{n}\b', r'ENDMODULE\s*\.'),
+    'method': (r'METHOD\s+{n}(?=\s*\.|\s*$|\s+BY\b)', 'ENDMETHOD'),
+    'form': (r'FORM\s+{n}(?![\w-])', 'ENDFORM'),
+    'module': (r'MODULE\s+{n}(?![\w-])', 'ENDMODULE'),
 }
+_ANY_NAME = r'[\w/~-]+'
+
+
+def _opener_re(kind: str, name: str = '') -> "re.Pattern[str]":
+    """The statement that opens one unit: the named one, or any of that kind."""
+    return re.compile(r'^\s*' + _UNIT_RES[kind][0].format(n=re.escape(name) if name else _ANY_NAME),
+                      re.IGNORECASE)
+
+
+def _code_only(line: str) -> str:
+    """The line with its comment, literals and string templates blanked out, same length."""
+    if line.startswith('*'):
+        return ' ' * len(line)
+    out, quote, i = [], '', 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if quote == '|' and ch == '\\':
+                out.append('  ')
+                i += 2
+                continue
+            if ch == quote:
+                quote = ''
+            out.append(' ')
+        elif ch in "'`|":
+            quote = ch
+            out.append(' ')
+        elif ch == '"':
+            break
+        else:
+            out.append(ch)
+        i += 1
+    return ''.join(out)[:len(line)].ljust(len(line))
+
+
+def _unit_end(lines: list[str], start: int, kind: str) -> Optional[tuple[int, bool]]:
+    """(line of the unit's END... statement, does that line carry more code after it).
+
+    None when it never ends: the source stops, or another unit of the kind (or ENDCLASS)
+    comes first. The statement may stand on the opener's own line (`METHOD a. x = 1.
+    ENDMETHOD.`) or behind another one; looking only at the start of the FOLLOWING lines
+    took the neighbour's ENDMETHOD, and an edit then replaced both units (2026-12-22).
+    """
+    end_re = re.compile(r'(?:^|\.)\s*' + _UNIT_RES[kind][1] + r'\s*\.', re.IGNORECASE)
+    stop_re = re.compile(_opener_re(kind).pattern + r'|^\s*ENDCLASS\s*\.', re.IGNORECASE)
+    for j in range(start, len(lines)):
+        code = _code_only(lines[j])
+        if j > start and stop_re.search(code):
+            return None
+        m = end_re.search(code)
+        if m:
+            return j, bool(code[m.end():].strip())
+    return None
 
 
 def find_units(text: str, name: str, kind: str = 'method',
@@ -156,30 +184,74 @@ def find_units(text: str, name: str, kind: str = 'method',
     text.splitlines(), so a caller can tell one block from another when local
     classes repeat a method name; class_name= keeps only the blocks inside
     `CLASS class_name IMPLEMENTATION`. Comment lines never match (the keyword
-    must open the line). A block with no terminator is not returned.
+    must open the line). A block with no terminator is not returned, and neither is
+    one that shares a line: whole on one line, or with more code behind its END. The
+    caller replaces whole lines and keeps the first and the last, so it cannot edit those.
     """
-    start_t, end_t = _UNIT_RES[kind]
-    start_re = re.compile(r'^\s*' + start_t.format(n=re.escape(name)), re.IGNORECASE)
-    end_re = re.compile(r'^\s*' + end_t, re.IGNORECASE)
+    start_re = _opener_re(kind, name)
     impl_re = re.compile(r'^\s*CLASS\s+([\w/]+)\s+IMPLEMENTATION\b', re.IGNORECASE)
     endclass_re = re.compile(r'^\s*ENDCLASS\s*\.', re.IGNORECASE)
     lines = text.splitlines()
     out, current_class, i = [], '', 0
     while i < len(lines):
-        m = impl_re.search(lines[i])
+        code = _code_only(lines[i])
+        m = impl_re.search(code)
         if m:
             current_class = m.group(1).upper()
-        elif endclass_re.search(lines[i]):
+        elif endclass_re.search(code):
             current_class = ''
-        elif start_re.search(lines[i]):
-            end = next((j for j in range(i + 1, len(lines)) if end_re.search(lines[j])), None)
-            if end is None:
-                break
-            if not class_name or current_class == class_name.upper():
-                out.append((i, end, current_class))
-            i = end
+        elif start_re.search(code):
+            end = _unit_end(lines, i, kind)
+            if end is not None:
+                last, shares_line = end
+                if last > i and not shares_line and (not class_name or current_class == class_name.upper()):
+                    out.append((i, last, current_class))
+                i = last
         i += 1
     return out
+
+
+def new_unit_block(lines: list[str], start: int, end: int, body: str, name: str,
+                   kind: str = 'method') -> tuple[str, str]:
+    """(the block to put in place of lines start..end, why it is refused).
+
+    `body` is the statements alone, or the whole unit. Statements get the old opening statement,
+    all of its lines (a FORM's USING, an AMDP method's options), and the old END line. A whole unit
+    must be this one, once, with its own END and no code before or after it: another name would
+    leave the class without the method, a second unit would be written beside its twin.
+    """
+    kw, closer = kind.upper(), _UNIT_RES[kind][1]
+    new = body.replace('\r\n', '\n').strip('\n')
+    rows = new.split('\n')
+    code = [_code_only(r) for r in rows]
+    used = [i for i, c in enumerate(code) if c.strip()]
+    if used and re.match(rf'\s*{kw}\s', code[used[0]] + ' ', re.IGNORECASE):
+        units = find_units(new, name, kind)
+        if not units:
+            return '', (f'the block given is not {kw} {name.upper()} ... {closer}: it has another name, or no '
+                        f'{closer} on a line of its own')
+        if len(units) > 1 or (units[0][0], units[0][1]) != (used[0], used[-1]):
+            return '', f'the block given holds more than {kw} {name.upper()}; send that one unit only'
+        return new, ''
+    if any(re.search(rf'(?:^|\.)\s*{closer}\s*\.', c, re.IGNORECASE) for c in code):
+        return '', (f'the text given has an {closer} but does not start with {kw} {name.upper()}; send the '
+                    f'statements alone, or the whole unit')
+    opener = lines[start]
+    indent = opener[:len(opener) - len(opener.lstrip())]
+    header = []
+    for ln in lines[start:end]:
+        dot = _code_only(ln).find('.')
+        if dot < 0:
+            header.append(ln)
+            continue
+        # code behind the opening statement belongs to the old body
+        header.append(ln[:dot + 1] if _code_only(ln)[dot + 1:].strip() else ln)
+        break
+    inner = [(indent + '  ' + r) if r.strip() and not r.startswith(indent + ' ') else r for r in rows]
+    last = lines[end]
+    if not re.match(rf'\s*{closer}\s*\.', _code_only(last), re.IGNORECASE):
+        last = f'{indent}{closer}.'      # what stood before the END on its line belongs to the old body
+    return '\n'.join(header + inner + [last]), ''
 
 
 def replace_lines(text: str, start: int, end: int, new_block: str) -> str:

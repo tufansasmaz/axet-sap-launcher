@@ -60,7 +60,7 @@ to both.
 | **Lock + ETag** | ⛔ A managed root with create/update/delete **must** carry `lock master` and `etag master <LastChangedField>`. The ETag field needs `@Semantics.systemDateTime.lastChangedAt: true` on the root view (with the `createdAt`/`createdBy`/`lastChangedBy` admin fields — §5). Children: `lock dependent by _assoc`, `etag dependent`. Without it managed concurrency does not work. Check on every new BDEF. |
 | Validation / determination | Mandatory fields and code checks → validation. Defaults and derived values → determination. |
 | EML | One `MODIFY ENTITIES` block, all `DATA` at the top of the method, unique `%cid`, and no `COMMIT ENTITIES` inside a Gateway context. |
-| **`READ ENTITIES BY _assoc`** | ⚠ `READ ENTITIES … ENTITY parent BY _child FROM <key> RESULT lt` fills the child's **key fields only**. Every non-key field (date, status, type, amount) stays initial, so the validation or determination reading them is **silently wrong**: syntax clean, ATC clean, activates, and only fails at runtime. To read non-key fields use `ALL FIELDS WITH <key>`, or `FIELDS ( f1 f2 ) WITH <key>` — `WITH`, not `FROM`. `FROM` is correct only for an existence check. |
+| **`READ ENTITIES BY _assoc`** | ⚠ `READ ENTITIES … ENTITY parent BY _child FROM <key> RESULT lt` fills the child's **key fields only**. Every non-key field (date, status, type, amount) stays initial, so the validation or determination reading them is **silently wrong**: syntax clean, ATC clean, activates, and only fails at runtime. To read non-key fields use `FIELDS ( f1 f2 ) WITH <key>` — `WITH`, not `FROM`; `ALL FIELDS WITH` only when the field list really varies ([`OBJECT_GATES.md`](OBJECT_GATES.md) RAP-BH-03). `FROM` is correct only for an existence check. |
 
 **A document lock in the VA02 sense** — lock on open, read-only for the second user — is
 not what managed locking gives you. In a freestyle/V2, draft-less app it needs an
@@ -140,6 +140,10 @@ arrives in OData V2 metadata as **`to_Child`** — SADL prefixes it. A consumer 
 against `_Child` fails *quietly*: `createEntry("_Child")` saves an empty record and
 `$expand=_Child` returns nothing, with no error on either side. Whoever consumes the
 service reads the navigation name out of live `$metadata`, never out of the CDS source.
+
+**An action call carries its ETag explicitly.** The UI5 V2 model adds `If-Match` to `update`
+and `remove` itself, not to `callFunction`: without the `eTag` parameter an action on an
+object with an ETag can answer 428 (read by another team in the UI5 1.120 source).
 
 ---
 

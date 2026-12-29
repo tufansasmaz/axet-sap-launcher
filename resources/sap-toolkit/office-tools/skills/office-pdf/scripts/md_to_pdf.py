@@ -498,11 +498,20 @@ def main(argv=None) -> int:
     if args.redact_pii:
         if redact_text is None:
             sys.exit("ERROR: --redact-pii requested but lib/redact.py not importable")
-        n = count_matches(md_text)
+        printed = ("title", "eyebrow", "classification")       # on the page too: the title block and the footer
+        n = count_matches(md_text) + sum(count_matches(getattr(args, k)) for k in printed)
         md_text = redact_text(md_text)
+        for k in printed:
+            setattr(args, k, redact_text(getattr(args, k)))
         sys.stderr.write(f"[redact] masked {n} ID(s) before rendering\n")
 
     md_text, title = take_leading_title(md_text, args.title)
+    from doc_guard import DocGuardError, check_text   # no tool or AI name in a document
+    try:
+        check_text(chr(10).join((title or "", args.eyebrow or "", md_text)), os.path.basename(args.input))
+    except DocGuardError as exc:
+        print(exc, file=sys.stderr)
+        return 3
 
     def render(pages=None):
         html = md_to_html(md_text, title, args.eyebrow, args.toc, args.toc_title, pages)

@@ -103,8 +103,8 @@ def identity(pdf: bytes, xdp_path: str) -> tuple[int, str]:
     if not found:
         return 1, (f"VERDICT: WRONG DOCUMENT. None of the {len(labels)} labels of this layout "
                    f"(e.g. '{labels[0]}') appear in the PDF. ADS most likely served a CACHED template: "
-                   f"upload the XDP again with a fresh uuid/timeStamp (generate_adobe.py does it on every "
-                   f"SET_LAYOUT) and render again.")
+                   f"upload the XDP again with a fresh uuid/timeStamp (every SET_LAYOUT writes one) "
+                   f"and render again.")
     if len(found) * 3 < len(labels):
         return 1, (f"VERDICT: SUSPECT. Only {len(found)} of {len(labels)} labels of this layout are in the "
                    f"PDF. Open it and look before trusting it.")
@@ -151,22 +151,47 @@ def main(argv: list[str]) -> int:
         print(f"NOT CHECKED: {len(pdf)} bytes decoded but they do not start with %PDF.")
         return 2
 
-    Path(args.out).write_bytes(pdf)
-    pages = page_count(pdf)
-    shown = "unknown (compressed object streams)" if pages is None else str(pages)
-    print(f"PDF: {len(pdf)} bytes, pages: {shown}, written to {args.out}")
-    if len(pdf) <= args.min_bytes:
-        print(f"VERDICT: looks EMPTY (<= {args.min_bytes} bytes; an empty layout is about 4600). "
-              f"Typical causes: a duplicated context (run GET_CONTEXT), a call without DOCPARAMS, "
-              f"a cached template (the XDP kept its uuid).")
-        return 1
-    if args.xdp:
-        code, line = identity(pdf, args.xdp)
-        print(line)
+    return judge(pdf, args.out, args.min_bytes, args.xdp)
+
+
+def assess(pdf: bytes, min_bytes: int = EMPTY_LIMIT, xdp: str | None = None) -> dict:
+    """The verdict without printing or writing: {code, verdict, pages, lines}.
+
+    code 0 plausible | 1 empty or another document. verdict: plausible, empty,
+    wrong_document (or suspect). `identity` is the identity line when --xdp was given.
+    The engine's adt_generate_adobe RENDER answers with this; judge() prints it.
+    """
+    out = {"bytes": len(pdf), "pages": page_count(pdf), "lines": []}
+    if len(pdf) <= min_bytes:
+        out["lines"].append(
+            f"VERDICT: looks EMPTY (<= {min_bytes} bytes; an empty layout is about 4600). "
+            f"Typical causes: a duplicated context (run GET_CONTEXT), a call without DOCPARAMS, "
+            f"a cached template (the XDP kept its uuid).")
+        return {**out, "code": 1, "verdict": "empty"}
+    if xdp:
+        code, line = identity(pdf, xdp)
+        out["lines"].append(line)
+        out["identity"] = line
         if code == 1:
-            return 1
-    print("VERDICT: plausible size. Open the PDF and look: header, table, page break, page numbers.")
-    return 0
+            return {**out, "code": 1, "verdict": "suspect" if "SUSPECT" in line else "wrong_document"}
+        if code == 3:
+            out["identity_checked"] = False
+    out["lines"].append("VERDICT: plausible size. Open the PDF and look: header, table, page break, "
+                        "page numbers.")
+    return {**out, "code": 0, "verdict": "plausible"}
+
+
+def judge(pdf: bytes, out: str, min_bytes: int = EMPTY_LIMIT, xdp: str | None = None) -> int:
+    """Write the PDF and say whether it is empty or another document. Shared with
+    render_form.py, which gets the same bytes over one RFC call instead of a classrun."""
+    Path(out).write_bytes(pdf)
+    result = assess(pdf, min_bytes, xdp)
+    pages = result["pages"]
+    shown = "unknown (compressed object streams)" if pages is None else str(pages)
+    print(f"PDF: {len(pdf)} bytes, pages: {shown}, written to {out}")
+    for line in result["lines"]:
+        print(line)
+    return result["code"]
 
 
 if __name__ == "__main__":

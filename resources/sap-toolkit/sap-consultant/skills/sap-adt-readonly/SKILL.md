@@ -5,11 +5,11 @@ description: >
   an audit, a code review board, a demo, a training session, or a consultant who should
   not be able to push. Starts the same ADT engine as sap-adt with the write tools removed
   from the MCP registry, so push, create, activate, delete, transport creation and lock
-  clearing are not listed and cannot be called. 27 tools instead of 65, with SQL, dumps
-  and unit-test execution each behind their own opt-in.
+  clearing are not listed and cannot be called. 28 tools instead of 70, with SQL, dumps,
+  error logs, spool content and unit-test execution each behind their own opt-in.
   Triggers in Turkish or English: "read-only", "salt okunur", "sadece okuma",
   "yazma yapmasın", "PRD'ye bağlan ama dokunma", "QA connection", "production system",
-  "audit only", "don't let it push", "review only", "canlı sisteme bağlan".
+  "audit only", "hangi BAdI", "kontrolü nereye yazalım", "IDoc neden hata verdi", "don't let it push", "review only", "canlı sisteme bağlan".
   In NTT Studio (aXet.code) the adt_* tools are NOT MCP tools: they are called over
   HTTP at http://127.0.0.1:8787/tool/<name>, which NTT Studio starts on connect. An
   empty adt_* tool list does NOT mean SAP is unreachable.
@@ -53,7 +53,7 @@ allowed-tools: Bash(python:*), Bash(py:*), Read, Grep, Glob
 > ```
 
 Same engine as [`sap-adt`](../sap-adt/SKILL.md), same persistent session, same
-`.conn_adt`, same guardrails. **27 tools instead of 65**, because the write tools are
+`.conn_adt`, same guardrails. **28 tools instead of 70**, because the write tools are
 never registered — not listed, not callable, and not restored by unsetting an
 environment variable.
 
@@ -68,16 +68,14 @@ py plugins/sap-consultant/skills/sap-adt-readonly/scripts/adt_readonly_server.py
 py plugins/sap-consultant/skills/sap-adt-readonly/scripts/adt_readonly_server.py --list-tools    # print the surface, exit
 ```
 
-For the tool semantics themselves — what `adt_get_source` returns, how `adt_sql` is
-shaped, what `adt_atc_check` proves — read `sap-adt`'s SKILL.md. This page is only
-about what is exposed and why.
+Which tool answers which read question: "Reading for analysis" below. The rest of this page is what is exposed and why.
 
 ---
 
 ## Why this exists, when `ADT_READONLY=true` already does something
 
 `ADT_READONLY` is a **belt**. `guardrails.require_writable()` reads it at call time, so
-all 50 tools stay advertised and a write is refused only once the agent has decided to
+all 70 tools stay advertised and a write is refused only once the agent has decided to
 write, assembled the push, and spent the turn. That is right for a DEV connection
 someone froze for an afternoon. It is wrong when the system must not be writeable at
 all, for two reasons:
@@ -98,12 +96,12 @@ continue on suspenders alone.
 
 ## The surface
 
-**27 tools on install. 32 with all five gates open (four upstream + NTT Studio's `adt_dump_detail`). Out of 66.**
+**28 tools on install. 34 with all six gates open (five upstream + NTT Studio's `adt_dump_detail`). Out of 72.**
 
 | Group | Tools |
 |---|---|
 | Session / diagnostics | `ping`, `adt_doctor`, `adt_logon` |
-| Source and repository | `adt_get_source`, `adt_list_package`, `adt_search`, `adt_code_search`, `adt_revisions`, `adt_revision_diff`, `adt_text_elements`, `adt_inactive_objects`, `adt_badi_discovery`, `adt_where_used`, `adt_find_definition`, `adt_include_main_programs` |
+| Source and repository | `adt_get_source`, `adt_list_package`, `adt_search`, `adt_code_search`, `adt_revisions`, `adt_revision_diff`, `adt_text_elements`, `adt_inactive_objects`, `adt_badi_discovery`, `adt_find_enhancement`, `adt_where_used`, `adt_find_definition`, `adt_include_main_programs` |
 | Static analysis | `adt_syntax_check`, `adt_atc_check` |
 | Before a delete | `adt_deletion_check` — SAP's own answer: deletable or not, who still uses it, which request holds it |
 | Transports (read) | `adt_list_transports`, `adt_transport_status`, `adt_transport_check`, `adt_check_scatter`, `adt_transport_diff` |
@@ -119,6 +117,7 @@ continue on suspenders alone.
 | `adt_dumps` | `ADT_RO_ALLOW_DUMPS` | Short-dump text routinely contains field values |
 | `adt_spool_read` | `ADT_RO_ALLOW_SPOOL` | Spool content is report output: business data. `adt_spool_list` (metadata) is open |
 | `adt_dump_detail` | `ADT_RO_ALLOW_DUMP_DETAIL` | One dump's sections and the source line it terminated on (NTT Studio's `ntt_dump_detail.py`, not upstream); field values only on request, and on QA/PRD only with the user's `GR_PII` approval |
+| `adt_runtime_errors` | `ADT_RO_ALLOW_RUNTIME_LOG` | Messages of failed IDocs, RFC queues, updates, application logs and OData requests quote document numbers, names, amounts |
 
 > **NTT Studio (2026-10-15):** the server NTT Studio starts on 8787 opens `adt_sql` and
 > `adt_dumps` on every tier (user decision: a module consultant could not read a single
@@ -131,11 +130,21 @@ continue on suspenders alone.
 > include + line — use it only for a chapter `adt_dump_detail` leaves out. On QA/PRD any chapter
 > outside its default ones ("Chosen variables", "Contents of system fields", …) needs the same `GR_PII` approval (enforced in code):
 > without it the call answers `GR_PII` or those chapters come back in `withheld`, not in `sections`. `adt_spool_read`
-> stays closed. That is the read-only tool set; `/health` lists it. Do not try to open or close
+> and `adt_runtime_errors` stay closed. That is the read-only tool set; `/health` lists it. Do not try to open or close
 > a gate yourself. On QA/PRD a sensitive table still answers `GR_PII`: ask the user, and
 > only an explicit "onay" from them goes into `approval_text` — never supply it yourself.
 
-**Not registered (13):** `adt_push`, `adt_create`, `adt_activate`, `adt_delete_object`,
+
+**A gate this project PINS SHUT is not a question.** The workspace decides: in a QA or
+customer-production project the installer pins these variables to `false` (they are in the
+`PROJECT ENV PINS` lines of this file's managed block, and the server's reply says
+`"pinned": true`). Then there is nothing to offer — **do not propose restarting the server
+with the gate open, and never restart it yourself.** Say the tool is closed for this
+workspace, and carry on without it or use the ungated route. Where the gate is merely closed,
+opening it is still the consultant's decision and needs the server to be started again by
+them: ask, do not act.
+
+**Not registered**, among others: `adt_push`, `adt_create`, `adt_activate`, `adt_delete_object`,
 `adt_create_package`, `adt_create_transport`, `adt_delete_transport`,
 `adt_remove_from_transport`, `adt_set_transport`, `adt_clear_lock`,
 `adt_generate_screen`, `adt_generate_adobe`, `adt_message_class`.
@@ -144,8 +153,7 @@ continue on suspenders alone.
 excluded anyway: the first pins the transport a later push would use — write-prep with
 nothing to prep for — and the second changes ENQUEUE state on the system.
 
-**The last three are mixed-mode**, and they are the reason this surface is 17 and not
-19. One tool name, read *or* write depending on an argument: `adt_generate_screen(mode=)`,
+**The last three are mixed-mode.** One tool name, read *or* write depending on an argument: `adt_generate_screen(mode=)`,
 `adt_generate_adobe(mode=)`, `adt_message_class(action=)`. A name-level allowlist cannot
 express that, so all three are denied whole. **This costs a real read:**
 `adt_generate_adobe(mode="READ")` is the only way to see an SFPI/SFPF form, because ADT
@@ -182,13 +190,23 @@ data is unavailable.
 
 ### If you are running `sap-incident` against this server
 
-Open `ADT_RO_ALLOW_SQL` and `ADT_RO_ALLOW_DUMPS`. Root-cause work leans on `E070`/`E071`
-for what shipped, `CDHDR`/`CDPOS` for what changed, and the dump text itself — with those
+Open `ADT_RO_ALLOW_SQL`, `ADT_RO_ALLOW_DUMPS` and `ADT_RO_ALLOW_RUNTIME_LOG`. Root-cause work leans on `E070`/`E071`
+for what shipped, `CDHDR`/`CDPOS` for what changed, the dump text itself and the error a
+failed IDoc, queue, update or application log recorded — with those
 closed, the skill will correctly report that it could not check them, which is honest and
 useless. This is the intended shape: the capability is available for the asking, and
 asking is a decision someone made rather than a default nobody saw.
 
 ---
+
+## Reading for analysis
+
+A read never needs a transport: do not ask for one. `adt_sql`, `adt_dumps`,
+`adt_unit_test`, `adt_spool_read` and `adt_runtime_errors` are gated on this surface ("The surface"); a
+closed gate is not a failure. Which tool answers which read question, the read-only
+conduct and the four analysis recipes (table profile, as-is process, impact, Z
+inventory): read [references/READ_TOOLS.md](references/READ_TOOLS.md) before an
+analysis task. Data you SELECT is business data: quote the minimum, prefer counts.
 
 ## Reads are not free
 
@@ -257,9 +275,9 @@ cost of this skill, and it is deliberate.
 py plugins/sap-consultant/skills/sap-adt-readonly/scripts/test_readonly_surface.py
 ```
 
-Fourteen checks, no SAP connection and no network. Each names the failure it catches: the
+No SAP connection and no network. Each check names the failure it catches: the
 classification covering the engine exactly and being pairwise disjoint, the engine being
-the sibling skill's file rather than any module of the same name, the 17-tool default, no
+the sibling skill's file rather than any module of the same name, the default tool count, no
 write tool surviving in stdio **or** HTTP, every gate closed on install, gates ignoring
 `1`/`yes`/`on`, each gate opening only its own tool, the belt in effect, and each of the
 refuse-to-start paths.
@@ -269,7 +287,7 @@ refuse-to-start paths.
 ## Registering it in a client
 
 It is deliberately **not** in `plugins/sap-consultant/.mcp.json`. That entry is `alwaysLoad`, so
-a second entry there would *add* these tools to the 31 rather than replacing them — the
+a second entry there would *add* these tools to the full set rather than replace it — the
 write tools would still be present, which is the whole thing this skill removes.
 
 Point a client at this file **instead of** `adt_mcp_server.py`:
@@ -286,7 +304,7 @@ Point a client at this file **instead of** `adt_mcp_server.py`:
 }
 ```
 
-If both servers are registered at once, the agent sees the union — 50 tools or more — and this
+If both servers are registered at once, the agent sees the union — 70 tools — and this
 skill has bought you nothing. Run one or the other.
 
 ---

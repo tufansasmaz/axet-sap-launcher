@@ -11,9 +11,16 @@ r"""gen_badi_impl.py - create a BAdI implementation (SE19) through ZND_FM_BADI_I
         --full-name '\PR:SAPMV45A\EX:BELEG_SICHERN_14\EI' --spot ES_SAPMV45A \
         --source-file plugin.abap --text "<text>" --package <PKG> --transport <REQUEST>
 
+    # short text of a BAdI implementation created without one
+    python gen_badi_impl.py --cwd . --kind TEXT --enhname ZEI_<NAME> --impl ZEI_<NAME> \
+        --text "<text>" --transport <REQUEST>
+
     # classic BAdI (SXCI): NOT possible without SAP GUI - the FM only returns the SE19 hint
 
 A transportable package needs --transport (ask the user; never invent one).
+
+DEV only: the sap-adt engine's write gate (read-only flag, tier from .conn_adt or the
+workspace risk) is asked before anything is sent; exit 3 when it refuses.
 """
 
 import argparse
@@ -24,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # soap_rfc.py sits next to this script (a copy of sap-tcode-tmg-gen's): each skill reaches
 # aXet.code as loose files, so it cannot rely on a sibling skill being installed.
-from soap_rfc import call_rfc
+from soap_rfc import call_rfc, write_refusal
 
 FM = "ZND_FM_BADI_IMPL_GEN"
 
@@ -36,7 +43,7 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--cwd", default=".")
-    ap.add_argument("--kind", choices=["NEW", "CLASSIC", "HOOK"], required=True)
+    ap.add_argument("--kind", choices=["NEW", "CLASSIC", "HOOK", "TEXT"], required=True)
     ap.add_argument("--spot", default="", help="enhancement spot (NEW only)")
     ap.add_argument("--badi", default="", help="BAdI definition name (NEW/CLASSIC)")
     ap.add_argument(
@@ -70,6 +77,9 @@ def main() -> int:
         print(
             f"[FAIL] package {a.package} is transportable: pass --transport (ask the user)."
         )
+        return 1
+    if a.kind == "TEXT" and not (a.enhname and a.impl and a.text):
+        print("[FAIL] --kind TEXT needs --enhname, --impl and --text.")
         return 1
     if a.kind == "NEW" and not (a.spot and a.enhname and a.badi and a.impl and a.cls):
         print("[FAIL] --kind NEW needs --spot, --badi, --enhname, --impl and --class.")
@@ -107,14 +117,6 @@ def main() -> int:
         "IV_SOURCE": source,
         "IV_ENHMODE": a.enhmode.upper(),
     }
-    if a.kind == "NEW" and a.text:
-        # Measured on NS4 2026-11-12: a short text makes SAVE store it through the text
-        # repository, whose TADIR insert (RS_CORR_INSERT) asks for a request in a DIALOG
-        # -- over RFC that is DYNPRO_SEND_IN_BACKGROUND and nothing is created. Without
-        # the text the same call creates the implementation in the given request.
-        print("[WARN] --text is not sent for a NEW BAdI implementation: SAP asks for its "
-              "request in a dialog, which dumps over RFC. Add the text in SE19 afterwards.")
-        params["IV_TEXT"] = ""
     if a.kind == "HOOK":
         params["IV_IMPL"] = params["IV_CLASS"] = params["IV_BADI"] = params[
             "IV_ENHNAME"

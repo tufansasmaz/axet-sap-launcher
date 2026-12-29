@@ -124,14 +124,13 @@ result = client.create_object(
 
 ### Source Upload (`set_object_source`)
 
-The `set_object_source()` method automatically retries different transport parameter approaches:
+`set_object_source()` sends one PUT, with the lock handle and the request in the query:
 
-**What it handles:**
-- `X-sap-adt-transport` header
-- `corrNr` query parameter
-- Both header and parameter together
-- No transport parameter (for objects that don't need it)
-- CSRF token refresh on 403 errors
+- `corrNr` is the only place SAP reads the request from. A number in an `X-sap-adt-transport`
+  header is ignored, and a PUT that names no request can make SAP open one of its own.
+- No request is sent only when none was given (a local object).
+- The CSRF token is refreshed once on a 403.
+- A refusal is raised with SAP's own text; it is never retried without the request.
 
 ### Key Principles
 
@@ -212,59 +211,15 @@ client.delete_object('ZCL_OLD_CLASS', 'class', transport='TRXXXXXX', confirm=Fal
 
 ### Checking if a Package Exists
 
-```bash
-cd "${SAP_ADT_SCRIPTS_DIR}" && python check_package.py --name ZAI_T --cwd "${CLAUDE_CWD:-${PWD}}"
-```
-
-Returns: Exit code 0 + `[OK]` if exists, exit code 1 + `[INFO]` if not.
+`adt_search` on the package name (or `adt_list_package`, which fails by name when the
+package does not exist).
 
 ### Creating Packages
 
-```bash
-cd "${SAP_ADT_SCRIPTS_DIR}" && python create_package.py \
-  --name ZAI_T \
-  --description "ZAI Types - DDIC objects" \
-  --super-package ZAI \
-  --transport IEDK934921 \
-  --cwd "${CLAUDE_CWD:-${PWD}}"
-```
-
-**Required parameters:**
-- `--name`: Package name (e.g., `ZAI_T`)
-- `--description`: Package description
-- `--transport`: Transport request number
-- `--cwd`: Working directory containing `.conn_adt`
-
-**Optional parameters:**
-- `--super-package`: Parent/super package (for subpackages)
-- `--sw-component`: Software component (default: `HOME`, auto-detected from super-package)
-- `--transport-layer`: Transport layer (auto-detected from super-package if not specified)
-- `--package-type`: `development`, `structure`, or `main` (default: `development`)
-- `--responsible`: Responsible user (default: current user)
-- `--json`: Output as JSON
-- `--skip-validation`: Skip validation before creation
-
-### Examples
-
-```bash
-# Create a subpackage (auto-detects sw-component and transport-layer)
-cd "${SAP_ADT_SCRIPTS_DIR}" && python create_package.py \
-  --name ZAI_T \
-  --description "ZAI Types" \
-  --super-package ZAI \
-  --transport IEDK934921 \
-  --cwd "${CLAUDE_CWD:-${PWD}}"
-
-# Create with explicit settings
-cd "${SAP_ADT_SCRIPTS_DIR}" && python create_package.py \
-  --name ZTEST \
-  --description "Test Package" \
-  --sw-component HOME \
-  --transport-layer ZIED \
-  --package-type development \
-  --transport TR123456 \
-  --cwd "${CLAUDE_CWD:-${PWD}}"
-```
+`adt_create_package(name, description, super_package=..., transport=...)`. Software
+component and transport layer are taken from the super package when not given; the
+transport is one the user confirmed (Critical Rule 2). The answer is read back from
+SAP, so "created" means the package exists.
 
 ### Package Naming Conventions
 
