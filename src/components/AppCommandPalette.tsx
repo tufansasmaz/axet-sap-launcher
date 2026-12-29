@@ -7,6 +7,11 @@ import type { ChatSession } from "../stores/chatTypes";
 import { useChatCommands, useChatStore } from "../stores/chatStore";
 import { useT } from "../i18n";
 import CommandPalette from "./CommandPalette";
+import { useApps } from "../apps/appsStore";
+import { APPS, type AppDef } from "../apps/catalog";
+import { appUnavailableReason } from "../apps/access";
+import type { AppSkillAvailability } from "../../app-electron/shared/appsTypes";
+import type { AppTemplate } from "../apps/appTemplates";
 
 export interface PaletteActions {
   setActivity: (activity: Activity) => void;
@@ -19,6 +24,10 @@ export interface PaletteActions {
   toggleLanguage: () => void;
   openShortcuts: () => void;
   openWhatsNew: () => void;
+  /** Uygulamalar ekranına geç ve belirtilen uygulamayı aç. */
+  openApp: (appId: string) => void;
+  /** Uygulamalar ekranına geç, uygulamayı aç ve şablonu forma uygula. */
+  applyTemplate: (appId: string, template: AppTemplate) => void;
 }
 
 type T = ReturnType<typeof useT>;
@@ -33,7 +42,10 @@ export function buildPaletteItems(
   actions: PaletteActions,
   sessions: ChatSession[],
   projects: ChatProject[],
-  systems: FlatSystem[]
+  systems: FlatSystem[],
+  avail: AppSkillAvailability | null,
+  templates: readonly AppTemplate[],
+  hasSystem: boolean
 ): PaletteItem[] {
   const goTo = (id: string, label: string, activity: Activity): PaletteItem => ({
     id: `go:${id}`,
@@ -78,6 +90,45 @@ export function buildPaletteItems(
       run: () => actions.selectSystem(service.uuid)
     });
   }
+
+  // Uygulama öğeleri
+  for (const app of APPS) {
+    const reason = appUnavailableReason(app as AppDef, avail);
+    const needsSystem = app.system === "required" && !hasSystem;
+    const disabled = reason !== null || needsSystem;
+    let disabledReason: string | undefined;
+    if (needsSystem) {
+      disabledReason = t("apps.reason.needSystem");
+    } else if (reason) {
+      // Basit neden: sıklıkla "rol/yetenek yok"
+      disabledReason = reason.params
+        ? t(reason.key, reason.params as Record<string, string | number>)
+        : t(reason.key);
+    }
+    items.push({
+      id: `app:${app.id}`,
+      group: "app",
+      label: t(app.name),
+      hint: t(app.description),
+      disabled,
+      disabledReason,
+      run: () => actions.openApp(app.id)
+    });
+  }
+
+  // Şablon öğeleri
+  for (const tpl of templates) {
+    const app = APPS.find((a) => a.id === tpl.appId);
+    if (!app) continue;
+    items.push({
+      id: `template:${tpl.id}`,
+      group: "template",
+      label: `${t("apps.template.palettePrefix")}: ${t(app.name)} — ${tpl.name}`,
+      hint: t(app.description),
+      run: () => actions.applyTemplate(tpl.appId, tpl)
+    });
+  }
+
   return items;
 }
 
@@ -95,8 +146,8 @@ interface Props {
   onOpenWhatsNew: () => void;
 }
 
-// App'in `ChatStoreProvider`'ın İÇİNDE çizdiği sarmalayıcı: sohbet listesi ve
-// "yeni sohbet" komutu yalnızca orada okunabiliyor.
+// App'in `ChatStoreProvider` ve `AppsProvider` İÇİNDE çizdiği sarmalayıcı.
+// Sohbet listesi ve şablonlar yalnızca orada okunabiliyor.
 export default function AppCommandPalette({
   open,
   onClose,
@@ -113,6 +164,9 @@ export default function AppCommandPalette({
   const t = useT();
   const { sessions, projects, setActiveId } = useChatStore();
   const commands = useChatCommands();
+  const { avail, templates, openApp, setValues } = useApps();
+
+  const hasSystem = systems.length > 0;
 
   // Kapalıyken hiç kurulmuyor; yüzlerce sistemlik manzarada her render'da
   // dizi kurmanın anlamı yok.
@@ -139,13 +193,25 @@ export default function AppCommandPalette({
         toggleTheme: onToggleTheme,
         toggleLanguage: onToggleLanguage,
         openShortcuts: onOpenShortcuts,
-        openWhatsNew: onOpenWhatsNew
+        openWhatsNew: onOpenWhatsNew,
+        openApp: (appId) => {
+          setActivity("apps");
+          openApp(appId);
+        },
+        applyTemplate: (appId, tpl) => {
+          setActivity("apps");
+          openApp(appId);
+          setValues(appId, tpl.values);
+        }
       },
       sessions,
       projects,
-      systems
+      systems,
+      avail,
+      templates,
+      hasSystem
     );
-  }, [open, t, setActivity, commands, setActiveId, onSelectSystem, onOpenSettings, onReportProblem, onToggleTheme, onToggleLanguage, onOpenShortcuts, onOpenWhatsNew, sessions, projects, systems]);
+  }, [open, t, setActivity, commands, setActiveId, onSelectSystem, onOpenSettings, onReportProblem, onToggleTheme, onToggleLanguage, onOpenShortcuts, onOpenWhatsNew, sessions, projects, systems, avail, templates, hasSystem, openApp, setValues]);
 
   return <CommandPalette open={open} items={items} onClose={onClose} />;
 }
