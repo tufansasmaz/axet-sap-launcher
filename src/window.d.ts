@@ -31,6 +31,7 @@ import type {
   FsImportFilesResult,
   FsListDirResult,
   FsSearchFilesResult,
+  FsContentSearchResult,
   FsReadDocxResult,
   FsReadImageResult,
   FsReadTextResult,
@@ -197,6 +198,8 @@ export interface AxetApi {
   resolveProjectDir: (customerPath: string[], service: SapService) => Promise<string>;
   listDir: (dirPath: string) => Promise<FsListDirResult>;
   searchFiles: (root: string, query: string) => Promise<FsSearchFilesResult>;
+  searchContentInFiles: (requestId: string, root: string, query: string) => Promise<FsContentSearchResult>;
+  cancelContentSearch: (requestId: string) => Promise<void>;
   readTextFile: (filePath: string) => Promise<FsReadTextResult>;
   writeTextFile: (filePath: string, content: string, allowCreate?: boolean) => Promise<FsWriteTextResult>;
   watchDir: (id: string, dirPath: string) => Promise<{ ok: boolean; error?: string }>;

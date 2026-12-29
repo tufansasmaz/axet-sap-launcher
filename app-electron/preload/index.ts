@@ -275,6 +275,11 @@ const api = {
   listDir: (dirPath: string) => ipcRenderer.invoke("fs:listDir", dirPath),
   // Composer'daki `@` bahsi için — ağaçta ada göre arama (bkz. searchFiles).
   searchFiles: (root: string, query: string) => ipcRenderer.invoke("fs:searchFiles", root, query),
+  // Dosyaların içeriğinde arama (FileExplorer "Dosyalarda ara" paneli).
+  searchContentInFiles: (requestId: string, root: string, query: string) =>
+    ipcRenderer.invoke("fs:searchContent", requestId, root, query),
+  cancelContentSearch: (requestId: string) =>
+    ipcRenderer.invoke("fs:cancelSearchContent", requestId),
   readTextFile: (filePath: string) => ipcRenderer.invoke("fs:readTextFile", filePath),
   // `allowCreate`: yalnızca yönerge kutusu geçiyor (olmayan AGENTS.md'yi
   // oluşturmak için). Bkz. fsExplorer.writeTextFile.

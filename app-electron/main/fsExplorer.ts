@@ -1,7 +1,7 @@
 import { shell } from "electron";
 import { promises as fs, watch as watchSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { AppConfig, FsEntry, FsImportFilesResult, FsListDirResult, FsReadDocxResult, FsReadImageResult, FsReadTextResult, FsSearchFilesResult, FsWriteTextResult } from "../shared/types";
+import type { AppConfig, FsContentSearchResult, FsEntry, FsImportFilesResult, FsListDirResult, FsReadDocxResult, FsReadImageResult, FsReadTextResult, FsSearchFilesResult, FsWriteTextResult } from "../shared/types";
 import { mt } from "./i18n";
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024; // 2MB — daha büyük dosyalar önizleme için gereksiz/yavaş
@@ -451,5 +451,150 @@ export async function importFiles(destDir: string, sourcePaths: string[]): Promi
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
+}
+
+// --- İçerik araması ---
+// Ada göre aramadan (searchFiles) ayrı: dosyaların İÇİNDEKİ metni tarar.
+// Üç katmanlı limit: dosya başına 2 MB, toplam 2000 dosya, 10 sn.
+// Bu limitler olmadan büyük bir kök (örn. bir monorepo) uygulamayı kilitlerdi.
+const CONTENT_SEARCH_EXTENSIONS = new Set([
+  ".md", ".txt", ".abap", ".json", ".csv", ".xml", ".yml", ".yaml",
+  ".ts", ".tsx", ".js", ".jsx", ".py", ".sql"
+]);
+const CONTENT_MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
+const CONTENT_MAX_FILES = 2000;
+const CONTENT_TIMEOUT_MS = 10_000;
+
+/** requestId → iptal bayrağı. İptal isteği arama sürerken geliyor. */
+const contentSearchAbort = new Map<string, { cancelled: boolean }>();
+
+export function cancelContentSearch(requestId: string): void {
+  const ctrl = contentSearchAbort.get(requestId);
+  if (ctrl) ctrl.cancelled = true;
+}
+
+/**
+ * Kök dizini altındaki metin dosyalarında `query`yi arar (büyük/küçük harf
+ * duyarsız). UTF-8 geçersizse latin1 ile yeniden dener — okunan metin
+ * görüntüleme içindir, düzenlemeye açılmaz.
+ *
+ * `.docx` dosyaları mammoth ile ham metne çevrilir, ardından aynı arama
+ * uygulanır.
+ *
+ * Zaman ya da dosya sayısı sınırı dolduğunda `truncated: true` ile döner;
+ * hata değil, kısmi sonuç.
+ */
+export async function searchContentInFiles(
+  root: string,
+  query: string,
+  requestId: string
+): Promise<FsContentSearchResult> {
+  if (!query.trim()) return { ok: true, hits: [], truncated: false };
+
+  const ctrl = { cancelled: false };
+  contentSearchAbort.set(requestId, ctrl);
+
+  const needle = query.trim().toLowerCase();
+  const hits: Array<{ path: string; rel: string; line: number; preview: string }> = [];
+  let filesScanned = 0;
+  let truncated = false;
+  const deadline = Date.now() + CONTENT_TIMEOUT_MS;
+
+  function collectHits(text: string, filePath: string): void {
+    const rel = path.relative(root, filePath);
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].toLowerCase().includes(needle)) {
+        hits.push({ path: filePath, rel, line: i + 1, preview: lines[i].trim().slice(0, 200) });
+      }
+    }
+  }
+
+  const walk = async (dir: string): Promise<void> => {
+    if (ctrl.cancelled || Date.now() > deadline || filesScanned >= CONTENT_MAX_FILES) {
+      truncated = true;
+      return;
+    }
+
+    let names: string[];
+    try {
+      names = await fs.readdir(dir);
+    } catch {
+      return;
+    }
+
+    const subdirs: string[] = [];
+
+    for (const name of names) {
+      if (ctrl.cancelled || Date.now() > deadline || filesScanned >= CONTENT_MAX_FILES) {
+        truncated = true;
+        break;
+      }
+
+      if (SEARCH_IGNORED.has(name)) continue;
+
+      const full = path.join(dir, name);
+      let stat: import("node:fs").Stats;
+      try {
+        stat = await fs.stat(full);
+      } catch {
+        continue;
+      }
+
+      if (stat.isDirectory()) {
+        subdirs.push(full);
+        continue;
+      }
+
+      const ext = path.extname(name).toLowerCase();
+
+      // .docx: mammoth ile ham metin çıkar
+      if (ext === ".docx") {
+        filesScanned++;
+        try {
+          const mammoth = await import("mammoth");
+          const result = await mammoth.extractRawText({ path: full });
+          collectHits(result.value, full);
+        } catch {
+          // okunamadıysa atla
+        }
+        continue;
+      }
+
+      if (!CONTENT_SEARCH_EXTENSIONS.has(ext)) continue;
+      if (stat.size > CONTENT_MAX_FILE_BYTES) continue;
+
+      filesScanned++;
+
+      try {
+        const buf = await fs.readFile(full);
+        if (looksBinary(buf)) continue;
+        const text = isValidUtf8(buf)
+          ? buf.toString("utf-8")
+          : new TextDecoder("latin1").decode(buf);
+        collectHits(text, full);
+      } catch {
+        // dosya okunamadı, atla
+      }
+    }
+
+    for (const sub of subdirs) {
+      if (ctrl.cancelled || Date.now() > deadline || filesScanned >= CONTENT_MAX_FILES) {
+        truncated = true;
+        break;
+      }
+      await walk(sub);
+    }
+  };
+
+  try {
+    await walk(root);
+  } catch (err) {
+    contentSearchAbort.delete(requestId);
+    return { ok: false, hits: [], error: (err as Error).message };
+  }
+
+  contentSearchAbort.delete(requestId);
+  return { ok: true, hits, truncated };
 }
 

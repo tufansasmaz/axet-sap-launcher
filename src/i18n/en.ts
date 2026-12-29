@@ -727,6 +727,13 @@ export const en: Record<TranslationKey, string> = {
   "fileExplorer.enterDirHint": "Double-click: enter this folder",
   "fileExplorer.noProjectDir": "There's no project folder for this system yet. It will appear here once you connect via \"{openInAxet}\" on the right.",
   "fileExplorer.emptyRoot": "Folder is empty. You can drag & drop files here or add them with +.",
+  // Content search (Search in files)
+  "fileExplorer.searchContentTitle": "Search in files",
+  "fileExplorer.searchContentPlaceholder": "Search content…",
+  "fileExplorer.searchContentNoResults": "No results found.",
+  "fileExplorer.searchContentTruncated": "Results may be incomplete — the search limit was reached.",
+  "fileExplorer.searchContentError": "Search failed: {error}",
+  "fileExplorer.searchContentLine": "Line {line}",
 
   "fileViewer.docxReadError": "Could not read the file.",
   "fileViewer.imageReadError": "Could not read the image.",
@@ -1146,6 +1153,12 @@ export const en: Record<TranslationKey, string> = {
   "appConnectionsModal.title": "App Connections",
   "appConnectionsModal.subtitle": "Outlook, SharePoint and similar apps connect through the aXet Agentic connectors.",
   "appConnections.intro": "These connections use axet.code's own Okta SSO session (the Outlook/SharePoint connectors on the aXet Agentic platform) — you don't need to enter any account/tenant here.",
+  // Simplification — summary line and provider descriptions
+  "appConnections.summary": "{connected}/{total} connections open",
+  "appConnections.details": "Details",
+  "appConnections.descOutlook": "Mail, calendar and contacts",
+  "appConnections.descSharepoint": "SharePoint documents and lists",
+  "appConnections.rawError": "Raw error",
   "appConnections.providerOutlook": "Outlook",
   "appConnections.providerSharepoint": "SharePoint",
   "appConnections.connected": "Connection works",
@@ -1181,6 +1194,7 @@ export const en: Record<TranslationKey, string> = {
   "appConnections.modeHint.always":
     "Loaded on every message — no guessing, but every message takes ~10s longer (measured: ~5s → ~15s) because axet-code sets the tools up and tears them down on every call.",
 
+  "connectorCost.records": "Records",
   "connectorCost.title": "Cost per turn",
   "connectorCost.unknown":
     "Connector records could not be read — axet-code may not have run in this project yet, or a sync is in progress.",
