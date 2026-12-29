@@ -25,6 +25,7 @@ sap-context.md
 *.p12
 resources/rfc-runtime/
 resources/guiscript-runtime/
+resources/python-runtime/
 # ~200 MB'lik ikili çalışma zamanı (whisper.cpp + konuşma modeli). Diğer
 # runtime'lar gibi repoya girmiyor; kurulumu PROJE-BILGI.md'de anlatılıyor.
 resources/whisper-runtime/
