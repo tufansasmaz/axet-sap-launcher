@@ -56,6 +56,13 @@ export const RETRY_GATE_MAX_MS = 10 * 60_000;
  */
 export const DISPATCH_GUARD_MS = 3_000;
 
+/**
+ * Enter'dan sonra motor "çalışıyor"a geçmezse bir kez daha Enter gönderilir.
+ * Yeni açılan bir TUI başlatma sürecinde Enter yutabilir; bu yeniden deneme
+ * ikinci bir tam metin gönderimi değil, yalnız eksik Enter'ı tamamlar.
+ */
+export const PROMPT_ENTER_RETRY_MS = 500;
+
 /** Bildirime giden hata özeti. */
 export interface AgentErrorNotice {
   cls: AgentErrorClass;
@@ -621,6 +628,10 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
       if (state === "finished") return "notRunning";
       // Kararlar listesi ekranda: yazma yanlış seçeneği onaylardı (savunma derinliği).
       if (state === "asking") return "asking";
+      // Motor TUI henüz hazır değil (yeni açılan ajan başlangıç aşamasında):
+      // metin kabuk tamponuna düşer, TUI başlatma sürecinde Enter yutulabilir.
+      // "notRunning" RETRYABLE grubunda; görev kuyrukta bekler ve tekrar denenecek.
+      if (!engineReady(entry)) return "notRunning";
       if (!inputIdle(entry)) return "typing";
       if (!deps.write(entry.reg.ptyId, text)) return "writeFailed";
       sentAt = deps.now();
@@ -662,6 +673,24 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
             // Tur 9: yeniden denemenin kendi satırı "son istem" sayılmıyor.
             if (!retry) entry.lastPrompt = text;
             guard(() => entry.reader.submitLine(text));
+            // Enter gitti ama yeni açılan bir TUI başlatma sürecinde yutulmuş olabilir.
+            // PROMPT_ENTER_RETRY_MS sonra motor "çalışıyor"a geçmediyse bir kez daha Enter.
+            // Bu tam bir yeniden gönderim değil; metin zaten terminalde, yalnız Enter eksik.
+            const enterAt = deps.now();
+            const retryEnter = () =>
+              guard(() => {
+                if (byPane.get(paneId) !== entry) return;
+                // Arada kullanıcı yazdıysa ya da ajan zaten işleme aldıysa gerek yok.
+                if (entry.lastInputAt >= enterAt || entry.input.hasDraft()) return;
+                entry.reader.poll();
+                const st = entry.reader.status().state;
+                // Motor "çalışıyor" / "soruyor" / "bitti" → Enter ulaştı.
+                if (st === "running" || st === "asking" || st === "finished") return;
+                // Hâlâ bekleme kipinde: Enter yutulmuş; bir kez daha gönder.
+                deps.write(entry.reg.ptyId, "\r");
+              });
+            if (deps.schedule) deps.schedule(retryEnter, PROMPT_ENTER_RETRY_MS);
+            else setTimeout(retryEnter, PROMPT_ENTER_RETRY_MS);
           } else {
             settle("aborted");
           }
