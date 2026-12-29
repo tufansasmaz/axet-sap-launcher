@@ -153,7 +153,7 @@ describe("TerminalMode", () => {
   it("kapalı evrede bölme alanı yok; ekle düğmeleri kapalı", () => {
     setup({ phase: "closed" });
     expect(document.querySelector("[data-workspace]")).toBeNull();
-    for (const name of ["Ajan", "Kabuk"]) expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["Ajan", "Terminal"]) expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("geri yükleme evresi: içerik alanında şerit yok (seçim sol panelde); + Ajan kapalı", () => {
@@ -212,7 +212,7 @@ describe("TerminalMode", () => {
   it("+ Kabuk kabuk penceresini açıp odaktaki bölmeyi bölüyor; bölme sayısı görünüyor", () => {
     const { commands } = setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
     expect(screen.getByText("2 / 9 bölme")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Kabuk" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
     expect(screen.getByText("Yeni bölme")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Aç" }));
     // jsdom'da kutular 0×0: genişlik yükseklikten büyük değil → alta.
@@ -238,7 +238,7 @@ describe("TerminalMode", () => {
 
   it("9 bölmede + Ajan ve + Kabuk kapalı ve nedenini söylüyor", () => {
     setup({ workspaces: [ws("a", 9)], activeWorkspaceId: "a" });
-    for (const name of ["Ajan", "Kabuk"]) {
+    for (const name of ["Ajan", "Terminal"]) {
       const button = screen.getByRole("button", { name }) as HTMLButtonElement;
       expect(button.disabled).toBe(true);
       expect(button.title).toBe("En fazla 9 bölme");

@@ -143,10 +143,13 @@ export function AppsProvider({ children }: { children: ReactNode }) {
   }, [refreshAvail]);
 
   // Şablonları uygulama başladığında bir kez yükle.
+  // Savunmalı: eski preload veya test ortamında `loadAppTemplates` olmayabilir.
   useEffect(() => {
-    window.api.loadAppTemplates().then((r) => {
-      setTemplates(r.templates);
-    }).catch(() => { /* noop */ });
+    if (typeof window.api.loadAppTemplates === "function") {
+      window.api.loadAppTemplates().then((r) => {
+        setTemplates(r.templates);
+      }).catch(() => { /* noop */ });
+    }
   }, []);
 
   useEffect(() => {

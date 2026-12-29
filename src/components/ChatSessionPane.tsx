@@ -51,7 +51,6 @@ import { useLanguage, useT } from "../i18n";
 import { dayLabel, daySeparatorBefore } from "../lib/chatDays";
 import { axetUpdateNotice } from "../lib/axetUpdateNotice";
 import AppLogo from "./AppLogo";
-import { useChatStore } from "../stores/chatStore";
 
 // Açılış ekranındaki öneri kartlarının ikonları. Bilinmeyen bir anahtar
 // gelirse `Sparkles`'a düşer, yani yeni öneri eklemek bu haritayı
@@ -223,6 +222,8 @@ interface Props {
   // Proje kartı doluysa proje adını taşır; boşsa çip görünmez.
   projectCardLabel?: string | null;
   onOpenProjectCard?: () => void;
+  /** Tek bir asistan mesajını belge olarak dışa aktarır (AxetCodeHome'dan gelir). */
+  onExportMessage?: (sessionId: string, messageId: string) => Promise<void>;
 }
 
 // axet.code sohbet ekranındaki tek bir sohbetin TAMAMI.
@@ -297,11 +298,11 @@ function ChatSessionPane({
   onToggleFilesPanel,
   onNewSession,
   projectCardLabel = null,
-  onOpenProjectCard
+  onOpenProjectCard,
+  onExportMessage
 }: Props) {
   const t = useT();
   const language = useLanguage();
-  const { exportMessage } = useChatStore();
   // Gün ayırıcıları için "bugün". Render anında okunuyor; gece yarısını
   // geçen açık bir sohbet bir sonraki çizimde düzeliyor.
   const now = Date.now();
@@ -735,8 +736,8 @@ function ChatSessionPane({
                 // zaten `useCallback` ile sargılı, `session.id`+`message.id`
                 // kapama değeri olarak bind ediyoruz.
                 onExportDoc={
-                  message.role === "assistant" && !message.error
-                    ? () => exportMessage(session.id, message.id)
+                  message.role === "assistant" && !message.error && onExportMessage
+                    ? () => onExportMessage(session.id, message.id)
                     : undefined
                 }
                 searchState={

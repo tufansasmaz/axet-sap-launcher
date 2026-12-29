@@ -53,7 +53,8 @@ function setupApi(profile: SkillProfile, notInRole: string[] = []) {
     cancelChatMessage: vi.fn(async () => {}),
     answerChatQuestion: vi.fn(async () => true),
     pickFiles: vi.fn(async () => []),
-    openInExplorer: vi.fn(async () => {})
+    openInExplorer: vi.fn(async () => {}),
+    loadAppTemplates: vi.fn(async () => ({ templates: [] }))
   };
   (window as unknown as { api: unknown }).api = api;
 }

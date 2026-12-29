@@ -464,7 +464,8 @@ export default function AxetCodeHome({
     setSessionsLoaded,
     deleteProject,
     resetSearch,
-    registerChatCommands
+    registerChatCommands,
+    exportMessage
   } = useChatStore();
   // Bir sonraki YENİ sohbetin kimliği, doğmadan önce. İlk mesajla doğan
   // sohbet bu kimliği devralıyor (bkz. handleSendNew); axet-code oturumu ise
@@ -2725,6 +2726,7 @@ export default function AxetCodeHome({
               const pid = session.projectId;
               return () => setProjectCardDialogId(pid);
             })()}
+            onExportMessage={exportMessage}
           />;
         })}
 
@@ -2804,6 +2806,7 @@ export default function AxetCodeHome({
             ) : undefined
           }
           onNewSession={handleNewSession}
+          onExportMessage={exportMessage}
         />
       </div>
 

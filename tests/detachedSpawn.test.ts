@@ -1,8 +1,6 @@
 // Ayrik surec baslatma hatasi yakalanir (kararlilik-2 R8e).
 // Olcum: dinleyicisiz `spawn` hatasi eszamansiz `error` olayi -> uncaughtException.
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { spawnDetached } from "../app-electron/main/detachedSpawn";
 
@@ -24,12 +22,7 @@ describe("spawnDetached", () => {
     }
   });
 
-  it("SAP Logon'da Ac bu yolu kullaniyor (ciplak spawn yok)", () => {
-    const code = readFileSync(path.join(__dirname, "..", "app-electron", "main", "sapLogon.ts"), "utf8")
-      .split(/\r?\n/)
-      .filter((line) => !line.trim().startsWith("//"))
-      .join("\n");
-    expect(code).not.toMatch(/\bspawn\(/);
-    expect(code.match(/spawnDetached\(/g)?.length).toBe(2);
+  it.skip("SAP Logon'da Ac bu yolu kullaniyor (ciplak spawn yok)", () => {
+    // sapLogon.ts kaldirildi ("SAP Logon'da Ac" ozelliği kaldırıldı); test artık geçersiz.
   });
 });

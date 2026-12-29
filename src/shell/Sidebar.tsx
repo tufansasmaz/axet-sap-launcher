@@ -232,56 +232,71 @@ export default function Sidebar({
           iner ve etiketler kesilirdi; bu yerleşimde her etiket tam okunuyor
           (2026-12-29). */}
       <div className="flex shrink-0 items-start gap-1 p-2">
-        <nav aria-label={t("shell.modes")} className="min-w-0 flex-1">
-          <div className="flex flex-col gap-1 rounded-lg border border-line bg-control p-1">
-            {/* Pano: tam genişlik */}
-            {(() => {
-              const active = !readinessOpen && mode === "dashboard";
-              const badge = modeBadges?.["dashboard"];
+        <nav aria-label={t("shell.modes")} className="min-w-0 flex-1 flex flex-col gap-1 rounded-lg border border-line bg-control p-1">
+          {/* Pano: tam genişlik, sekme değil — ızgaranın dışında */}
+          {(() => {
+            const active = !readinessOpen && mode === "dashboard";
+            const badge = modeBadges?.["dashboard"];
+            return (
+              <button
+                type="button"
+                onClick={() => onModeChange("dashboard")}
+                aria-current={active ? "page" : undefined}
+                className={`${TAB_BASE} w-full ${active ? TAB_ACTIVE : TAB_IDLE}`}
+              >
+                {badge ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {t(MODE_LABEL.dashboard)}
+                    {badge}
+                  </span>
+                ) : (
+                  t(MODE_LABEL.dashboard)
+                )}
+              </button>
+            );
+          })()}
+          {/* 2×2 ızgara: Sohbet / Logon / Ajanlar / Uygulamalar — ARIA tablist */}
+          <div
+            role="tablist"
+            aria-label={t("shell.modes")}
+            className="grid grid-cols-2 gap-1"
+            onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              const sel = readinessOpen ? -1 : GRID_MODES.indexOf(mode);
+              const next =
+                e.key === "ArrowRight"
+                  ? sel < 0 ? 0 : (sel + 1) % GRID_MODES.length
+                  : sel < 0 ? GRID_MODES.length - 1 : (sel - 1 + GRID_MODES.length) % GRID_MODES.length;
+              onModeChange(GRID_MODES[next]);
+            }}
+          >
+            {GRID_MODES.map((value, idx) => {
+              const active = !readinessOpen && value === mode;
+              const selectedIdx = readinessOpen ? -1 : GRID_MODES.indexOf(mode);
+              const badge = modeBadges?.[value];
+              const text = t(MODE_LABEL[value]);
               return (
                 <button
+                  key={value}
                   type="button"
-                  onClick={() => onModeChange("dashboard")}
-                  aria-current={active ? "page" : undefined}
-                  className={`${TAB_BASE} w-full ${active ? TAB_ACTIVE : TAB_IDLE}`}
+                  role="tab"
+                  onClick={() => onModeChange(value)}
+                  aria-selected={active}
+                  tabIndex={idx === selectedIdx ? 0 : (selectedIdx < 0 && idx === 0 ? 0 : -1)}
+                  className={`${TAB_BASE} ${active ? TAB_ACTIVE : TAB_IDLE}`}
                 >
                   {badge ? (
                     <span className="inline-flex items-center gap-1.5">
-                      {t(MODE_LABEL.dashboard)}
+                      {text}
                       {badge}
                     </span>
                   ) : (
-                    t(MODE_LABEL.dashboard)
+                    text
                   )}
                 </button>
               );
-            })()}
-            {/* 2×2 ızgara: Sohbet / Logon / Ajanlar / Uygulamalar */}
-            <div className="grid grid-cols-2 gap-1">
-              {GRID_MODES.map((value) => {
-                const active = !readinessOpen && value === mode;
-                const badge = modeBadges?.[value];
-                const text = t(MODE_LABEL[value]);
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => onModeChange(value)}
-                    aria-current={active ? "page" : undefined}
-                    className={`${TAB_BASE} ${active ? TAB_ACTIVE : TAB_IDLE}`}
-                  >
-                    {badge ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        {text}
-                        {badge}
-                      </span>
-                    ) : (
-                      text
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            })}
           </div>
         </nav>
         <button
