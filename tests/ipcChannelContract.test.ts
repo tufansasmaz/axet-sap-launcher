@@ -1,21 +1,81 @@
-// IPC kanal sözleşmesi — registerIpc'teki tüm kanalların tam listesi.
-// BEFORE migration: kaynak metin üzerinden doğrulama (index.ts).
-// AFTER migration : modül içe aktarımı + FakeIpc ile davranışsal doğrulama.
+// IPC kanal sözleşmesi — TAŞIMA SONRASI (alan modülleri).
+// Kanallar artık app-electron/main/ipc/*.ts dosyalarında kayıtlı.
+// Güvenlik kapıları (agents:send, fromMain) davranışsal test ediliyor.
 //
 // Bu testin amacı: kanal adları ya da gönderen-kapısı değişmeksizin
 // registerIpc yeniden düzenlenebilsin diye bir kılavuz çubuk.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { IpcMain } from "electron";
+
+// --- Güvenlik kapısı testleri için agentsIpc bağımlılıkları ---
+// Vitest vi.mock() çağrılarını dosyanın en üstüne taşır (hoisting).
+vi.mock("electron", () => ({
+  app: { getPath: () => "" },
+  shell: { openPath: () => Promise.resolve(""), showItemInFolder: () => {} },
+}));
+vi.mock("../app-electron/main/agentEngineProbe", () => ({
+  createAxetAgentsCache: () => () => [],
+  detectEngines: () => Promise.resolve([]),
+  engineDetails: () => null,
+  runAxetCode: () => null,
+  whereOnPath: () => "",
+}));
+vi.mock("../app-electron/main/claudeInstall", () => ({ detectClaudeLauncher: () => null }));
+vi.mock("../app-electron/main/toolPath", () => ({ ensureToolDirsOnPath: () => {} }));
+vi.mock("../app-electron/main/axetCodeVersion", () => ({
+  axetBinaryMessage: () => "",
+  axetBinaryStatus: () => ({ ok: false }),
+}));
+vi.mock("../app-electron/shared/agentEngines", () => ({ launcherName: () => "" }));
+vi.mock("../app-electron/main/store", () => ({
+  loadConfig: () => ({ terminalWorkspaces: [], flowHistoryDays: 30 }),
+}));
+vi.mock("../app-electron/main/appLog", () => ({ appLog: () => {} }));
+vi.mock("../app-electron/main/i18n", () => ({ mt: (k: string) => k }));
+vi.mock("../app-electron/main/agentMonitor", () => ({
+  readAgentPatch: () => null,
+  readAgentRegistration: () => null,
+}));
+vi.mock("../app-electron/shared/leadCommands", () => ({
+  isLeadRole: () => false,
+  agentHintFor: () => null,
+}));
+vi.mock("../app-electron/main/teamBridge", () => ({ TEAM_HINT: "" }));
+vi.mock("../app-electron/main/flowHistoryStore", () => ({
+  clearFlowHistory: () => {},
+  loadFlowHistory: () => [],
+  readFlowRange: () => ({ events: [], total: 0, oldest: null, full: false }),
+  saveFlowHistory: () => {},
+}));
+vi.mock("../app-electron/main/fsExplorer", () => ({ grantUserRoot: (p: string) => p }));
+vi.mock("../app-electron/main/launcher", () => ({ computeProjectDir: () => "" }));
+
+import { registerAgentsIpc } from "../app-electron/main/ipc/agentsIpc";
+import type { AgentsIpcDeps } from "../app-electron/main/ipc/agentsIpc";
+import type { AgentMonitor } from "../app-electron/main/agentMonitor";
+import type { AgentSender } from "../app-electron/main/agentSend";
+import type { TeamLead } from "../app-electron/main/teamLead";
+import type { BrowserWindow } from "electron";
 
 const ROOT = path.join(__dirname, "..");
-const read = (...parts: string[]) => readFileSync(path.join(ROOT, ...parts), "utf8").replace(/\r\n/g, "\n");
-const main = read("app-electron", "main", "index.ts");
+const IPC_DIR = path.join(ROOT, "app-electron", "main", "ipc");
 
-// registerIpc içinde doğrudan kayıtlı olan tüm kanallar (devredilen modüller hariç).
-// Bu liste, modüllere taşınma sonrasında davranışsal testle eşleştirilecek.
-const INLINE_CHANNELS = [
+/** Tüm 12 alan modülü kaynağını tek string olarak döner. */
+function readAllIpcModules(): string {
+  return readdirSync(IPC_DIR)
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"))
+    .map((f) => readFileSync(path.join(IPC_DIR, f), "utf8").replace(/\r\n/g, "\n"))
+    .join("\n");
+}
+
+const allModules = readAllIpcModules();
+
+// Taşıma öncesi index.ts'te satır içi kayıtlı olan tüm 130 kanal.
+// Bu liste değişirse kanal eklendi ya da silindi demektir — bilinçli onay gerekir.
+const CHANNELS = [
   // Landscape / Manuel sistemler / Bağlayıcı
   "landscape:get",
   "manualSystems:add",
@@ -161,25 +221,78 @@ const INLINE_CHANNELS = [
   "sapGuiScript:cancelAgentStep",
 ];
 
-describe("IPC kanal sözleşmesi — inline kanallar (taşıma öncesi)", () => {
-  it("tüm inline kanallar ana süreçte kayıtlı", () => {
-    for (const ch of INLINE_CHANNELS) {
-      expect(main, `kanal: ${ch}`).toContain(`"${ch}"`);
+// --- FakeIpc: handle + on kayıt, invoke çağrı ---
+class FakeIpc {
+  private _h = new Map<string, (ev: unknown, ...a: unknown[]) => unknown>();
+  handle(ch: string, fn: (ev: unknown, ...a: unknown[]) => unknown) {
+    this._h.set(ch, fn);
+  }
+  on(ch: string, fn: (ev: unknown, ...a: unknown[]) => unknown) {
+    this._h.set(ch, fn);
+  }
+  invoke(ch: string, ev: unknown, ...a: unknown[]) {
+    const fn = this._h.get(ch);
+    if (!fn) throw new Error(`no handler: ${ch}`);
+    return fn(ev, ...a);
+  }
+}
+
+function makeAgentsDeps(mainWin: BrowserWindow | null): AgentsIpcDeps {
+  return {
+    mainWindowFn: () => mainWin,
+    agentMonitor: {} as AgentMonitor,
+    agentSender: { send: () => Promise.resolve({ ok: false, reason: "unreachable" }) } as unknown as AgentSender,
+    teamHinted: new Set<string>(),
+    teamServer: null,
+    teamLead: { forgetSpawn: () => {} } as unknown as TeamLead,
+    rendererCalls: new Map(),
+  };
+}
+
+describe("IPC kanal sözleşmesi — alan modülleri (taşıma sonrası)", () => {
+  it("tüm kanallar alan modüllerinde kayıtlı", () => {
+    for (const ch of CHANNELS) {
+      expect(allModules, `kanal: ${ch}`).toContain(`"${ch}"`);
     }
   });
 
-  it("toplam inline kanal sayısı beklenen kadar", () => {
-    expect(INLINE_CHANNELS.length).toBe(130);
+  it("toplam kanal sayısı beklenen kadar", () => {
+    expect(CHANNELS.length).toBe(130);
   });
 
-  it("agents:send yalnız ana pencereden: gönderen kapısı yerinde", () => {
-    expect(main).toMatch(
-      /ipcMain\.handle\(\s*"agents:send",\s*async \(event, workspaceId: unknown, paneId: unknown, text: unknown\) => \{\s*if \(!mainWindow \|\| mainWindow\.isDestroyed\(\) \|\| event\.sender !== mainWindow\.webContents\)/
-    );
+  it("agents:send: yabancı sender reddedilir; gönderen kapısı yerinde", async () => {
+    const mainWC = { id: 1 };
+    const foreignWC = { id: 2 };
+    const mainWin = { webContents: mainWC, isDestroyed: () => false } as unknown as BrowserWindow;
+
+    const fakeIpc = new FakeIpc();
+    registerAgentsIpc(fakeIpc as unknown as Pick<IpcMain, "handle">, makeAgentsDeps(mainWin));
+
+    const result = await fakeIpc.invoke("agents:send", { sender: foreignWC }, "ws1", "pane1", "merhaba");
+    expect(result).toEqual({ ok: false, reason: "invalid" });
   });
 
-  it("flow:* ve agents:filesRoot yalnız ana pencereden: fromMain kapısı yerinde", () => {
-    expect(main).toMatch(/const fromMain = \(event/);
-    expect(main).toMatch(/fromMain\(event\)/);
+  it("fromMain kapısı: flow:load yabancı sender için boş liste döner", async () => {
+    const mainWC = { id: 1 };
+    const foreignWC = { id: 2 };
+    const mainWin = { webContents: mainWC, isDestroyed: () => false } as unknown as BrowserWindow;
+
+    const fakeIpc = new FakeIpc();
+    registerAgentsIpc(fakeIpc as unknown as Pick<IpcMain, "handle">, makeAgentsDeps(mainWin));
+
+    const result = await fakeIpc.invoke("flow:load", { sender: foreignWC }, "ws1");
+    expect(result).toEqual([]);
+  });
+
+  it("fromMain kapısı: agents:filesRoot yabancı sender için null döner", async () => {
+    const mainWC = { id: 1 };
+    const foreignWC = { id: 2 };
+    const mainWin = { webContents: mainWC, isDestroyed: () => false } as unknown as BrowserWindow;
+
+    const fakeIpc = new FakeIpc();
+    registerAgentsIpc(fakeIpc as unknown as Pick<IpcMain, "handle">, makeAgentsDeps(mainWin));
+
+    const result = await fakeIpc.invoke("agents:filesRoot", { sender: foreignWC }, "ws1");
+    expect(result).toBeNull();
   });
 });
