@@ -491,7 +491,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
       >
         <div className={`flex items-start gap-2 text-xs ${anyConnected ? "text-slate-300" : WARN_TEXT}`}>
           {anyConnected ? (
-            <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-accent-400" />
+            <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--status-success-text)]" />
           ) : (
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           )}
@@ -506,7 +506,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                 key={labelKey}
                 className="flex items-center gap-1.5 rounded-full border border-line bg-control/60 px-2.5 py-1 text-[11px] text-slate-300"
               >
-                <SurfaceIcon size={11} className="text-accent-400" />
+                <SurfaceIcon size={11} className="text-slate-400" />
                 {t(labelKey)}
               </span>
             ))}

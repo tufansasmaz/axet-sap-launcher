@@ -33,6 +33,7 @@ interface RawService {
   server: string | null;
   routerId: string | null;
   memo: string | null;
+  client: string | null;
 }
 
 interface RawRouter {
@@ -43,6 +44,8 @@ interface RawRouter {
 export interface ServiceCredentials {
   username: string | null;
   password: string | null;
+  /** SAP Logon landscape'teki client değeri. Yoksa null. */
+  client: string | null;
 }
 
 function defaultLandscapePath(): string {
@@ -118,7 +121,8 @@ function collectServices(root: any, into: Map<string, RawService>) {
       type: svc["@_type"] ?? "SAPGUI",
       server: svc["@_server"] ?? null,
       routerId: svc["@_routerid"] ?? null,
-      memo: extractMemoText(svc)
+      memo: extractMemoText(svc),
+      client: svc["@_client"] ? String(svc["@_client"]) : null
     });
   }
 }
@@ -230,16 +234,19 @@ export async function loadLandscape(overridePath?: string | null): Promise<SapLa
 export async function getServiceCredentials(serviceUuid: string, overridePath?: string | null): Promise<ServiceCredentials> {
   const services = await loadRawServices(overridePath);
   const svc = services.get(serviceUuid);
-  if (!svc?.memo) return { username: null, password: null };
+  if (!svc) return { username: null, password: null, client: null };
+
+  const client = svc.client ?? null;
+  if (!svc.memo) return { username: null, password: null, client };
 
   const lines = svc.memo
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
 
-  if (lines.length === 0) return { username: null, password: null };
-  if (lines.length === 1) return { username: lines[0], password: null };
-  return { username: lines[0], password: lines[1] };
+  if (lines.length === 0) return { username: null, password: null, client };
+  if (lines.length === 1) return { username: lines[0], password: null, client };
+  return { username: lines[0], password: lines[1], client };
 }
 
 // SAP Logon'un kendi "Memo" alanı bu launcher tarafından kullanıcı adı/şifre

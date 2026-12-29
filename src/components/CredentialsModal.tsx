@@ -13,10 +13,10 @@ interface Props {
   errorMessage: string | null;
   onClose: () => void;
   /** `target`: bağlantı başarılı olunca nerede açılacağı (Sohbet / ajan / kabuk). */
-  onSubmit: (username: string, password: string, client: string, target: SapConnectTarget) => void;
+  onSubmit: (username: string, password: string, client: string, language: string, target: SapConnectTarget) => void;
   /** Ayardaki "SAP bağlanınca" seçimi; yoksa bugünkü davranış (Sohbet). */
   openPreference?: SapConnectOpen;
-  loadDefaults: (serviceUuid: string) => Promise<{ username: string; password: string; client: string }>;
+  loadDefaults: (serviceUuid: string) => Promise<{ username: string; password: string; client: string; language?: string }>;
 }
 
 export default function CredentialsModal({
@@ -34,6 +34,7 @@ export default function CredentialsModal({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [client, setClient] = useState("");
+  const [language, setLanguage] = useState("EN");
   const [loadingDefaults, setLoadingDefaults] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,6 +66,7 @@ export default function CredentialsModal({
         setUsername(defaults.username);
         setPassword(defaults.password);
         setClient(defaults.client);
+        setLanguage(defaults.language ?? "EN");
       })
       .finally(() => setLoadingDefaults(false));
   }, [open, service?.uuid]);
@@ -89,7 +91,7 @@ export default function CredentialsModal({
   const submitTo = (target: SapConnectTarget) => {
     setMenuOpen(false);
     if (!canSubmit) return;
-    onSubmit(username.trim(), password, client.trim(), target);
+    onSubmit(username.trim(), password, client.trim(), language.trim().toUpperCase() || "EN", target);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -148,7 +150,11 @@ export default function CredentialsModal({
           {/* Nerede açılacağı görünür — "Bağlan"ın sonucunu tahmin ettirmiyor. */}
           {defaultTarget && !connecting && (
             <span className="mr-auto text-xs text-slate-500">
-              {t(defaultTarget === "agent" ? "credentialsModal.opensAgent" : "credentialsModal.opensChat")}
+              {t(
+                defaultTarget === "agent"
+                  ? "credentialsModal.opensAgent"
+                  : "credentialsModal.opensChat"
+              )}
             </span>
           )}
           <ModalCancelButton />
@@ -279,6 +285,17 @@ export default function CredentialsModal({
               isCloud ? t("credentialsModal.clientPlaceholderCloud") : t("credentialsModal.clientPlaceholderOnprem")
             }
             disabled={disabled}
+          />
+        </Field>
+
+        <Field label={t("credentialsModal.language")}>
+          <Input
+            value={language}
+            onChange={(e) => setLanguage(e.target.value.toUpperCase().slice(0, 2))}
+            placeholder="EN"
+            maxLength={2}
+            disabled={disabled}
+            className="uppercase"
           />
         </Field>
 

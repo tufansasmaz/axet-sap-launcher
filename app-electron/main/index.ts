@@ -27,7 +27,7 @@ import {
   readSkillVersionStamp,
   readToolkitVersion
 } from "./sapToolkit";
-import { loadConfig, saveConfig, saveLastCredential, saveTrustedCertificates, pushConnectionHistory, saveSystemTier, saveSystemComment } from "./store";
+import { loadConfig, saveConfig, saveLastCredential, saveTrustedCertificates, pushConnectionHistory, saveSystemTier, saveSystemComment, saveSystemLanguage } from "./store";
 import { THEME_SURFACES, windowBackgroundChange } from "../shared/themeSurfaces";
 import { mt, refreshMainLanguage } from "./i18n";
 import { decryptSecret } from "./secureStorage";
@@ -851,7 +851,8 @@ async function resolveCredentialDefaults(config: AppConfig, serviceUuid: string)
   return {
     username: last?.username ?? memo.username ?? "",
     password: decryptSecret(last?.password ?? "") || memo.password || "",
-    client: last?.client ?? ""
+    client: last?.client ?? memo.client ?? "",
+    language: config.systemLanguages?.[serviceUuid] ?? last?.language ?? "EN"
   };
 }
 
@@ -1215,6 +1216,11 @@ function registerIpc(): void {
     // ama asıl tahliyeyi bağlantı BAŞARILIYSA yap — başarısız bağlantıda
     // çalışan bir sistemi boşa kesmemek için.
     const evict = pickEviction(targetDir);
+    // Dil form gönderilince hemen kaydediliyor — başarısız bağlantı ya da
+    // yalnızca SAP GUI açışından da dil hatırlanabilsin diye.
+    if (req.credentials.language) {
+      saveSystemLanguage(req.service.uuid, req.credentials.language);
+    }
     const result = await connectToSystem(config, req);
     // Başarısız İLK bağlantı kayıt ve süreç bırakmasın; zaten bağlı bir
     // sistemin yeniden bağlanması başarısızsa eski bağlantı olduğu gibi kalır.
@@ -1244,8 +1250,14 @@ ${result.message}`;
       saveLastCredential(req.service.uuid, {
         username: req.credentials.username,
         password: req.credentials.password,
-        client: result.effectiveClient ?? req.credentials.client
+        client: result.effectiveClient ?? req.credentials.client,
+        language: req.credentials.language
       });
+      // Dil systemLanguages'e de yazılıyor: başarısız bağlantıdan ya da
+      // yalnızca SAP GUI açışından da dil hatırlanabilsin diye.
+      if (req.credentials.language) {
+        saveSystemLanguage(req.service.uuid, req.credentials.language);
+      }
       pushConnectionHistory(req.service.uuid);
       // Aktif bağlamın SAP tarafının TEK yazarı burası (bkz.
       // activeContext.ts). Şifre BİLEREK taşınmıyor — bu nesne hem ekranda
@@ -1337,7 +1349,11 @@ ${result.message}`;
       // SAP GUI logon ekranını açar (bkz. sapLogon.ts'teki canlı doğrulama
       // notu). Kullanıcı adı/şifre SAP GUI'nin kendi native davranışı
       // yüzünden otomatik dolmuyor (Eclipse'in kendisinde de aynı).
-      return await openInSapLogon(service, config.sapShcutPathOverride);
+      // Dil: systemLanguages'ten (sistem başına kalıcı) ya da lastCredentials.
+      const language = config.systemLanguages?.[service.uuid]
+        ?? config.lastCredentials[service.uuid]?.language
+        ?? "EN";
+      return await openInSapLogon(service, config.sapShcutPathOverride, language);
     } catch (err) {
       return { ok: false, reason: "spawnError", detail: (err as Error).message };
     }

@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { X, FileText } from "lucide-react";
 import type {
   AppConfig,
   AppTheme,
@@ -65,6 +64,7 @@ import TeamLeadListener from "./agents/TeamLeadListener";
 import AgentNotifier from "./agents/AgentNotifier";
 import AgentsModeBadge from "./agents/AgentsModeBadge";
 import FileViewer from "./components/FileViewer";
+import FileTabs from "./components/FileTabs";
 import { ChatStoreProvider } from "./stores/chatStore";
 import { flattenLandscape } from "./lib/landscape";
 import { applyAppearance } from "./ui/appearance";
@@ -105,7 +105,6 @@ export default function App() {
   const [landscape, setLandscape] = useState<SapLandscape | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [connectivity, setConnectivity] = useState<Record<string, ConnectivityState>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -133,6 +132,7 @@ export default function App() {
     username: string;
     password: string;
     client: string;
+    language?: string;
   } | null>(null);
   const [certApproving, setCertApproving] = useState(false);
   // Rol seciminin beklettigi kimlik bilgileri. Rol ekrani artik ACILISTA
@@ -142,6 +142,7 @@ export default function App() {
     username: string;
     password: string;
     client: string;
+    language?: string;
   } | null>(null);
   // Başarılı bağlantıdan sonra axet.code'a devredilen "bu sisteme bağlı bir
   // sohbet aç" isteği (bkz. AxetCodeHome `SapChatRequest`).
@@ -177,7 +178,6 @@ export default function App() {
   const [sapWriteState, setSapWriteState] = useState<SapWriteState>({ sessions: [], pending: [] });
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const scanGenerationRef = useRef(0);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pendingConnectivityRef = useRef<Record<string, ConnectivityState>>({});
   const flushTimerRef = useRef<number | null>(null);
   // Aktif bağlam TEK KEZ burada okunuyor ve prop olarak dağıtılıyor. Hook'u
@@ -759,15 +759,16 @@ export default function App() {
     username: string,
     password: string,
     client: string,
+    language: string,
     target: SapConnectTarget = "chat"
   ) => {
     if (!credentialsTarget) return;
     connectTargetRef.current = target;
     if (config && config.skillProfile === null) {
-      setPendingConnect({ username, password, client });
+      setPendingConnect({ username, password, client, language });
       return;
     }
-    await runConnect(username, password, client);
+    await runConnect(username, password, client, language);
   };
 
   /**
@@ -804,10 +805,10 @@ export default function App() {
     // Rol yokken bir bağlantı beklemeye alınmışsa kaldığı yerden sürüyor.
     // Açılış kapısında böyle bir bekleyen yok; o durumda pencere kapanır ve
     // kullanıcı normal ekrana düşer.
-    if (creds) await runConnect(creds.username, creds.password, creds.client);
+    if (creds) await runConnect(creds.username, creds.password, creds.client, creds.language);
   };
 
-  const runConnect = async (username: string, password: string, client: string) => {
+  const runConnect = async (username: string, password: string, client: string, language?: string) => {
     if (!credentialsTarget) return;
     setConnecting(true);
     setConnectError(null);
@@ -815,7 +816,7 @@ export default function App() {
       const result = await window.api.connect({
         customerPath: credentialsTarget.path,
         service: credentialsTarget.service,
-        credentials: { username, password, client }
+        credentials: { username, password, client, language }
       });
       if (result.ok) {
         pushToast(result.agentAccess?.ok === false ? "warning" : "success", result.message);
@@ -879,7 +880,7 @@ export default function App() {
       } else {
         setConnectError(result.message);
         if (result.certPrompt) {
-          setCertPrompt({ prompt: result.certPrompt, username, password, client });
+          setCertPrompt({ prompt: result.certPrompt, username, password, client, language });
         }
       }
     } catch (err) {
@@ -903,7 +904,7 @@ export default function App() {
         setConnectError(t("certTrust.approveFailed"));
         return;
       }
-      await runConnect(creds.username, creds.password, creds.client);
+      await runConnect(creds.username, creds.password, creds.client, creds.language);
     } catch (err) {
       setCertPrompt(null);
       setConnectError((err as Error).message);
@@ -1102,9 +1103,6 @@ export default function App() {
               />
             ) : listMode === "sapLauncher" ? (
               <LogonSidebar
-                search={search}
-                onSearchChange={setSearch}
-                searchInputRef={searchInputRef}
                 mode={leftPanelMode}
                 onModeChange={setLeftPanelMode}
                 files={
@@ -1212,40 +1210,16 @@ export default function App() {
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {openFiles.length > 0 && (
-                  <div className="flex h-9 w-full min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-sidebar px-2">
-                    <button
-                      onClick={() => setActiveFilePath(null)}
-                      className={`shrink-0 whitespace-nowrap rounded-t-sm px-3 py-1.5 text-xs ${
-                        activeFilePath === null ? "bg-control text-white" : "text-slate-400 hover:bg-hover/60"
-                      }`}
-                    >
-                      {t("app.systemDetailTab")}
-                    </button>
-                    {openFiles.map((f) => (
-                      <div
-                        key={f.path}
-                        onClick={() => setActiveFilePath(f.path)}
-                        className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-t-sm px-3 py-1.5 text-xs ${
-                          activeFilePath === f.path ? "bg-control text-white" : "text-slate-400 hover:bg-hover/60"
-                        }`}
-                      >
-                        <FileText size={12} />
-                        {f.name}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCloseFileTab(f.path);
-                          }}
-                          title={t("app.closeTabTitle")}
-                          className="cursor-pointer rounded p-0.5 hover:bg-active"
-                        >
-                          <X size={11} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <FileTabs
+                    files={openFiles}
+                    activeFilePath={activeFilePath}
+                    onSelect={setActiveFilePath}
+                    onClose={handleCloseFileTab}
+                    systemTabLabel={t("app.systemDetailTab")}
+                    onBackToSystem={() => setActiveFilePath(null)}
+                  />
                 )}
-                <div className="min-w-0 flex-1 overflow-y-auto">
+                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
                   {activeFilePath ? (
                     <FileViewer
                       path={activeFilePath}
