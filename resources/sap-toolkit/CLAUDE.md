@@ -319,7 +319,7 @@ cikan sayi, ustune yazilmis bir uyarlamadir. 2026-09-23'te tam da bu oldu: topta
 | `tr-payroll` | Okuma `ZND_FM_CUST_DATA` RFC'siyle: NTT Studio'da yalniz onayli yazma sunucusundan (teknik danisman + DEV) gecerdi, HR danismaninin isi icin yol yok |
 | `sap-bapi-variant-reader`, `sap-proxy-gen`, `sap-translate-gen` | Motorun `SAPClient`'ini sureç icinde acip SOAP-RFC'yi kendi oturumlariyla yapiyorlar (`rfc_link.open_engine_client`): onay penceresi gormez |
 | `sap-classic-objects`, `sap-lock-release`, `screen-gen-patch` | `soap_rfc.py`/`release_locks.py`/`patch_screen.py` `.conn_adt` parolasiyla `/sap/bc/soap/rfc`'ye dogrudan gidiyor. Kilit icin motorun `adt_clear_lock` / `adt_leftover_sessions` (HER_SEFER) var |
-| `auth-plus` (guncellemesi), `kit-maintenance`, `ntt-skill-setup` | Kullanici karari (auth+ icerigine dokunulmuyor); bakim skill'i kit deposunun kendisi icin; rakip kurulumcu |
+| `auth-plus` (2026-12-29 tamamen kaldirildi; profillerde ve pakette yok), `kit-maintenance`, `ntt-skill-setup` | Kullanici karari (auth+ icerigine dokunulmuyor); bakim skill'i kit deposunun kendisi icin; rakip kurulumcu |
 
 Bilerek AYRISAN (alindi ama birebir degil): `sap-adt` (`__pycache__` farki + iki referans belgesindeki musteri yer tutuculari),
 `sap-adt-router-bridge` (bizde fazladan `adt_rfc_probe.py` var -- yukari akista yok),

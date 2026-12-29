@@ -163,14 +163,9 @@ export const SKILL_CATALOG: Record<string, SkillDef> = {
   "basis-ops-pack": { path: "sap-ecosystem/skills/basis-ops-pack" },
   "automation-pilot-pack": { path: "sap-ecosystem/skills/automation-pilot-pack" },
 
-  // --- AUTH+ : yetki taşıma (ECC → S/4) üç aşaması -------------------------
-  // Üçü de `writeCapable` DEĞİL ve bu bir tercih değil, bir olgu: PFCG rolü
-  // bir ADT nesnesi değil, dolayısıyla buradaki hiçbir araç bir SAP sisteminde
-  // rol yaratamaz. İlk ikisi AGR_*/TSTC/TOBJ tablolarını OKUYOR, üçüncüsü
-  // yalnızca dosya üretiyor — insanın PFCG'de yapacağı işin hazırlığı.
-  "auth-discovery": { path: "auth-plus/skills/auth-discovery" },
-  "auth-gap-analysis": { path: "auth-plus/skills/auth-gap-analysis" },
-  "auth-build": { path: "auth-plus/skills/auth-build" },
+  // AUTH+ (auth-discovery/gap-analysis/build) 2026-12-29 kullanıcı kararıyla
+  // kaldırıldı: betik paketi dağıtılmıyordu (ImportError) ve 8787/GR_PII
+  // kapısını atlayacak biçimde .conn_adt ile çalışıyordu.
 
   // --- SAP GUI ekran yakalama ----------------------------------------------
   // ADT'ye değil, çalışan SAP GUI penceresine bakıyor: PrintWindow ile ekran
@@ -344,14 +339,6 @@ const DOCS = [
   "project-store"
 ];
 
-/**
- * Yetki taşıma (ECC → S/4) üç aşaması. İKİ ROLDE DE var ve bu bir cömertlik
- * değil bir olgu: PFCG rolü bir ADT nesnesi değil, bu üç skill'in hiçbiri bir
- * SAP sisteminde rol yaratamıyor. İlk ikisi AGR_, TSTC ve TOBJ tablolarını
- * OKUYOR, üçüncüsü yalnızca dosya üretiyor — insanın PFCG'de yapacağı işin
- * hazırlığı. Yetki analizi de zaten çoğunlukla modül tarafının işi.
- */
-const AUTH = ["auth-discovery", "auth-gap-analysis", "auth-build"];
 
 /**
  * Danışmanlık döngüsü: talep gelir (`sap-cr-scope`), yapılır, teslim edilir
@@ -416,7 +403,6 @@ export const PROFILE_SKILLS: Record<SkillProfile, string[]> = {
     "process-test",
     "hr-diagnose",
     "sf-hcm-integration",
-    ...AUTH,
     ...DANISMANLIK,
     ...DOCS,
     ...OFFICE,
@@ -475,7 +461,6 @@ export const PROFILE_SKILLS: Record<SkillProfile, string[]> = {
     "cap-dev-pack",
     "basis-ops-pack",
     "automation-pilot-pack",
-    ...AUTH,
     ...DANISMANLIK,
     ...ABAPGIT,
     ...DOCS,

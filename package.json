@@ -91,7 +91,8 @@
         "filter": [
           "!**/__pycache__/**",
           "!**/*.pyc",
-          "!**/test_*.py"
+          "!**/test_*.py",
+          "!auth-plus/**"
         ]
       },
       {
