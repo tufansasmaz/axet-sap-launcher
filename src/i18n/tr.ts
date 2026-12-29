@@ -1628,7 +1628,7 @@ export const tr = {
   "office.card.phase": "Şu an",
   "office.card.reply": "Son cevap",
   "office.card.question": "Soru",
-  "office.card.open": "Tıkla: terminalinde aç",
+  "office.card.open": "Tıkla: terminal bölmesine git",
   "office.card.noTask": "Şu an görevi yok",
   "office.say.onIt": "Tamam, başlıyorum",
   "office.say.done": "Bitti!",

@@ -1535,7 +1535,7 @@ export const en: Record<TranslationKey, string> = {
   "office.card.phase": "Now",
   "office.card.reply": "Last answer",
   "office.card.question": "Question",
-  "office.card.open": "Click: open its terminal",
+  "office.card.open": "Click: go to its terminal pane",
   "office.card.noTask": "No task right now",
   "office.say.onIt": "On it!",
   "office.say.done": "Done!",

@@ -705,12 +705,15 @@ export default function OfficeView({
   );
 }
 
-/** Kişi etiketlerinin renkleri: durum çipinin zemini. */
+/**
+ * Kişi etiketlerinin renkleri: uygulama genelindeki CSS değişkenlerini kullanır
+ * (ajan kart listesiyle renk tutarlılığı; sabit hex'ler kaldırıldı).
+ */
 const CHIP_TONE: Record<StatusTone, string> = {
-  success: "bg-[#2f9e63] text-[#eafff2]",
-  warning: "bg-[#d6a531] text-[#1b1d24]",
-  danger: "bg-[#c4554d] text-white",
-  muted: "bg-[#3a4152] text-[#c9cfdb]"
+  success: "bg-[var(--status-success-bg)] text-[var(--status-success-text)]",
+  warning: "bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]",
+  danger: "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]",
+  muted: "bg-control text-slate-400"
 };
 
 function OfficePerson({
@@ -760,7 +763,18 @@ function OfficePerson({
           }`}
         >
           <span data-tone={view.tone} className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[view.tone]}`} />
-          <span title={name} className={`min-w-0 truncate ${view.tone === "success" ? "text-[#3ddc84]" : "text-[#c9cfdb]"}`}>
+          <span
+            title={name}
+            className={`min-w-0 truncate ${
+              view.tone === "success"
+                ? "text-[#3ddc84]"
+                : view.tone === "warning"
+                  ? "text-[var(--status-warning-text)]"
+                  : view.tone === "danger"
+                    ? "text-[var(--status-danger-text)]"
+                    : "text-[#c9cfdb]"
+            }`}
+          >
             {name}
           </span>
         </span>
@@ -768,7 +782,7 @@ function OfficePerson({
           <span
             data-office-chip=""
             title={view.question ?? undefined}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1 font-mono text-2xs leading-4 ${CHIP_TONE[view.tone]}`}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1 font-mono text-2xs leading-4 ${CHIP_TONE[view.tone]} ${view.pose === "typing" ? "motion-safe:animate-pulse" : ""}`}
           >
             <span>{state}</span>
             {view.estimated && (
