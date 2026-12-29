@@ -1024,11 +1024,13 @@ Windows Gezgini'nde açar.
 ## Uygulamalar Ekranı
 
 Raydaki **Uygulamalar** sekmesi (ızgara ikonu, **Ctrl+4**) hazır işleri kart
-olarak listeler: Keşif özeti, Clean Core analizi, Fit-Gap kontrolü, BBP, FS/TS
-oluşturma, FS/TS inceleme, ekran ve Fiori taslağı, koddan teknik doküman, test
-senaryosu, dump ve kök neden analizi, RAP Companion. Kartlar SAP Activate
-fazlarına göre gruplanır (Presales … Run); kenar çubuğundan faza süzebilir,
-arayabilirsin.
+olarak listeler: Keşif özeti, Clean Core analizi, S/4 dönüşüm kapsamı,
+Fit-Gap kontrolü, BBP, Kütüphane eşleştirme, FS/TS oluşturma, FS/TS inceleme,
+CR boyutlandırma, ATC düzeltme kuyruğu, Customizing kontrol listesi, Kod kalite
+karnesi, ekran ve Fiori taslağı, RAP Companion, Teslim dokümanı, Kullanıcı
+dokümanı, Test senaryosu, Excel karşılaştırma, dump ve kök neden analizi,
+Haftalık durum raporu. Kartlar SAP Activate fazlarına göre gruplanır
+(Presales … Run); kenar çubuğundan faza süzebilir, arayabilirsin.
 
 - Her uygulama arka planda **axet.code**'da, sohbetle aynı yoldan ve bizim
   yeteneklerimizle (skill) çalışır; axet.flows'a bağlanmaz. Kartı aç, formu
