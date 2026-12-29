@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Files,
   Gauge,
@@ -11,13 +13,11 @@ import {
   Mail,
   MessageSquare,
   Plug,
-  RefreshCw,
-  Unplug,
-  XCircle
+  Unplug
 } from "lucide-react";
 import { useLanguage, useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
-import { btn, iconBtn } from "../ui/buttons";
+import { btn } from "../ui/buttons";
 import type { ConnectorCheck, ConnectorInventory, ConnectorMode, ConnectorProvider } from "../../app-electron/shared/types";
 
 // Uygulama Bağlantıları — Outlook/SharePoint connector'ları. MİMARİ
@@ -48,9 +48,9 @@ import type { ConnectorCheck, ConnectorInventory, ConnectorMode, ConnectorProvid
 // şikayetinin kaynağı tam olarak buydu. Tek doğruluk kaynağı artık
 // `connectorEnabled`; onu da hem sohbet hem iki ajan aynı yerden okuyor
 // (bkz. app-electron/main/connectorPolicy.ts).
-const PROVIDERS: { id: ConnectorProvider; icon: typeof Mail; labelKey: TranslationKey }[] = [
-  { id: "outlook", icon: Mail, labelKey: "appConnections.providerOutlook" },
-  { id: "sharepoint", icon: Files, labelKey: "appConnections.providerSharepoint" }
+const PROVIDERS: { id: ConnectorProvider; icon: typeof Mail; labelKey: TranslationKey; descKey: TranslationKey }[] = [
+  { id: "outlook", icon: Mail, labelKey: "appConnections.providerOutlook", descKey: "appConnections.descOutlook" },
+  { id: "sharepoint", icon: Files, labelKey: "appConnections.providerSharepoint", descKey: "appConnections.descSharepoint" }
 ];
 
 // Bağlı bir uygulamanın araçlarının ULAŞTIĞI yerler. Kullanıcının isteği:
@@ -79,6 +79,24 @@ function randomRequestId(): string {
 // SystemPanel). Buradaki `amber-*` sınıfları istisnaydı.
 const WARN_BOX = "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)]";
 const WARN_TEXT = "text-[var(--status-warning-text)]";
+
+/** Katlanabilir teknik ayrıntı bölümü. Başlık tıklanabilir. */
+function DetailsRow({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-2 pl-11">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-500 hover:text-slate-300"
+      >
+        {open ? <ChevronDown size={11} aria-hidden /> : <ChevronRight size={11} aria-hidden />}
+        {label}
+      </button>
+      {open && <div className="mt-1.5">{children}</div>}
+    </div>
+  );
+}
 
 /** Kartın içindeki uyarı + tek eylem. Sağlayıcıya ait, ekrana değil. */
 function ProviderHint({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
@@ -294,151 +312,95 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
     return "portal" as const;
   };
 
-  const anyConnected = PROVIDERS.some(({ id }) => enabled[id]);
+  const connectedCount = PROVIDERS.filter(({ id }) => enabled[id]).length;
+  const anyConnected = connectedCount > 0;
 
   return (
     <div className="space-y-4">
-      <p className="text-xs leading-relaxed text-slate-400">{t("appConnections.intro")}</p>
+      {/* Özet satır: kaç bağlantı açık */}
+      <p className="text-xs text-slate-400">
+        {t("appConnections.summary", { connected: connectedCount, total: PROVIDERS.length })}
+      </p>
 
-      {/* TEK SÜTUN LİSTE (2026-10-19, Hazırlık ekranıyla aynı dil): simge ·
-          ad + durum · son sonuç · tek eylem. Eski iki kartlı ızgarada bağlı
-          kartın altı boş kalıyor, hatalı kartın uyarısı onu yarım ekran
-          uzatıyordu; ayrıca iki "Bağlan" düğmesi aynı anda dolgulu vurguydu
-          (ekranda en fazla bir birincil düğme kuralı, bkz. buttons.ts). */}
+      {/* Sağlayıcı listesi — tek sütun, her biri tek satır + katlanabilir
+          Ayrıntı */}
       <ul className="divide-y divide-line-subtle rounded-lg border border-line bg-app/30">
-        {PROVIDERS.map(({ id, icon: Icon, labelKey }) => {
+        {PROVIDERS.map(({ id, icon: Icon, labelKey, descKey }) => {
           const result = results[id];
           const busy = busyProvider === id;
           const isOn = Boolean(enabled[id]);
           const failed = Boolean(result && !result.connected);
-          // ÜÇ DURUM VAR, İKİ DEĞİL: rozet/buton `connectorEnabled` (tek
-          // doğruluk kaynağı), altındaki satır `connectorLastResults` (son
-          // ölçüm). "Bağlantıyı Kes" yalnız birincisini değiştiriyor; eski
-          // başarılı ölçüm geçmiş zamana çekiliyor ve yeşilden çıkarılıyor
-          // (kullanıcı bildirdi, 2026-09-06).
           const stale = Boolean(result?.connected && !isOn);
-          // Ajanın KENDİ cümlesi tırnak içinde — uygulamanın sözü değil,
-          // modelin serbest cevabı. `error` tırnaklanmıyor: sistem hatası.
-          const line = !result
-            ? ""
-            : stale
-              ? t("appConnections.wasWorking")
-              : result.error
-                ? result.error
-                : result.detail
-                  ? `«${result.detail}»`
-                  : result.connected
-                    ? t("appConnections.connected")
-                    : t("appConnections.notConnected");
           const mcpUrl = mcpUrls[id];
           const issue = isOn ? null : diagnose(result);
           const name = t(labelKey);
+
+          // Ayrıntı bölümünde gösterilecek ham veri
+          const rawDetail = result?.error || result?.detail || "";
+
           return (
             <li key={id} aria-label={name} aria-busy={busy || undefined} className="min-w-0 px-3.5 py-3">
-              <div className="flex items-start gap-3">
+              {/* Ana satır: simge · ad + açıklama · durum rozeti · tek buton */}
+              <div className="flex items-center gap-3">
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                     isOn ? "border-line-strong bg-control text-slate-200" : "border-line bg-control text-slate-500"
                   }`}
                   aria-hidden
                 >
-                  <Icon size={16} />
+                  <Icon size={15} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-semibold text-slate-100">{name}</span>
-                    <span
-                      className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium ${
-                        busy
-                          ? "bg-control text-slate-300"
-                          : isOn
-                            ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
-                            : failed
-                              ? "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
-                              : "bg-control text-slate-400"
-                      }`}
-                    >
-                      {busy ? (
-                        <Loader2 size={9} className="animate-spin" aria-hidden />
-                      ) : (
-                        <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-                      )}
-                      {busy
-                        ? t("appConnections.statusConnecting")
-                        : isOn
-                          ? t("appConnections.statusConnected")
-                          : failed
-                            ? t("appConnections.statusFailed")
-                            : t("appConnections.statusDisconnected")}
-                    </span>
-                  </div>
-                  {/* Bu adres, uygulamanın DEĞİL axet-code'un bağlandığı yer. */}
-                  {mcpUrl && (
-                    <div className="truncate text-2xs text-slate-500" title={mcpUrl}>
-                      {t("appConnections.servedBy")} · {mcpUrl}
-                    </div>
-                  )}
-                  {/* Son sonuç. `role="status"`: doğrulama 30-60 sn sürüyor;
-                      bittiğinde ekran okuyucu sonucu kendiliğinden okuyor. */}
-                  <div role="status" aria-live="polite" className="mt-1.5 empty:hidden">
-                    {result && (
-                      <>
-                        <div
-                          className={`flex items-start gap-1.5 text-xs ${
-                            stale
-                              ? "text-slate-500"
-                              : result.connected
-                                ? "text-[var(--status-success-text)]"
-                                : "text-[var(--status-danger-text)]"
-                          }`}
-                        >
-                          {stale ? (
-                            <History size={13} className="mt-0.5 shrink-0" aria-hidden />
-                          ) : result.connected ? (
-                            <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden />
-                          ) : (
-                            <XCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
-                          )}
-                          {/* Uzun URL'li cevap satırı yırtmasın; tamamı title'da. */}
-                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                            <span className="line-clamp-3" title={result.error || result.detail || ""}>
-                              {line}
-                            </span>
-                          </span>
-                        </div>
-                        <div className="pl-[19px] text-2xs text-slate-500">
-                          {t("appConnections.checkedAt", { time: formatCheckedAt(result.checkedAt, language) })}
-                        </div>
-                      </>
-                    )}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-semibold text-slate-100">{name}</span>
+                    <span className="text-[11px] text-slate-500">{t(descKey)}</span>
                   </div>
                 </div>
 
-                {/* TEK eylem: bağlıysa kes, değilse bağlan. Yanındaki yenileme
-                    aynı eylemin kendisi (yeniden doğrula). */}
-                <div className="flex shrink-0 items-center gap-1.5">
+                {/* Durum rozeti */}
+                <span
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium ${
+                    busy
+                      ? "bg-control text-slate-300"
+                      : isOn
+                        ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+                        : failed
+                          ? "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+                          : "bg-control text-slate-400"
+                  }`}
+                >
+                  {busy ? (
+                    <Loader2 size={9} className="animate-spin" aria-hidden />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                  )}
+                  {busy
+                    ? t("appConnections.statusConnecting")
+                    : isOn
+                      ? t("appConnections.statusConnected")
+                      : failed
+                        ? t("appConnections.statusFailed")
+                        : t("appConnections.statusDisconnected")}
+                </span>
+
+                {/* TEK eylem: bağlantı açıksa kes, kapalıysa bağlan.
+                    Bağlanırken İptal düğmesi görünür. */}
+                <div className="flex shrink-0 items-center gap-1.5" role="status" aria-live="polite">
                   {busy && (
                     <button type="button" onClick={handleCancel} className={btn("ghost", "sm")}>
                       {t("common.cancel")}
                     </button>
                   )}
                   {isOn ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleConnect(id)}
-                        disabled={Boolean(busyProvider)}
-                        title={t("appConnections.recheck")}
-                        aria-label={t("appConnections.recheck")}
-                        className={iconBtn("neutral", "sm")}
-                      >
-                        {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-                      </button>
-                      <button type="button" onClick={() => void handleDisconnect(id)} className={btn("neutral", "sm")}>
-                        <Unplug size={13} aria-hidden />
-                        {t("appConnections.disconnect")}
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnect(id)}
+                      disabled={Boolean(busyProvider)}
+                      className={btn("neutral", "sm")}
+                    >
+                      <Unplug size={13} aria-hidden />
+                      {t("appConnections.disconnect")}
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -453,9 +415,9 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                 </div>
               </div>
 
-              {/* Uyarı, ait olduğu satırın İÇİNDE ve metnin hizasında. */}
+              {/* Hata / uyarı: bağlantı sorunu varsa kısa sebep + ne yapmalı */}
               {issue && (
-                <div className="mt-2 pl-12">
+                <div className="mt-2 pl-11">
                   {issue === "project" ? (
                     <ProviderHint
                       text={t("appConnections.selectProjectHint")}
@@ -477,18 +439,50 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                   )}
                 </div>
               )}
+
+              {/* Katlanabilir teknik ayrıntı: MCP adresi, son kontrol, ham hata */}
+              {(result || mcpUrl) && (
+                <DetailsRow label={t("appConnections.details")}>
+                  <div className="space-y-1 text-[11px] leading-relaxed text-slate-500">
+                    {mcpUrl && (
+                      <div>
+                        <span className="text-slate-600">{t("appConnections.servedBy")}: </span>
+                        <span className="break-all">{mcpUrl}</span>
+                      </div>
+                    )}
+                    {result?.checkedAt && (
+                      <div>
+                        {t("appConnections.checkedAt", { time: formatCheckedAt(result.checkedAt, language) })}
+                      </div>
+                    )}
+                    {stale && (
+                      <div className="flex items-start gap-1">
+                        <History size={11} className="mt-0.5 shrink-0" aria-hidden />
+                        {t("appConnections.wasWorking")}
+                      </div>
+                    )}
+                    {!stale && result && !result.connected && rawDetail && (
+                      <div>
+                        <span className="text-slate-600">{t("appConnections.rawError")}: </span>
+                        <span className="break-words [overflow-wrap:anywhere]">{rawDetail}</span>
+                      </div>
+                    )}
+                    {!stale && result?.connected && result.detail && (
+                      <div className="flex items-start gap-1 text-[var(--status-success-text)]">
+                        <CheckCircle2 size={11} className="mt-0.5 shrink-0" aria-hidden />
+                        <span>«{result.detail}»</span>
+                      </div>
+                    )}
+                  </div>
+                </DetailsRow>
+              )}
             </li>
           );
         })}
       </ul>
 
-      {/* Bağlı bir uygulamanın nerelerde işe yaradığı. Hiçbiri bağlı değilken
-          aynı kutu, "şu an hiçbiri yok" diyor — eski ekranda bu ayrım hiç
-          yazmıyordu ve kullanıcı sohbette araçların neden olmadığını
-          anlayamıyordu. */}
-      <div
-        className={`rounded-xl border p-3 ${anyConnected ? "border-line bg-app/30" : WARN_BOX}`}
-      >
+      {/* Bağlı uygulamaların nerelerde işe yaradığı */}
+      <div className={`rounded-xl border p-3 ${anyConnected ? "border-line bg-app/30" : WARN_BOX}`}>
         <div className={`flex items-start gap-2 text-xs ${anyConnected ? "text-slate-300" : WARN_TEXT}`}>
           {anyConnected ? (
             <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--status-success-text)]" />
@@ -514,10 +508,8 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
         )}
       </div>
 
-      {/* BEDEL. Bu ekran bugüne kadar yalnızca "bağlı mı" diyordu; bağlı
-          olmanın her tura eklediği araç tanımlarını hiç söylemiyordu.
-          Ölçüm ve neden TAHMİN olduğu: connectorInventory.ts başlığı.
-          Kayıt yoksa kutu da yok — boş bir kutu bilgi değil, gürültü. */}
+      {/* Tur başına bedel. Özet + dayanak HER ZAMAN görünür; kayıt listesi
+          katlanabilir (UUID'ler teknik detay). */}
       {projectDir && inventory && (inventory.records.length > 0 || !inventory.known) && (
         <div className="rounded-xl border border-line bg-app/30 p-3">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-200">
@@ -526,8 +518,6 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
           </div>
 
           {!inventory.known ? (
-            // Bilinmiyor ≠ sıfır. Günlükte tam bir senkronizasyon bloğu
-            // bulunamadıysa sayı uydurmak yerine sebebi yazıyoruz.
             <p className="text-[11px] leading-relaxed text-slate-500">{t("connectorCost.unknown")}</p>
           ) : (
             <>
@@ -539,46 +529,38 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                 })}
               </p>
 
-              <ul className="mt-2 space-y-1">
-                {inventory.records.map((record) => (
-                  <li
-                    key={record.uuid}
-                    className={`flex items-center gap-2 text-[11px] ${
-                      record.disabledInLog ? "text-slate-600" : "text-slate-400"
-                    }`}
-                    title={record.url || undefined}
-                  >
-                    <span className="truncate font-medium">{record.displayName}</span>
-                    {record.type && <span className="shrink-0 text-slate-600">{record.type}</span>}
-                    {/* Araç sayısı KAYIT BAŞINA yazılıyor: toplam sayının
-                        nereden geldiği ancak burada görülüyor ve türler eşit
-                        değil (Outlook 25, SharePoint 17). Ölçülmemiş bir tür
-                        "≈" ile ayrılıyor. */}
-                    {record.tools !== undefined && (
-                      <span className="shrink-0 text-slate-600">
-                        {t(record.measured ? "connectorCost.recordTools" : "connectorCost.recordToolsEstimate", {
-                          tools: record.tools
-                        })}
-                      </span>
-                    )}
-                    {/* Kimliğin ilk sekiz hanesi: portalde aynı adı taşıyan
-                        iki kaydı ayırt etmenin tek yolu bu. Tamamı `title`'da
-                        değil çünkü orada URL var — o daha çok işe yarıyor. */}
-                    <span className="shrink-0 font-mono text-slate-600">{record.uuid.slice(0, 8)}</span>
-                    {record.disabledInLog && (
-                      <span className="shrink-0 rounded-full bg-control px-1.5 py-0.5 text-[10px] text-slate-500">
-                        {t("connectorCost.disabled")}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {/* Kayıt listesi — kimlik ve araç sayısı teknik ayrıntı,
+                  katlanabilir. Toplam sayı yukarıda kalıyor. */}
+              <DetailsRow label={`${t("connectorCost.records")} (${inventory.records.length})`}>
+                <ul className="space-y-1">
+                  {inventory.records.map((record) => (
+                    <li
+                      key={record.uuid}
+                      className={`flex items-center gap-2 text-[11px] ${
+                        record.disabledInLog ? "text-slate-600" : "text-slate-400"
+                      }`}
+                      title={record.url || undefined}
+                    >
+                      <span className="truncate font-medium">{record.displayName}</span>
+                      {record.type && <span className="shrink-0 text-slate-600">{record.type}</span>}
+                      {record.tools !== undefined && (
+                        <span className="shrink-0 text-slate-600">
+                          {t(record.measured ? "connectorCost.recordTools" : "connectorCost.recordToolsEstimate", {
+                            tools: record.tools
+                          })}
+                        </span>
+                      )}
+                      <span className="shrink-0 font-mono text-slate-600">{record.uuid.slice(0, 8)}</span>
+                      {record.disabledInLog && (
+                        <span className="shrink-0 rounded-full bg-control px-1.5 py-0.5 text-[10px] text-slate-500">
+                          {t("connectorCost.disabled")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </DetailsRow>
 
-              {/* Tahminin dayanağı HER ZAMAN görünür. Gizlenmiş bir dayanak,
-                  bu sayının ölçülmüş sanılması demekti. */}
-              {/* Ölçülmemiş tür varsa ÖNCE o söyleniyor: dayanak satırı
-                  "okundu" diyor, bu satır ise o okumanın bu kayıtları
-                  kapsamadığını. */}
               {inventory.unmeasuredCount > 0 && (
                 <p className="mt-2 text-[10px] leading-relaxed text-[var(--status-warning-text)]">
                   {t("connectorCost.unmeasured", {
@@ -587,6 +569,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
                   })}
                 </p>
               )}
+              {/* DAYANAK her zaman görünür */}
               <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
                 {t("connectorCost.basis", {
                   date: inventory.anchor.measuredAt,
@@ -611,11 +594,7 @@ export default function AppConnectionsSection({ onOpenProjectTerminal, projectDi
         </div>
       )}
 
-      {/* Kip ayarı ARTIK SADECE BURADA. Eskiden Ayarlar'daydı ve orada "off"
-          da seçilebiliyordu: aynı şeyi (açık/kapalı) iki ayrı yerden ifade
-          etmek, "bağlandı diyor ama olmuyor" şikayetinin ta kendisiydi.
-          Açık/kapalı artık yukarıdaki Bağlan/Kes butonu; buradaki seçim
-          yalnızca AÇIK olanların ne zaman yükleneceği — bir hız ayarı. */}
+      {/* Yükleme zamanı — yalnızca en az bir bağlantı açıkken gösterilir */}
       {mode && anyConnected && (
         <div className="rounded-xl border border-line bg-app/30 p-3">
           <div className="mb-2 text-xs font-medium text-slate-200">{t("appConnections.modeTitle")}</div>
