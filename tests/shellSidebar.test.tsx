@@ -344,9 +344,12 @@ describe("açıkken düğme yerleri", () => {
     renderSidebar();
     const collapse = screen.getByRole("button", { name: "Kenar çubuğunu daralt" });
     const tabs = screen.getByRole("tablist");
-    expect(collapse.parentElement).toBe(tabs.parentElement!.parentElement);
+    // Bildirim zili için eklenen sarmalayıcı nedeniyle collapse artık nav'ın
+    // kardeşinin içinde. Ortak flex satırını (tabs'ın büyük ebeveyni =
+    // collapse'ın büyük ebeveyni) paylaştıklarını kontrol ediyoruz.
+    expect(collapse.parentElement!.parentElement).toBe(tabs.parentElement!.parentElement);
     expect(tabs.compareDocumentPosition(collapse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Dipteki satırda değil.
+    // Sarmalayıcı div dipteki Ayarlar düğmesini içermiyor.
     expect(collapse.parentElement!.contains(screen.getByRole("button", { name: "Ayarlar" }))).toBe(false);
   });
 

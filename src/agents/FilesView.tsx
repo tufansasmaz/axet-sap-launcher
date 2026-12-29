@@ -1,20 +1,19 @@
 // Ajanlar > Dosyalar (kararlilik-2 R7).
 //
 // Kullanıcı: "Ajanlarda dosya görüntüleme yok. Dosya görüntüleme kısmında dosya
-// dizinini açacak bir buton yok." Ekibin proje klasörü: ağaç + SALT OKUNUR
-// önizleme. Gezgin ve önizleme Sohbet'in Dosyalar panelindekiyle aynı bileşenler
-// (FileExplorer/FileViewer); büyük dosya (2 MB üstü kırpılır) ve ikili içerik
-// koruması onların içinde (fsExplorer.readTextFile). Düzenleme kapalı: ajanlar
-// aynı klasöre yazarken ikinci bir yazar açmak istemiyoruz.
+// dizinini açacak bir buton yok." Ekibin proje klasörü: ağaç + belge sekmeleri.
+// Gezgin Sohbet'in Dosyalar paneli ile aynı bileşen (FileExplorer); FileViewer
+// artık bu görünümün içinde değil — DocFilesContext üzerinden ana içerik
+// alanında DocTabsViewer katmanına taşındı (kullanıcı isteği, 2026-12-29).
 //
 // Kök renderer'dan gelmiyor: ana süreç alan kaydından okuyor ve okuma iznini o
 // köke veriyor (`agents:filesRoot`). "Gezgin'de aç" da aynı kayıttan
 // (`changes:openRoot`).
 import { useEffect, useState } from "react";
-import { FolderOpen, X } from "lucide-react";
+import { FolderOpen } from "lucide-react";
 import type { FsEntry } from "../../app-electron/shared/types";
 import FileExplorer from "../components/FileExplorer";
-import FileViewer from "../components/FileViewer";
+import { useDocFiles } from "../lib/docFilesContext";
 import { useT } from "../i18n";
 import type { TerminalWorkspace } from "../stores/terminalTypes";
 import { TOOL_BUTTON } from "../ui/buttons";
@@ -22,13 +21,11 @@ import { TOOL_BUTTON } from "../ui/buttons";
 export default function FilesView({ workspace, visible = true }: { workspace: TerminalWorkspace; visible?: boolean }) {
   const t = useT();
   const [root, setRoot] = useState<string | null | undefined>(undefined);
-  const [openFile, setOpenFile] = useState<FsEntry | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const { openFile } = useDocFiles();
 
   useEffect(() => {
     let cancelled = false;
     setRoot(undefined);
-    setOpenFile(null);
     window.api
       .agentsFilesRoot(workspace.id)
       .then((dir) => {
@@ -42,6 +39,10 @@ export default function FilesView({ workspace, visible = true }: { workspace: Te
     };
     // Kök klasör değişince (RepoChip "Değiştir") yeniden sorulsun.
   }, [workspace.id, workspace.root]);
+
+  const handleSelectFile = (entry: FsEntry) => {
+    openFile(entry.path, entry.name);
+  };
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-app pl-14">
@@ -67,38 +68,14 @@ export default function FilesView({ workspace, visible = true }: { workspace: Te
       )}
 
       {root && (
-        <div className="flex min-h-0 flex-1">
-          <div className={`min-h-0 ${openFile ? "w-[40%] max-w-[420px] shrink-0 border-r border-line-subtle" : "flex-1"} overflow-hidden`}>
-            <FileExplorer
-              rootDir={root}
-              rootLabel={workspace.name}
-              selectedPath={openFile?.path ?? null}
-              onSelectFile={setOpenFile}
-              autoRefresh={visible}
-              onExternalChange={() => setReloadToken((n) => n + 1)}
-            />
-          </div>
-          {openFile && (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-subtle px-3 py-1.5">
-                <span className="truncate font-mono text-[11px] text-slate-300" title={openFile.path}>
-                  {openFile.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setOpenFile(null)}
-                  title={t("chatFiles.closeFile")}
-                  aria-label={t("chatFiles.closeFile")}
-                  className="cursor-pointer rounded p-0.5 text-slate-500 transition hover:bg-hover hover:text-slate-200"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <FileViewer path={openFile.path} name={openFile.name} reloadToken={reloadToken} />
-              </div>
-            </div>
-          )}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <FileExplorer
+            rootDir={root}
+            rootLabel={workspace.name}
+            selectedPath={null}
+            onSelectFile={handleSelectFile}
+            autoRefresh={visible}
+          />
         </div>
       )}
     </div>

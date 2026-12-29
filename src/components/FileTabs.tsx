@@ -1,5 +1,8 @@
 // FileTabs: dosya sekme cubugu - her sekme erisilebilir <button> elementi.
 // D8: div+onClick yerine semantik button (klavye gezinme, ekran okuyucu).
+//
+// `dirty` işareti: kaydedilmemiş değişiklik olan sekme başlığının yanında
+// küçük bir doldurulmuş daire gösteriliyor (● u+25CF).
 
 import { FileText, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -7,6 +10,8 @@ import { useT } from "../i18n";
 export interface FileTab {
   path: string;
   name: string;
+  /** Kaydedilmemiş değişiklik var mı. Varsa sekme başlığında nokta belirir. */
+  dirty?: boolean;
 }
 
 interface Props {
@@ -55,6 +60,15 @@ export default function FileTabs({
           >
             <FileText size={12} aria-hidden="true" />
             {f.name}
+            {/* Kaydedilmemiş değişiklik göstergesi */}
+            {f.dirty && (
+              <span
+                aria-label={t("docTabs.unsavedDot")}
+                className="text-[9px] leading-none text-accent-400"
+              >
+                {t("docTabs.unsavedDot")}
+              </span>
+            )}
             <span
               role="button"
               tabIndex={0}
@@ -69,8 +83,8 @@ export default function FileTabs({
                   onClose(f.path);
                 }
               }}
-              title={t("app.closeTabTitle")}
-              aria-label={t("app.closeTabTitle")}
+              title={t("docTabs.closeTabTitle")}
+              aria-label={t("docTabs.closeTabTitle")}
               className="cursor-pointer rounded p-0.5 hover:bg-active"
             >
               <X size={11} />

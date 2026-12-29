@@ -2866,7 +2866,14 @@ export const tr = {
   "notifications.systemDisconnect": "Sistem bağlantısı koptu: {system}",
   "notifications.goToAgents": "Ajanlar'a git",
   "notifications.goToApps": "Uygulamalara git",
-  "notifications.goToWrite": "Onaya git"
+  "notifications.goToWrite": "Onaya git",
+  // Belge sekmeleri (DocTabs)
+  "docTabs.unsavedDot": "●",
+  "docTabs.closeTabTitle": "Sekmeyi kapat (Ctrl+W)",
+  "docTabs.confirmCloseTitle": "Kaydedilmemiş değişiklikler",
+  "docTabs.confirmCloseMessage": "'{name}' dosyasında kaydedilmemiş değişiklikler var. Kapatmak istediğine emin misin?",
+  "docTabs.confirmCloseYes": "Kaydetmeden kapat",
+  "docTabs.openDocTab": "Dosya sekmesi"
 };
 
 

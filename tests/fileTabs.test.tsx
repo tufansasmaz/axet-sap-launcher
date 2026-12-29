@@ -55,8 +55,8 @@ describe("FileTabs D8: semantic button elements", () => {
 
   it("kapat dügmesine tiklaninca onClose cagrilir; onSelect tetiklenmez", () => {
     const { onSelect, onClose } = mount("C:\\docs\\a.ts");
-    // "Sekmeyi kapat" title'li button
-    const closeBtns = screen.getAllByTitle("Sekmeyi kapat");
+    // "Sekmeyi kapat (Ctrl+W)" title'li span (docTabs.closeTabTitle)
+    const closeBtns = screen.getAllByTitle("Sekmeyi kapat (Ctrl+W)");
     fireEvent.click(closeBtns[0]);
     expect(onClose).toHaveBeenCalledWith("C:\\docs\\a.ts");
     expect(onSelect).not.toHaveBeenCalled();
