@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, screen, session, Notification } from "electron";
 import path from "node:path";
-import { promises as fs, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { promises as fs, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ensureToolDirsOnPath } from "./toolPath";
 import { detectClaudeLauncher } from "./claudeInstall";
@@ -89,7 +89,7 @@ import {
 import { recoverAnswer } from "./axetChatRecovery";
 import { readBinding } from "./axetSessionBinding";
 import { axetBinaryMessage, axetBinaryStatus, axetUpdateAvailable, persistUpdateSeen } from "./axetCodeVersion";
-import { closeSessionDbs } from "./axetSessionDb";
+import { closeSessionDbs, sessionPeriodStats } from "./axetSessionDb";
 import { createAxetAgentsCache, detectEngines, engineDetails, runAxetCode, whereOnPath } from "./agentEngineProbe";
 import type { AgentEngineInfo } from "../shared/agentTypes";
 import { readAttachmentPreview, saveClipboardAttachment } from "./chatAttachments";
@@ -2075,6 +2075,54 @@ ${result.message}`;
   // tutmaya gerek yok.
   ipcMain.handle("chatSessions:load", () => loadChatSessions());
   ipcMain.handle("chatSessions:save", (_event, state: ChatSessionsState) => saveChatSessions(state));
+
+  // Dashboard jeton istatistikleri: bugün ve son 7 gündeki oturumların
+  // toplam jeton / oturum sayısı ve ortalama süre. Config'teki çalışma
+  // klasöründe (ve altında) bulunan tüm axet-code DB'lerinden toplanıyor.
+  // DB yoksa ya da hiç kayıt yoksa null dönüyor (kart gizli).
+  ipcMain.handle("axet:sessionStats", () => {
+    const cfg = loadConfig();
+    const workspaceDir = cfg.axetWorkspaceDir;
+    if (!workspaceDir || !existsSync(workspaceDir)) return { today: null, week: null };
+    // Proje klasörlerini tara (maks 3 kat derinlik, node_modules atlanır).
+    const dbPaths: string[] = [];
+    const collectDbs = (dir: string, depth: number) => {
+      try {
+        const candidate = path.join(dir, ".axet-code", "axet-code.db");
+        if (existsSync(candidate)) dbPaths.push(candidate);
+        if (depth >= 3) return;
+        for (const child of readdirSync(dir)) {
+          if (child === "node_modules" || child.startsWith(".")) continue;
+          const full = path.join(dir, child);
+          try { if (statSync(full).isDirectory()) collectDbs(full, depth + 1); } catch { /* atla */ }
+        }
+      } catch { /* okuma hatası atla */ }
+    };
+    collectDbs(workspaceDir, 0);
+    if (dbPaths.length === 0) return { today: null, week: null };
+    const nowSec = Math.floor(Date.now() / 1000);
+    const todayStart = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
+    const weekStart = nowSec - 7 * 24 * 3600;
+    type PeriodAcc = { tokens: number; sessions: number; durationsSum: number; durationsCount: number };
+    const acc: { today: PeriodAcc; week: PeriodAcc } = {
+      today: { tokens: 0, sessions: 0, durationsSum: 0, durationsCount: 0 },
+      week: { tokens: 0, sessions: 0, durationsSum: 0, durationsCount: 0 }
+    };
+    for (const dbPath of dbPaths) {
+      const t = sessionPeriodStats(dbPath, todayStart, nowSec + 86400);
+      acc.today.tokens += t.tokens; acc.today.sessions += t.sessions;
+      if (t.avgDurationSec != null) { acc.today.durationsSum += t.avgDurationSec * t.sessions; acc.today.durationsCount += t.sessions; }
+      const w = sessionPeriodStats(dbPath, weekStart, nowSec + 86400);
+      acc.week.tokens += w.tokens; acc.week.sessions += w.sessions;
+      if (w.avgDurationSec != null) { acc.week.durationsSum += w.avgDurationSec * w.sessions; acc.week.durationsCount += w.sessions; }
+    }
+    const toResult = (a: PeriodAcc) =>
+      a.sessions === 0 ? null : {
+        tokens: a.tokens, sessions: a.sessions,
+        avgDurationSec: a.durationsCount > 0 ? Math.round(a.durationsSum / a.durationsCount) : null
+      };
+    return { today: toResult(acc.today), week: toResult(acc.week) };
+  });
 
   // Sohbeti dosyaya aktar — PDF ya da Markdown. İÇERİĞİN KENDİSİ renderer'da
   // üretiliyor (bkz. src/lib/chatExport.ts ve chatPrint.ts), çünkü mesaj/araç

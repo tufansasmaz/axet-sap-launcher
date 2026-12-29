@@ -455,6 +455,55 @@ export function sessionTitle(dbPath: string, sessionId: string): string | null {
   }
 }
 
+export interface SessionPeriodStats {
+  /** prompt_tokens + completion_tokens toplamı (son tur bağlam büyüklüğü proxy'si). */
+  tokens: number;
+  /** Dönemde açılmış oturum sayısı (kaba "tur" sayacı). */
+  sessions: number;
+  /** Oturum başına ortalama süre (sn) — first/last mesaj farkından; veri yoksa null. */
+  avgDurationSec: number | null;
+}
+
+/**
+ * Verilen zaman aralığında açılmış oturumların özet istatistikleri.
+ *
+ * NOT: `sessions.prompt_tokens` SON isteğin bağlam büyüklüğü; kümülatif
+ * harcama değil. Yine de "bu oturumda ne kadar bağlam kullanıldı" sorusuna
+ * iyi bir proxy. Dashboard token kartı bunu yaklaşık değer olarak gösteriyor.
+ */
+export function sessionPeriodStats(dbPath: string, fromEpochSec: number, toEpochSec: number): SessionPeriodStats {
+  const db = openDb(dbPath);
+  if (!db) return { tokens: 0, sessions: 0, avgDurationSec: null };
+  try {
+    const rows = db
+      .prepare("SELECT id, prompt_tokens, completion_tokens FROM sessions WHERE created_at>=? AND created_at<?")
+      .all(fromEpochSec, toEpochSec) as Array<{ id: string; prompt_tokens: number | null; completion_tokens: number | null }>;
+    if (rows.length === 0) return { tokens: 0, sessions: 0, avgDurationSec: null };
+    let tokens = 0;
+    for (const r of rows) tokens += (r.prompt_tokens ?? 0) + (r.completion_tokens ?? 0);
+    // Ortalama süre: her oturumun first/last mesajı arasındaki fark.
+    const durations: number[] = [];
+    for (const r of rows) {
+      try {
+        const range = db
+          .prepare("SELECT MIN(created_at) AS mn, MAX(created_at) AS mx FROM messages WHERE session_id=?")
+          .get(r.id) as { mn: number | null; mx: number | null } | undefined;
+        if (range?.mn != null && range.mx != null && range.mx > range.mn) {
+          durations.push(range.mx - range.mn);
+        }
+      } catch {
+        // oturum mesajı yoksa atla
+      }
+    }
+    const avgDurationSec = durations.length > 0
+      ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+      : null;
+    return { tokens, sessions: rows.length, avgDurationSec };
+  } catch {
+    return { tokens: 0, sessions: 0, avgDurationSec: null };
+  }
+}
+
 /**
  * Bir oturumu yeniden adlandırır. Başardıysa `true`.
  *
