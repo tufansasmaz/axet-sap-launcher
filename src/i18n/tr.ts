@@ -788,6 +788,13 @@ export const tr = {
   "fileExplorer.enterDirHint": "Çift tıkla: bu klasöre gir",
   "fileExplorer.noProjectDir": "Bu sistem için proje klasörü henüz yok. Sağdaki \"{openInAxet}\" ile bir kere bağlanınca burada görünecek.",
   "fileExplorer.emptyRoot": "Klasör boş. Dosya sürükleyip bırakabilir veya + ile ekleyebilirsin.",
+  // İçerik araması (Dosyalarda ara)
+  "fileExplorer.searchContentTitle": "Dosyalarda ara",
+  "fileExplorer.searchContentPlaceholder": "İçerikte ara…",
+  "fileExplorer.searchContentNoResults": "Sonuç bulunamadı.",
+  "fileExplorer.searchContentTruncated": "Sonuçlar sınıra ulaştığından eksik olabilir.",
+  "fileExplorer.searchContentError": "Arama başarısız: {error}",
+  "fileExplorer.searchContentLine": "Satır {line}",
 
   "fileViewer.docxReadError": "Dosya okunamadı.",
   "fileViewer.imageReadError": "Resim okunamadı.",
@@ -1223,6 +1230,12 @@ export const tr = {
   "appConnectionsModal.title": "Uygulama Bağlantıları",
   "appConnectionsModal.subtitle": "Outlook, SharePoint gibi uygulamalar aXet Agentic connector'ları üzerinden bağlanır.",
   "appConnections.intro": "Bu bağlantılar axet.code'un kendi Okta SSO oturumunu (aXet Agentic platformundaki Outlook/SharePoint connector'ları) kullanır — burada ayrıca bir hesap/tenant girmene gerek yok.",
+  // Sadeleştirme — özet satır ve sağlayıcı açıklamaları
+  "appConnections.summary": "{connected}/{total} bağlantı açık",
+  "appConnections.details": "Ayrıntı",
+  "appConnections.descOutlook": "Mail, takvim ve kişiler",
+  "appConnections.descSharepoint": "SharePoint belge ve listeler",
+  "appConnections.rawError": "Ham hata",
   "appConnections.providerOutlook": "Outlook",
   "appConnections.providerSharepoint": "SharePoint",
   "appConnections.connected": "Bağlantı çalışıyor",
@@ -1276,6 +1289,7 @@ export const tr = {
   // Bağlayıcıların tur başına bedeli. Sayı TAHMİN ve metin bunu saklamıyor:
   // dayanağı ("{date} ölçümü") her zaman ekranda duruyor, çünkü gizlenmiş bir
   // dayanak bu sayının ölçülmüş sanılması demekti (bkz. connectorInventory.ts).
+  "connectorCost.records": "Kayıtlar",
   "connectorCost.title": "Tur başına bedel",
   "connectorCost.unknown":
     "Bağlayıcı kayıtları okunamadı — axet-code bu projede henüz çalışmamış ya da eşitleme sürüyor olabilir.",

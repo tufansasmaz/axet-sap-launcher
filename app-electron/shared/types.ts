@@ -764,6 +764,26 @@ export interface FsSearchFilesResult {
   error?: string;
 }
 
+/** İçerik aramasında tek bir eşleşme. */
+export interface FsContentSearchHit {
+  /** Mutlak yol. */
+  path: string;
+  /** Köke göre göreli yol — listede gösterilen. */
+  rel: string;
+  /** 1 tabanlı satır numarası. */
+  line: number;
+  /** Satırın kısaltılmış önizlemesi (200 karakter). */
+  preview: string;
+}
+
+export interface FsContentSearchResult {
+  ok: boolean;
+  hits: FsContentSearchHit[];
+  /** Zaman ya da boyut sınırı nedeniyle bazı dosyalar atlandıysa true. */
+  truncated?: boolean;
+  error?: string;
+}
+
 export interface FsReadTextResult {
   ok: boolean;
   content?: string;
