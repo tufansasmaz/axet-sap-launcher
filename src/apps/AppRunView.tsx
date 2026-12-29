@@ -2,7 +2,7 @@
 // yazan uygulamada (RAP) form taslağı başlatıyor; inceleme ve DEV'e yazma
 // altta, en sonda (RapReview).
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, FilePlus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FilePlus, LayoutGrid, X } from "lucide-react";
 import type { ActiveSapContext } from "../../app-electron/shared/types";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
@@ -15,6 +15,7 @@ import { Select } from "../ui/Select";
 import AppBadges from "./AppBadges";
 import AppRunPanel from "./AppRunPanel";
 import RapReview from "./RapReview";
+import { APP_ICONS } from "./icons";
 import {
   appUnavailableReason,
   isUnderRoots,
@@ -265,20 +266,100 @@ export default function AppRunView({
           ? t("apps.rap.phase.writing")
           : undefined;
 
+  // Uygulama ikonu (APP_ICONS haritasından, bilinmiyorsa LayoutGrid).
+  const AppIcon = APP_ICONS[app.id] ?? LayoutGrid;
+
+  // RAP aşama çubuğu için adım endeksi (form → 0, review → 1, write → 2).
+  const rapStep = (() => {
+    switch (s.rap.phase) {
+      case "form":
+      case "drafting":
+        return 0;
+      case "review":
+      case "regenerating":
+        return 1;
+      case "writing":
+      case "written":
+        return 2;
+      default:
+        return 0;
+    }
+  })();
+
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-5">
-          <div>
-            <Button size="sm" variant="ghost" onClick={onBack}>
-              <ChevronLeft size={14} aria-hidden /> {t("apps.back")}
-            </Button>
-          </div>
-          <header className="flex flex-col gap-2">
-            <h1 className="text-lg font-semibold text-slate-100">{t(app.name)}</h1>
-            <p className="text-sm text-slate-400">{t(app.description)}</p>
-            <AppBadges app={app} />
+          {/* Başlık: geri + ikon + ad + rozetler — tek satır */}
+          <header className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label={t("apps.back")}
+              title={t("apps.back")}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-hover/60 hover:text-slate-200"
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+            <span
+              aria-hidden
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-control"
+              style={{ color: "var(--navy-icon, var(--accent-500))" }}
+            >
+              <AppIcon size={17} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-sm font-semibold leading-tight text-slate-100">{t(app.name)}</h1>
+              <p className="line-clamp-1 text-xs leading-tight text-slate-500">{t(app.description)}</p>
+            </div>
+            <div className="shrink-0">
+              <AppBadges app={app} />
+            </div>
           </header>
+
+          {/* RAP aşama çubuğu: Taslak → İnceleme → Yaz */}
+          {app.flow === "rap" && (
+            <nav aria-label="RAP" className="flex items-center gap-0">
+              {([
+                t("apps.rap.stepBar.draft"),
+                t("apps.rap.stepBar.review"),
+                t("apps.rap.stepBar.write")
+              ] as const).map((label, i) => {
+                const done = i < rapStep;
+                const active = i === rapStep;
+                return (
+                  <div key={i} className="flex items-center">
+                    <span
+                      aria-current={active ? "step" : undefined}
+                      className={`flex items-center gap-1.5 text-xs font-medium ${
+                        active
+                          ? "text-slate-100"
+                          : done
+                            ? "text-slate-400"
+                            : "text-slate-600"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-bold ring-1 ${
+                          active
+                            ? "bg-[var(--accent-500)] ring-[var(--accent-500)] text-white"
+                            : done
+                              ? "bg-control ring-line text-slate-300"
+                              : "ring-line-subtle text-slate-600"
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+                      {label}
+                    </span>
+                    {i < 2 && (
+                      <ChevronRight size={12} aria-hidden className="mx-2 shrink-0 text-slate-600" />
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+          )}
 
           {unavailable && (
             <p role="note" className="rounded-lg border border-line bg-control/60 px-3 py-2 text-sm text-slate-300">
@@ -312,7 +393,20 @@ export default function AppRunView({
               />
             ))}
             {app.flow === "rap" && <p className="text-xs text-slate-500">{t("apps.rap.draftNote")}</p>}
+            {/* İşlemler: bloker metni solda, birincil düğme sağda */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="min-w-0 flex-1">
+                {!unavailable && blocker && !running && (
+                  <p role="note" className="text-xs text-slate-400">
+                    {reasonText(blocker)}
+                  </p>
+                )}
+                {app.flow === "rap" && s.rap.error && (
+                  <p role="alert" className="text-xs text-[var(--status-danger-text)]">
+                    {s.rap.error}
+                  </p>
+                )}
+              </div>
               <Button variant="primary" disabled={formLocked || blocker !== null} onClick={create}>
                 {app.flow === "rap"
                   ? s.rap.phase === "form"
@@ -322,16 +416,6 @@ export default function AppRunView({
                     ? t("apps.form.regenerate")
                     : t("apps.form.create")}
               </Button>
-              {!unavailable && blocker && !running && (
-                <p role="note" className="min-w-0 flex-1 text-xs text-slate-400">
-                  {reasonText(blocker)}
-                </p>
-              )}
-              {app.flow === "rap" && s.rap.error && (
-                <p role="alert" className="min-w-0 flex-1 text-xs text-[var(--status-danger-text)]">
-                  {s.rap.error}
-                </p>
-              )}
             </div>
           </section>
 
