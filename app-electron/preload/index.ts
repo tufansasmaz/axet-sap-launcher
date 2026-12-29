@@ -414,6 +414,11 @@ const api = {
   loadChatSessions: (): Promise<ChatSessionsLoadResult> => ipcRenderer.invoke("chatSessions:load"),
   saveChatSessions: (state: ChatSessionsState): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke("chatSessions:save", state),
+  // Dashboard jeton & süre istatistikleri (2026-12-29).
+  axetSessionStats: (): Promise<{
+    today: { tokens: number; sessions: number; avgDurationSec: number | null } | null;
+    week: { tokens: number; sessions: number; avgDurationSec: number | null } | null;
+  }> => ipcRenderer.invoke("axet:sessionStats"),
   // Her iki biçim de BİRLİKTE gönderiliyor: hangisinin yazılacağına kaydetme
   // kutusunda seçilen uzantı karar veriyor ve o seçim ana süreçte öğreniliyor.
   exportChat: (suggestedName: string, payload: ChatExportPayload): Promise<ChatExportResult> =>

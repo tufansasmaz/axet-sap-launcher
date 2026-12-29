@@ -297,6 +297,11 @@ export interface AxetApi {
   loadChatSessions: () => Promise<ChatSessionsLoadResult>;
   saveChatSessions: (state: ChatSessionsState) => Promise<{ ok: boolean; error?: string }>;
   exportChat: (suggestedName: string, payload: ChatExportPayload) => Promise<ChatExportResult>;
+  /** Dashboard jeton & süre istatistikleri. Veri yoksa null döner (kart gizlenir). */
+  axetSessionStats?: () => Promise<{
+    today: { tokens: number; sessions: number; avgDurationSec: number | null } | null;
+    week: { tokens: number; sessions: number; avgDurationSec: number | null } | null;
+  }>;
 
   testConnector: (requestId: string, provider: ConnectorProvider) => Promise<ConnectorTestResult>;
   cancelConnectorTest: (requestId: string) => Promise<{ ok: boolean }>;

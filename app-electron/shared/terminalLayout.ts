@@ -57,7 +57,7 @@ export function readWorkspaceSap(raw: unknown): SavedWorkspaceSap | null {
 /** Kayıttaki görünüm. Bilinmeyen değer atılıyor; alan varsayılan görünümde açılır.
  * Eski config'de kaldırılmış görünüm adı varsa da buraya düşer ve atlanır. */
 export function readWorkspaceView(raw: unknown): WorkspaceView | undefined {
-  return raw === "overview" || raw === "panes" || raw === "office" || raw === "files" || raw === "tools"
+  return raw === "panes" || raw === "office" || raw === "files" || raw === "tools"
     ? raw
     : undefined;
 }

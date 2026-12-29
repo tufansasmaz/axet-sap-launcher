@@ -351,7 +351,7 @@ export interface SavedWorkspaceSap {
 }
 
 /** Ajanlar ekranının görünümü. "panes" varsayılan; kayda yazılmaz. */
-export type WorkspaceView = "overview" | "panes" | "office" | "files" | "tools";
+export type WorkspaceView = "panes" | "office" | "files" | "tools";
 
 export interface SavedTerminalWorkspace {
   id: string;

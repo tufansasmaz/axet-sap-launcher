@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Bot, LayoutGrid, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, LayoutDashboard, LayoutGrid, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_KEY_STEP,
@@ -10,7 +10,6 @@ import {
 } from "../../app-electron/shared/sidebarLayout";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
-import { Tabs } from "../ui/Tabs";
 import SidebarFooter, { ActiveLine, ICON_BTN, STRIP_BTN, selectedClass, type SidebarFooterProps } from "./SidebarFooter";
 import { SIDEBAR_MODES, type SidebarMode } from "./activity";
 
@@ -34,6 +33,7 @@ export interface SidebarProps {
 }
 
 const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
+  dashboard: "shell.modeDashboard",
   axetCode: "shell.modeChat",
   sapLauncher: "shell.modeLogon",
   sapGuiScripting: "shell.modeScript",
@@ -44,6 +44,7 @@ const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
 // Daraltılmış şeritte sekme yok, ikon var; ipucu ve erişilebilir ad modun
 // uzun adı.
 const MODE_ICON: Record<SidebarMode, LucideIcon> = {
+  dashboard: LayoutDashboard,
   axetCode: Sparkles,
   sapLauncher: Server,
   sapGuiScripting: MousePointerClick,
@@ -51,12 +52,22 @@ const MODE_ICON: Record<SidebarMode, LucideIcon> = {
   apps: LayoutGrid
 };
 const MODE_NAME: Record<SidebarMode, TranslationKey> = {
+  dashboard: "shell.dashboard",
   axetCode: "shell.axetCode",
   sapLauncher: "shell.sapLauncher",
   sapGuiScripting: "shell.sapGuiScripting",
   terminal: "shell.terminal",
   apps: "shell.apps"
 };
+
+// Pano tam genişlikte, diğer dört mod 2×2 ızgarada. Genişletilmiş
+// kenarda 5 öğeyi tek satırda 5 sekme yapmak ~33px'e iner ve
+// tüm etiketler kesilirdi; 2×2+1 yerleşim her etiketi tam okunur bırakır.
+const GRID_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
+// Sekme düğmelerinde ortak stil (Tabs bileşeniyle aynı görsel dil).
+const TAB_BASE = "h-8 rounded-md text-sm font-medium transition min-w-0 truncate px-1.5";
+const TAB_ACTIVE = "bg-card text-white shadow-elev-1";
+const TAB_IDLE = "text-slate-400 hover:bg-hover hover:text-slate-100";
 
 // Kenar çubuğu ana ekranın üstünde duran bir kart (kullanıcı isteği,
 // 2026-10-01): her yandan 8px boşluk, 16px yumuşak köşe, ince kenar. Gölge
@@ -79,21 +90,6 @@ export default function Sidebar({
   modeBadges
 }: SidebarProps) {
   const t = useT();
-  const items = SIDEBAR_MODES.map((value) => {
-    const badge = modeBadges?.[value];
-    const text = t(MODE_LABEL[value]);
-    return {
-      value,
-      label: badge ? (
-        <span className="inline-flex items-center gap-1.5">
-          {text}
-          {badge}
-        </span>
-      ) : (
-        text
-      )
-    };
-  });
 
   // Gösterilen genişlik. Sürüklerken her harekette değişiyor ama config'e
   // yalnızca bırakınca gidiyor (spec §6.3); ref, pencere dinleyicilerinin
@@ -231,28 +227,70 @@ export default function Sidebar({
       style={{ width: liveWidth }}
       className={`${CARD} relative`}
     >
-      {/* Üç sekme ve daralt düğmesi tek satır: daraltılmış şeritte genişlet
-          de üstte, ikisi aynı yerde (kullanıcı isteği, 2026-10-01). Düğme
-          sekmelerden ~32px alıyor; 264px'te "Terminal" kesilebilir (hesap:
-          ~53px yer, ~56px gerekiyor), kullanıcı bunu bilerek seçti.
-          Uygulamalar (2026-12-29) dördüncü sekme: tek satırda dört sekme
-          ~41px'e iner ve hepsi kesilirdi; ızgara 2×2 — her etiket tam okunuyor. */}
-      <div className="flex shrink-0 items-center gap-1 p-2">
-        <Tabs
-          className="min-w-0 flex-1"
-          label={t("shell.modes")}
-          items={items}
-          value={readinessOpen ? null : mode}
-          onChange={onModeChange}
-          columns={2}
-        />
+      {/* Mod seçici + daralt düğmesi. Pano tam genişlikte üstte; Sohbet/Logon/
+          Ajanlar/Uygulamalar 2×2 ızgarada altında. Tek satırda 5 sekme ~33px'e
+          iner ve etiketler kesilirdi; bu yerleşimde her etiket tam okunuyor
+          (2026-12-29). */}
+      <div className="flex shrink-0 items-start gap-1 p-2">
+        <nav aria-label={t("shell.modes")} className="min-w-0 flex-1">
+          <div className="flex flex-col gap-1 rounded-lg border border-line bg-control p-1">
+            {/* Pano: tam genişlik */}
+            {(() => {
+              const active = !readinessOpen && mode === "dashboard";
+              const badge = modeBadges?.["dashboard"];
+              return (
+                <button
+                  type="button"
+                  onClick={() => onModeChange("dashboard")}
+                  aria-current={active ? "page" : undefined}
+                  className={`${TAB_BASE} w-full ${active ? TAB_ACTIVE : TAB_IDLE}`}
+                >
+                  {badge ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      {t(MODE_LABEL.dashboard)}
+                      {badge}
+                    </span>
+                  ) : (
+                    t(MODE_LABEL.dashboard)
+                  )}
+                </button>
+              );
+            })()}
+            {/* 2×2 ızgara: Sohbet / Logon / Ajanlar / Uygulamalar */}
+            <div className="grid grid-cols-2 gap-1">
+              {GRID_MODES.map((value) => {
+                const active = !readinessOpen && value === mode;
+                const badge = modeBadges?.[value];
+                const text = t(MODE_LABEL[value]);
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => onModeChange(value)}
+                    aria-current={active ? "page" : undefined}
+                    className={`${TAB_BASE} ${active ? TAB_ACTIVE : TAB_IDLE}`}
+                  >
+                    {badge ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        {text}
+                        {badge}
+                      </span>
+                    ) : (
+                      text
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </nav>
         <button
           type="button"
           onClick={() => toggleCollapsed(true)}
           data-sidebar-toggle
           aria-label={t("shell.collapseSidebar")}
           title={t("shell.collapseSidebar")}
-          className={`${ICON_BTN} shrink-0`}
+          className={`${ICON_BTN} mt-1 shrink-0`}
         >
           <PanelLeftClose size={14} aria-hidden />
         </button>

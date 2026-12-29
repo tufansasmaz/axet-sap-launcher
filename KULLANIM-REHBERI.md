@@ -14,16 +14,22 @@ elle tekrar tekrar yapmak zorunda kalmamak.
 
 En soldaki ince dikey şeritten modüller arasında geçersin:
 
-- **Axet Chat** (kıvılcım ikonu) — Asıl çalışma ekranı. Bağlandığın sistem
-  bağlamında sohbet edersin. (Arkada çalışan komut satırı aracının adı hâlâ
-  `axet-code`; ekranın adı Axet Chat.)
-- **SAP Launcher** (sunucu ikonu) — Müşteri/sistem ağacı, bağlanma, proje
-  klasörü. Bu rehberin büyük kısmı bu modülü anlatıyor.
-- **Ajanlar** (robot ikonu, **Ctrl+3**) — Eski Terminal ekranının yerini aldı.
+- **Pano** (ızgara ikonu, **Ctrl+1**) — Uygulama ilk açılışta buraya gelir ve
+  son kapandığında hangi ekrandaysan oraya döner. Tek bakışta dikkat gerektiren
+  öğeleri (bekleyen SAP yazma onayı, soru soran ve hatalı ajanlar), bağlı
+  sistemleri, son 5 sohbeti ve uygulama çıktısını, ajan özetini ve (varsa)
+  oturum jeton & süre bilgisini gösterir. Transportlarım kartı yakında
+  açılacak. Ayrıntı: "Pano Ekranı".
+- **Axet Chat** (kıvılcım ikonu, **Ctrl+2**) — Asıl çalışma ekranı. Bağlandığın
+  sistem bağlamında sohbet edersin. (Arkada çalışan komut satırı aracının adı
+  hâlâ `axet-code`; ekranın adı Axet Chat.)
+- **SAP Launcher** (sunucu ikonu, **Ctrl+3**) — Müşteri/sistem ağacı, bağlanma,
+  proje klasörü. Bu rehberin büyük kısmı bu modülü anlatıyor.
+- **Ajanlar** (robot ikonu, **Ctrl+4**) — Eski Terminal ekranının yerini aldı.
   Birden çok yapay zekâ ajanını kendi terminallerinde yan yana çalıştırırsın.
   Axet Chat ile aynı ekrandır (Sohbet onun bir sekmesi); ayrıntı aşağıda,
   "Ajanlar Ekranı" bölümünde.
-- **Uygulamalar** (ızgara ikonu, **Ctrl+4**) — FS, BBP, test senaryosu, RAP gibi
+- **Uygulamalar** (ızgara ikonu, **Ctrl+5**) — FS, BBP, test senaryosu, RAP gibi
   hazır işler; arka planda axet.code'da çalışır. Ayrıntı: "Uygulamalar Ekranı".
 
 Rayın altında **Hazırlık** (stetoskop ikonu), hemen altında **Uygulama
@@ -672,7 +678,7 @@ kapatmaz; akan cevap, taslak ve terminaller yerinde kalır.
   Şablon ajanları axet-code ile, ekibin varsayılan klasöründe açar; rol yalnız
   bir etikettir, rol kapısı ve SAP kuralları aynen geçerlidir.
 - **Görünüm rayı** (içerik alanının sol kenarı, alt alta simgeler):
-  **Pano, Terminal, Ofis, Dosyalar, Araçlar**. Simgenin üstüne gelince adı
+  **Terminal, Ofis, Dosyalar, Araçlar**. Simgenin üstüne gelince adı
   görünür; seçili olanın solunda vurgu çizgisi vardır. Klavyeyle
   yukarı/aşağı ok, Home/End. Sohbet'e sol menüdeki **Axet Chat** düğmesiyle
   dönülür. Seçim ekip başına hatırlanır; yeni ekip **Ofis**'te açılır.
@@ -684,29 +690,6 @@ kapatmaz; akan cevap, taslak ve terminaller yerinde kalır.
   Analist, Test, İnceleme, Varsayılan ya da kendin yaz), ardından ad, son
   adımda klasör ve renk. Seçilen rol ajan motoruna açılışta iletilir;
   kurulu olmayan motorun kartında "Kurulu değil" yazar ve seçilemez.
-- **Pano** (raydaki ilk simge): ekibin kontrol paneli. Sağ üstteki **1 saat /
-  24 saat / 7 gün** seçicisi bütün grafiklerin aralığını değiştirir.
-  - **Göstergeler** (üstteki kutular): aktif ajan, çalışan, soru bekleyen,
-    hatalı ve bugünkü olay. Büyük sayı ŞU ANKİ değerdir; yanındaki küçük
-    çizgi seçili aralıkta kova başına ne olduğunu gösterir (üzerine gelince
-    ne ölçtüğü yazar). Kutuya tıklayınca Ofis açılır.
-  - **Etkinlik yoğunluğu**: Akış olaylarının zamana dağılımı, türe göre
-    yığılmış sütunlar (iş başladı, bitti/doğrulandı, soru, hata). Üzerine
-    gel ya da grafiğe Tab ile gelip ←/→ ile gez: o kovanın sayıları görünür.
-    **Tablo** düğmesi aynı veriyi tablo olarak gösterir.
-  - **Ajan durum şeridi**: her ajanın aralık boyunca ne zaman çalıştığı, soru
-    sorduğu, hata verdiği (dolu bantlar) ya da boşta kaldığı (ince çizgi).
-    Ajanın adına tıklayınca terminali açılır; **Tablo** aralıkları listeler.
-  - **Ajan karşılaştırma**: ajan, rol, motor, durum, son etkinlik, biten iş
-    (aralıkta biten tur) ve soru sayısı.
-  - **Sağlık**: depo, motorlar ve Akış geçmişinin doluluğu; **Son olaylar**:
-    Akış'ın kısa kopyası.
-  - Veri yalnız uygulamada olanlardan gelir: geçmiş Akış kaydıdır. Kayıt
-    zaman tabanlıdır: ekip başına **Ayarlar > Ajanlar > Akış geçmişi süresi**
-    kadar gün (7 / 14 / 30, varsayılan 14), en çok 5000 olay ve 4 MB tutulur;
-    pano seçilen aralığı diskteki kayıttan okur. Çok yoğun bir ekip 5000 olaya
-    dayanırsa 7 günlük görünümün başı boş kalabilir; o zaman göstergelerin
-    altında en eski kaydın tarihi yazar.
 - **Araçlar** (raydaki son simge, anahtar): ajan motorlarının listesi. Her
   motorun yanında kurulu olup olmadığı ve sürümü, altında programın yolu
   yazar. Kurulu değilse tek satırlık kurulum komutu (ör. `npm install -g
@@ -1125,6 +1108,45 @@ görünür. Tıklayınca o projeye ait bağlam kartı açılır.
 Müşteri / proje adı **yalnızca senin bilgisayarında** saklanır (`chat-sessions.json`).
 Ajana gönderilen mesaj içinde kart bağlamı bulunur ama bu Anthropic'in normalde
 görüntülediği veriden farklı değildir; ek olarak dışarı iletilen bir kanal yoktur.
+
+## Pano Ekranı
+
+Raydaki **Pano** sekmesi (**Ctrl+1**) uygulama ilk açılışta gösterilir.
+
+- **Dikkat şeridi** (üstte, yalnız varsa görünür): bekleyen SAP yazma onayı,
+  soru soran ajan sayısı, hata alan ajan sayısı. Her satır tıklanabilir;
+  ilgili ekrana (SAP Launcher ya da Ajanlar) götürür.
+- **Sistemler**: bağlı sistemlerin listesi. Her sistem için SID, kullanıcı,
+  kademe rozeti ve bağlantı durumu gösterilir. "Sohbette aç" Axet Chat'e geçer.
+- **Ajanlar özeti**: çalışıyor / bekliyor / hatalı sayıları ve Ajanlar'a git
+  bağlantısı.
+- **Son sohbetler**: en son 5 sohbet başlığı; tıklayınca Axet Chat'e geçer.
+- **Son uygulamalar**: en son 5 kullanılan uygulama adı; tıklayınca
+  Uygulamalar ekranına geçer.
+- **Jeton & Süre**: bugün ve son 7 günde axet-code oturumlarında kullanılan
+  jeton ve tur sayısı (yalnız yerel veri). Veri yoksa kart görünmez, ağa
+  bağlanmaz.
+- **Transportlarım**: yakında açılacak (yer tutucu).
+
+## Bildirim Merkezi
+
+Başlık çubuğunda sağda **zil ikonu** (**🔔**) bulunur. Okunmamış bildirim
+varsa köşesinde sayı görünür.
+
+- Zile tıklayınca panel açılır: son bildirimlerin listesi (en yeni üste).
+- **Tümünü okundu say** düğmesiyle tüm bildirimler temizlenebilir.
+- Her bildirime tıklayınca ilgili ekrana geçilir ve bildirim okundu olarak
+  işaretlenir.
+- Bildirimi kapatmak (Escape) veya panel dışına tıklamak paneli kapatır.
+
+Bildirim kaynakları:
+- Ajan bitti, soru sordu ya da hata aldı (sadece sen ekranın dışındayken).
+- SAP yazma onayı bekleniyor.
+
+Bildirimler yalnız bu makinede ve bu tarayıcı profilinde saklanır
+(localStorage, en çok 200 kayıt). Bozuk dosya otomatik sıfırlanır.
+Aynı kaynak birden çok kez bildirim gönderirse sayaç artar, yeni satır
+açılmaz.
 
 ## Klavye Kısayolları
 
