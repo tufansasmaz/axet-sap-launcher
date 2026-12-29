@@ -13,6 +13,7 @@ import { Button } from "../ui/Button";
 import { Field, Input, Textarea } from "../ui/Field";
 import { Select } from "../ui/Select";
 import AppBadges from "./AppBadges";
+import { AppInfoBox } from "./AppInfoBox";
 import AppRunPanel from "./AppRunPanel";
 import RapReview from "./RapReview";
 import { APP_ICONS } from "./icons";
@@ -309,6 +310,12 @@ export default function AppRunView({
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-5">
+          {/* Dar ekranda bilgi kutusu formun üstünde */}
+          {!s.run && (
+            <div className="xl:hidden">
+              <AppInfoBox app={app} />
+            </div>
+          )}
           {/* Başlık: geri + ikon + ad + rozetler — tek satır */}
           <header className="flex items-center gap-3">
             <button
@@ -483,6 +490,15 @@ export default function AppRunView({
           )}
         </div>
       </div>
+      {/* Geniş ekranda bilgi kutusu: sağ panel (run başlamadan ve dosya açık değilken) */}
+      {!s.run && !openFile && (
+        <aside
+          aria-label={t("apps.info.label.what")}
+          className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-line p-4 xl:flex"
+        >
+          <AppInfoBox app={app} />
+        </aside>
+      )}
       {openFile && (
         <aside aria-label={baseName(openFile)} className="flex w-[46%] min-w-[320px] flex-col border-l border-line bg-card">
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">

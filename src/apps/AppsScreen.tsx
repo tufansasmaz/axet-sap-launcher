@@ -10,6 +10,7 @@ import type { ActiveSapContext } from "../../app-electron/shared/types";
 import { useT } from "../i18n";
 import { EmptyState } from "../ui/EmptyState";
 import { Eyebrow } from "../ui/Eyebrow";
+import { PageHeader } from "../ui/PageHeader";
 import AppBadges from "./AppBadges";
 import AppRunView from "./AppRunView";
 import { appUnavailableReason, appVisibleForRole } from "./access";
@@ -172,17 +173,9 @@ export default function AppsScreen({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex items-center gap-3 border-b border-line bg-sidebar px-4 py-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-control" style={{ color: "var(--navy-icon)" }}>
-          <LayoutGrid size={17} aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold text-slate-200">{t("apps.title")}</h1>
-          <p className="truncate text-xs text-slate-500">{t("apps.subtitle")}</p>
-        </div>
-      </header>
+      <PageHeader title={t("apps.title")} description={t("apps.subtitle")} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-5">
+        <div className="flex flex-col gap-6 px-6 py-5">
           {/* Boş arama durumu */}
           {!hasContent && <EmptyState title={t("apps.noMatch")} />}
 
