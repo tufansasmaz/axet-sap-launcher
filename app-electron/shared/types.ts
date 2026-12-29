@@ -1232,67 +1232,6 @@ export interface ChatAttachmentPreviewResult {
 
 // axet.flows — AI destekli Node-RED uyumlu flow builder modülü (bkz.
 // AxetFlowsHome.tsx, src/flows/). Flow'un kendisi (node/wire modeli),
-// runtime/debug event'leri ve validasyon sonuçları esnek/JSON-şekilli
-// olduğu için (kaynak: axetflow projesindeki plain-JS FlowModel/
-// flowRuntime.js, TypeScript'e taşınmadı — bkz. PROJE-BILGI.md) burada
-// bilerek gevşek (index signature'lı) tipler kullanılıyor; asıl doğrulama
-// JS tarafında (nodeCatalog.js/flowDiagnostics.js) yapılıyor.
-export type FlowJsonValue = Record<string, unknown>;
-
-export interface FlowAgentStepResult {
-  ok: boolean;
-  text?: string;
-  error?: string;
-}
-
-export interface FlowRuntimeStatus {
-  running: boolean;
-  port: number | null;
-  httpRoutes?: Array<{ id: string; url?: string; method?: string }>;
-}
-
-export interface FlowDeployResult extends FlowRuntimeStatus {
-  ok: boolean;
-  blocked?: boolean;
-  issues?: FlowJsonValue[];
-  error?: string;
-}
-
-export interface FlowValidateResult {
-  ok: boolean;
-  blocking?: boolean;
-  issues?: FlowJsonValue[];
-  error?: string;
-}
-
-export interface FlowTriggerInjectResult {
-  ok: boolean;
-  msgId?: string;
-  error?: string;
-}
-
-export interface FlowTestRequestPayload {
-  method: string;
-  path: string;
-  body?: unknown;
-  headers?: Record<string, string>;
-}
-
-export interface FlowTestRequestResult {
-  ok: boolean;
-  statusCode?: number;
-  headers?: Record<string, string | string[] | undefined>;
-  body?: string;
-  error?: string;
-}
-
-export interface FlowJsonFileResult {
-  canceled: boolean;
-  filePath?: string;
-  content?: string;
-  error?: string;
-}
-
 // Sohbeti dosyaya yazma sonucu. `canceled` ve `error` AYRI: kullanıcının
 // diyaloğu kapatması bir hata değil, bunu ayırmayan bir sonuç tipinde
 // "kaydedilemedi" uyarısı iptal edildiğinde de çıkardı.

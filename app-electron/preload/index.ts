@@ -22,14 +22,6 @@ import type {
   ChatSessionsLoadResult,
   ChatSessionsState,
   ConnectRequest,
-  FlowAgentStepResult,
-  FlowDeployResult,
-  FlowJsonFileResult,
-  FlowJsonValue,
-  FlowTestRequestPayload,
-  FlowTestRequestResult,
-  FlowTriggerInjectResult,
-  FlowValidateResult,
   GuiScriptActionPayload,
   GuiScriptActionResult,
   GuiScriptAgentStepResult,
@@ -284,8 +276,6 @@ const api = {
   openAttachment: (filePath: string): Promise<boolean> => ipcRenderer.invoke("chatAttachments:open", filePath),
   openExternalUrl: (url: string) => ipcRenderer.invoke("shell:openUrl", url),
   writeClipboard: (text: string) => ipcRenderer.invoke("clipboard:writeText", text),
-  discoverAxetFlowsLiveUrl: () => ipcRenderer.invoke("axetFlowsLive:discoverUrl"),
-  saveFlowToLiveHost: (flowArray: unknown[]) => ipcRenderer.invoke("axetFlowsLive:saveFlow", flowArray),
   importFiles: (destDir: string, sourcePaths: string[]) => ipcRenderer.invoke("fs:importFiles", destDir, sourcePaths),
   pickFiles: () => ipcRenderer.invoke("dialog:pickFiles"),
   // Dosya gezgininin gezebildiği kökler ve onlara yeni bir tane ekleme.
@@ -407,46 +397,6 @@ const api = {
   // doğrulanmamış bir "bağlı" hâli olmamalı.
   setConnectorEnabled: (provider: ConnectorProvider, enabled: boolean): Promise<{ ok: boolean; config: AppConfig }> =>
     ipcRenderer.invoke("connectors:setEnabled", provider, enabled),
-
-  // ---------------------------- axet.flows ----------------------------
-  flowsAgentStep: (prompt: string, model: string | null, userText?: string): Promise<FlowAgentStepResult> =>
-    ipcRenderer.invoke("flows:agentStep", prompt, model, userText),
-  flowsDeploy: (flowArray: FlowJsonValue[], mode?: string): Promise<FlowDeployResult> =>
-    ipcRenderer.invoke("flows:runtime:deploy", flowArray, mode),
-  flowsRestart: (): Promise<FlowDeployResult> => ipcRenderer.invoke("flows:runtime:restart"),
-  flowsValidate: (flowArray: FlowJsonValue[]): Promise<FlowValidateResult> =>
-    ipcRenderer.invoke("flows:runtime:validate", flowArray),
-  flowsStop: (): Promise<{ ok: boolean }> => ipcRenderer.invoke("flows:runtime:stop"),
-  flowsGetRuntimeStatus: () => ipcRenderer.invoke("flows:runtime:status"),
-  flowsTriggerInject: (nodeId: string): Promise<FlowTriggerInjectResult> =>
-    ipcRenderer.invoke("flows:runtime:triggerInject", nodeId),
-  flowsSendTestRequest: (payload: FlowTestRequestPayload): Promise<FlowTestRequestResult> =>
-    ipcRenderer.invoke("flows:runtime:testRequest", payload),
-  flowsSaveJson: (jsonText: string): Promise<FlowJsonFileResult> => ipcRenderer.invoke("flows:saveJson", jsonText),
-  flowsOpenJson: (): Promise<FlowJsonFileResult> => ipcRenderer.invoke("flows:openJson"),
-  reportsSaveMarkdown: (text: string, suggestedName: string): Promise<FlowJsonFileResult> => ipcRenderer.invoke("reports:saveMarkdown", text, suggestedName),
-  flowsExportDebugLog: (jsonText: string): Promise<FlowJsonFileResult> =>
-    ipcRenderer.invoke("flows:exportDebugLog", jsonText),
-  onFlowsRuntimeDebug: (callback: (entry: FlowJsonValue) => void) => {
-    const listener = (_event: unknown, entry: FlowJsonValue) => callback(entry);
-    ipcRenderer.on("flows:runtime:debug", listener);
-    return () => ipcRenderer.removeListener("flows:runtime:debug", listener);
-  },
-  onFlowsRuntimeStatus: (callback: (status: FlowJsonValue) => void) => {
-    const listener = (_event: unknown, status: FlowJsonValue) => callback(status);
-    ipcRenderer.on("flows:runtime:status", listener);
-    return () => ipcRenderer.removeListener("flows:runtime:status", listener);
-  },
-  onFlowsRuntimeLog: (callback: (entry: FlowJsonValue) => void) => {
-    const listener = (_event: unknown, entry: FlowJsonValue) => callback(entry);
-    ipcRenderer.on("flows:runtime:log", listener);
-    return () => ipcRenderer.removeListener("flows:runtime:log", listener);
-  },
-  onFlowsRuntimeTrace: (callback: (entry: FlowJsonValue) => void) => {
-    const listener = (_event: unknown, entry: FlowJsonValue) => callback(entry);
-    ipcRenderer.on("flows:runtime:trace", listener);
-    return () => ipcRenderer.removeListener("flows:runtime:trace", listener);
-  },
 
   // ---------------------------- SAP GUI Scripting ----------------------------
   startGuiScriptBridge: (): Promise<GuiScriptStartResult> => ipcRenderer.invoke("sapGuiScript:start"),
