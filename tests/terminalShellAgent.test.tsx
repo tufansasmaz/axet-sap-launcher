@@ -119,7 +119,7 @@ describe("Akış notu — logon'dan açılan / kabukta başlatılan ajan", () =>
 
   it("metin: SAP sistemi ve ekip", () => {
     expect(flowBody(note(sapOpenedDetail("D01", "Alan 1")), tr)).toBe("SAP D01 için ajan açıldı (Alan 1)");
-    expect(flowBody(note("shellLaunched"), tr)).toBe("Kabukta başlatılan motor ajan olarak tanındı");
+    expect(flowBody(note("shellLaunched"), tr)).toBe("Terminalde başlatılan motor ajan olarak tanındı");
   });
 
   it("yalnız yeni bölmeler için; mevcutlar sessiz", () => {
