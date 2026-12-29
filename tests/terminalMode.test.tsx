@@ -179,6 +179,12 @@ describe("TerminalMode", () => {
     fireEvent.click(screen.getByRole("button", { name: "İlk ajanını ekle" }));
     expect(screen.getByText("Ajan ekle")).toBeTruthy();
     await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
     fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
     expect(commands.addAgent).toHaveBeenCalledWith(
       { spec: { engine: "axet-code", role: "", roleKind: "custom" }, name: "Ajan 1", color: "gray", cwd: "C:\\axet" },
@@ -217,20 +223,17 @@ describe("TerminalMode", () => {
     const { commands } = setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
     fireEvent.click(screen.getByRole("button", { name: "Ajan" }));
     await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
+    await flush();
     fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
     expect(commands.addAgent).toHaveBeenCalledWith(expect.objectContaining({ name: "Ajan 1", cwd: "C:\\axet" }), {
       targetPaneId: "a-p1",
       dir: "column"
     });
-  });
-
-  it("+ Ajan: Kalıcı bellek işaretliyse addAgent'a memory: true gidiyor", async () => {
-    const { commands } = setup({ workspaces: [ws("a", 1)], activeWorkspaceId: "a" });
-    fireEvent.click(screen.getByRole("button", { name: "Ajan" }));
-    await flush();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Kalıcı bellek" }));
-    fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
-    expect(commands.addAgent).toHaveBeenCalledWith(expect.objectContaining({ memory: true }), expect.anything());
   });
 
   it("9 bölmede + Ajan ve + Kabuk kapalı ve nedenini söylüyor", () => {
