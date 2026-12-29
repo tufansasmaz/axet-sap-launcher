@@ -427,6 +427,17 @@ function stopAgentMonitor(): void {
   agentMonitor.dispose();
 }
 
+/** H6: Lider zamanlayıcısını ve köprü sunucusunu temiz kapatır; bitmemiş görevleri kaydeder. */
+function stopTeamLead(): void {
+  if (teamLeadTimer) clearInterval(teamLeadTimer);
+  teamLeadTimer = null;
+  if (teamServer) {
+    try { teamServer.close(); } catch { /* ignore */ }
+    teamServer = null;
+  }
+  teamLead.dispose();
+}
+
 
 // Akış'taki mesaj kutusu (spec 2026-10-18 ajanlar-yeniden §2): alan YALNIZ
 // config'teki kayıttan, ajan izleyiciden; istem Görev Panosu'nun yolundan.
@@ -2561,6 +2572,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  stopTeamLead();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();
@@ -2578,6 +2590,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   if (systemSleepTimer) clearInterval(systemSleepTimer);
+  stopTeamLead();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();
