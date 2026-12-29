@@ -48,6 +48,8 @@ export interface AppsStore {
   setWorkdir(appId: string, dir: string | null): void;
   avail: AppSkillAvailability | null;
   refreshAvail(): void;
+  /** Son çalıştırılan uygulamaların kimlikleri (en yeni önce, en çok 5). localStorage'da kalıcı. */
+  recentAppIds: readonly string[];
   runTurn(appId: string, spec: TurnSpec): Promise<{ result: AxetChatSendResult; files: string[] }>;
   stop(appId: string): void;
   answer(appId: string, index: number | number[], custom?: string): void;
@@ -65,12 +67,35 @@ function emptySession(appId: string): AppSession {
   return { appId, values: {}, workdir: null, run: null, rap: RAP_INITIAL, rapCwd: null, rapSystemLabel: null, rapSlug: null, rapValues: null };
 }
 
+const RECENT_KEY = "ntt-apps-recent";
+const RECENT_MAX = 5;
+
+function loadRecent(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as string[]).filter((x) => typeof x === "string").slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(ids));
+  } catch {
+    // localStorage yoksa sessizce geç.
+  }
+}
+
 export function AppsProvider({ children }: { children: ReactNode }) {
   const [query, setQuery] = useState("");
   const [phase, setPhase] = useState<AppPhase | "all">("all");
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<Record<string, AppSession>>({});
   const [avail, setAvail] = useState<AppSkillAvailability | null>(null);
+  const [recentAppIds, setRecentAppIds] = useState<readonly string[]>(() => loadRecent());
   // Senkron okuma için (yazma kapısı denetimi aynı tıklamada).
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
@@ -119,6 +144,12 @@ export function AppsProvider({ children }: { children: ReactNode }) {
 
   const runTurn = useCallback(
     async (appId: string, spec: TurnSpec) => {
+      // Son kullanılanlar listesini güncelle (en yeni önce, tekrarsız, en çok 5).
+      setRecentAppIds((prev) => {
+        const next = [appId, ...prev.filter((id) => id !== appId)].slice(0, RECENT_MAX);
+        saveRecent(next);
+        return next;
+      });
       const requestId = crypto.randomUUID();
       const run: AppRun = {
         requestId,
@@ -290,6 +321,7 @@ export function AppsProvider({ children }: { children: ReactNode }) {
       setWorkdir: (appId, dir) => update(appId, (s) => ({ ...s, workdir: dir })),
       avail,
       refreshAvail,
+      recentAppIds,
       runTurn,
       stop,
       answer,
@@ -299,7 +331,7 @@ export function AppsProvider({ children }: { children: ReactNode }) {
       regenerateRapStep,
       startRapWrite
     }),
-    [query, phase, selectedAppId, sessions, session, update, avail, refreshAvail, runTurn, stop, answer, refreshFiles, rapDispatch, startRapDraft, regenerateRapStep, startRapWrite]
+    [query, phase, selectedAppId, sessions, session, update, avail, refreshAvail, recentAppIds, runTurn, stop, answer, refreshFiles, rapDispatch, startRapDraft, regenerateRapStep, startRapWrite]
   );
 
   return <AppsContext.Provider value={value}>{children}</AppsContext.Provider>;
