@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.28+a237bf0c",
-  "generated": "2026-12-28T22:42:38.288Z",
+  "version": "2026.12.29+a728991b",
+  "generated": "2026-12-29T14:03:02.067Z",
   "source": "NTT ABAP skill katalogu (elle uyarlanmis dagitim)",
   "skills": {
     "abap-code-checker": "e45652f19fc03d3a",
@@ -16,9 +16,6 @@
     "adobe-gen": "660a40bf089f3890",
     "as-built-doc": "3fea6c716f755709",
     "atc-remediation": "25ec614afe697768",
-    "auth-build": "49d5e4948a072a22",
-    "auth-discovery": "2892dba98f5f4fdb",
-    "auth-gap-analysis": "1f4b5b904a6ee2d8",
     "automation-pilot-pack": "c426939e67823996",
     "axet-flows": "4a6412f00ed36c1c",
     "basis-ops-pack": "f90f8f9f77ea718c",
