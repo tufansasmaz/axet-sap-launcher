@@ -1077,6 +1077,20 @@ arayabilirsin.
      yine çıkar.
 - Karşılığı NTT Studio'da olmayan launcher uygulamaları en altta "Daha fazla
   uygulama" listesindedir; tıklayınca axet.flows varsayılan tarayıcıda açılır.
+- **Şablonlar** — sık doldurduğun formu şablon olarak kaydedebilirsin: formu
+  doldur, **Şablon Kaydet** düğmesine bas, bir ad ver. Aynı uygulamada
+  "Şablondan Doldur" listesi çıkar; kalem ile yeniden adlandır, çöp kutusu ile
+  sil. **Dışa Aktar** JSON dosyasına kaydeder, **İçe Aktar** başka makineden
+  getirilen dosyayı yükler (dosya yolları ve sır içerikli alanlar otomatik
+  temizlenir). Şablonlar `%APPDATA%\NTT Studio\app-templates.json` dosyasında
+  saklanır; bozulursa yedeklenerek boş başlar.
+- **Komut paletinden uygulama açma** — **Ctrl+K** paletinde uygulama adları ve
+  eş anlamlıları ("FS oluştur", "teknik doküman", "dump", "mockup"…)
+  aranabilir. Seçilince Uygulamalar ekranı açılır ve ilgili uygulamanın formu
+  görünür (çalıştırmaz). Rolde veya bağlı sistemde eksiklik varsa öğe soluk
+  görünür ve kısa neden yazılır. Kayıtlı şablonlar "Şablon: &lt;Uygulama&gt; —
+  &lt;Şablon adı&gt;" biçiminde aynı paletten erişilebilir; seçilince form otomatik
+  dolar.
 
 ## Klavye Kısayolları
 

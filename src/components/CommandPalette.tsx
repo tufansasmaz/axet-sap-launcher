@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquare, Search, Server, Zap, type LucideIcon } from "lucide-react";
+import { BookOpen, LayoutGrid, MessageSquare, Search, Server, Zap, type LucideIcon } from "lucide-react";
 import { filterPaletteItems, PALETTE_GROUPS, type PaletteGroup, type PaletteItem } from "../lib/commandPalette";
 import { useT } from "../i18n";
 import { useModalStack } from "../ui/Modal";
@@ -13,6 +13,8 @@ interface Props {
 
 const GROUP_ICON: Record<PaletteGroup, LucideIcon> = {
   action: Zap,
+  app: LayoutGrid,
+  template: BookOpen,
   chat: MessageSquare,
   system: Server
 };
@@ -63,7 +65,7 @@ function PalettePanel({ items, onClose }: Omit<Props, "open">) {
 
   const runAt = (at: number) => {
     const item = results[at];
-    if (!item) return;
+    if (!item || item.disabled) return;
     // Önce kapanıyor: eylem bir pencere açıyorsa (Ayarlar) odak onunla
     // yarışmasın, palet onun üstünde kalmasın.
     onClose();
@@ -143,17 +145,28 @@ function PalettePanel({ items, onClose }: Omit<Props, "open">) {
                     id={optionId(at)}
                     role="option"
                     aria-selected={at === index}
+                    aria-disabled={item.disabled}
                     data-index={at}
-                    onMouseMove={() => at !== index && setSelected(at)}
+                    title={item.disabled ? item.disabledReason : undefined}
+                    onMouseMove={() => !item.disabled && at !== index && setSelected(at)}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => runAt(at)}
-                    className={`flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] ${
-                      at === index ? "bg-active text-white" : "text-slate-300"
+                    className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] ${
+                      item.disabled
+                        ? "cursor-default opacity-45 text-slate-500"
+                        : at === index
+                          ? "cursor-pointer bg-active text-white"
+                          : "cursor-pointer text-slate-300"
                     }`}
                   >
                     <Icon size={14} className="shrink-0 text-slate-500" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.hint && <span className="min-w-0 max-w-[45%] shrink truncate text-xs text-slate-500">{item.hint}</span>}
+                    {item.disabledReason && (
+                      <span className="min-w-0 max-w-[45%] shrink truncate text-xs text-slate-500">{item.disabledReason}</span>
+                    )}
+                    {!item.disabledReason && item.hint && (
+                      <span className="min-w-0 max-w-[45%] shrink truncate text-xs text-slate-500">{item.hint}</span>
+                    )}
                   </div>
                 ))}
               </div>

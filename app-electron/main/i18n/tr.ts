@@ -287,5 +287,8 @@ export const MAIN_TR = {
   "dialog.openGuiScriptJson": "SAP GUI Scripting kaydı aç",
   "terminal.workspaceName": "Çalışma alanı {n}",
   // --- claudeInstall.ts (Tur 10) ---
-  "engines.claudeLauncher": "Claude ajanları bu bilgisayardaki \"{name}\" başlatıcısıyla ({provider}) açılır; giriş istemez."
+  "engines.claudeLauncher": "Claude ajanları bu bilgisayardaki \"{name}\" başlatıcısıyla ({provider}) açılır; giriş istemez.",
+  // --- appTemplatesIpc.ts ---
+  "dialog.exportAppTemplates": "Şablonları Dışa Aktar",
+  "dialog.importAppTemplates": "Şablonları İçe Aktar"
 } as const;

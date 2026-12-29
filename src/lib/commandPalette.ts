@@ -4,7 +4,7 @@
 // sohbetler ve SAP sistemleri. Satırları kuran App; burası yalnızca süzüp
 // sıralıyor.
 
-export type PaletteGroup = "action" | "chat" | "system";
+export type PaletteGroup = "action" | "app" | "template" | "chat" | "system";
 
 export interface PaletteItem {
   id: string;
@@ -12,11 +12,15 @@ export interface PaletteItem {
   label: string;
   /** Sağda soluk duran ikinci satır: sistemin müşteri yolu, kısayol vb. Aramaya dahil. */
   hint?: string;
+  /** Pasif öğe: tıklanamaz, soluk görünür; `run` çağrılmaz. */
+  disabled?: boolean;
+  /** Pasif öğenin tooltip'i (nedenini kısaca açıklar). */
+  disabledReason?: string;
   run: () => void;
 }
 
 // Grupların ekrandaki sırası. Eylemler önde: palet en çok "bir şey yap" için açılıyor.
-export const PALETTE_GROUPS: PaletteGroup[] = ["action", "chat", "system"];
+export const PALETTE_GROUPS: PaletteGroup[] = ["action", "app", "template", "chat", "system"];
 
 // Bir grup ekranı doldurmasın; sistem listesi yüzlerce satır olabiliyor.
 const DEFAULT_GROUP_LIMIT = 8;

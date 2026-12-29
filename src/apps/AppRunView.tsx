@@ -29,6 +29,7 @@ import { useApps } from "./appsStore";
 import { buildAppPrompt, newNonce } from "./prompt";
 import { useReasonText } from "./reasonText";
 import { singleOutDir } from "./runState";
+import AppTemplatePanel from "./AppTemplatePanel";
 
 function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
@@ -366,6 +367,14 @@ export default function AppRunView({
               {reasonText(unavailable)}
             </p>
           )}
+
+          {/* Şablon paneli: form kilitlendiyse doldurma pasif */}
+          <AppTemplatePanel
+            appId={app.id}
+            currentValues={s.values}
+            onFill={(v) => store.setValues(app.id, v)}
+            disabled={formLocked}
+          />
 
           <section aria-label={t("apps.form.title")} className="flex flex-col gap-3 rounded-xl border border-line bg-card p-4">
             <div className="flex flex-col gap-1.5">

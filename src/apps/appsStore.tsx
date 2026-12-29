@@ -5,8 +5,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AxetChatSendResult } from "../../app-electron/shared/types";
 import type { AppSapAccess, AppSkillAvailability } from "../../app-electron/shared/appsTypes";
-import { allAppSkills, type AppPhase } from "./catalog";
+import { allAppSkills, findApp, type AppPhase } from "./catalog";
 import type { FormValues, Reason } from "./access";
+import { filterTemplateSecrets, validateImportedTemplates, type AppTemplate } from "./appTemplates";
 import { RAP_INITIAL, pushableFiles, rapReducer, rapTurnSapAccess, rapWriteBlocker, type RapAction, type RapState } from "./rapFlow";
 import { buildRapDraftPrompt, buildRapStepPrompt, buildRapWritePrompt, newNonce } from "./prompt";
 import { applyRunActivity, listOutputFiles, newAppChatId, rapOutDir, type AppRun, type AppTurnKind } from "./runState";
@@ -59,6 +60,17 @@ export interface AppsStore {
   regenerateRapStep(appId: string, stepId: string): Promise<void>;
   /** `gate`: writeBlocker'ın sonucu (rol/sistem/kademe/paket). Onay kutusu ve dosyalar burada yeniden denetleniyor. */
   startRapWrite(appId: string, gate: Reason | null): Promise<boolean>;
+  // ── Şablonlar ──────────────────────────────────────────────────────────────
+  templates: readonly AppTemplate[];
+  /** Şablonu kaydet (sır filtresi uygulanır). Aynı uygulamanın aynı adlı şablonu varsa üzerine yazar. */
+  saveTemplate(appId: string, name: string, values: FormValues): void;
+  /** Şablon adını değiştir. */
+  renameTemplate(id: string, newName: string): void;
+  deleteTemplate(id: string): void;
+  /** Dışa aktar (Electron kaydet diyalogu). */
+  exportTemplates(): Promise<{ ok: boolean; error?: string; canceled?: boolean }>;
+  /** İçe aktar (Electron aç diyalogu). Dönen: eklenen + atlanan sayı. */
+  importTemplates(): Promise<{ ok: boolean; imported: number; skipped: number; error?: string; canceled?: boolean }>;
 }
 
 const AppsContext = createContext<AppsStore | null>(null);
@@ -96,6 +108,7 @@ export function AppsProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Record<string, AppSession>>({});
   const [avail, setAvail] = useState<AppSkillAvailability | null>(null);
   const [recentAppIds, setRecentAppIds] = useState<readonly string[]>(() => loadRecent());
+  const [templates, setTemplates] = useState<readonly AppTemplate[]>([]);
   // Senkron okuma için (yazma kapısı denetimi aynı tıklamada).
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
@@ -128,6 +141,13 @@ export function AppsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshAvail();
   }, [refreshAvail]);
+
+  // Şablonları uygulama başladığında bir kez yükle.
+  useEffect(() => {
+    window.api.loadAppTemplates().then((r) => {
+      setTemplates(r.templates);
+    }).catch(() => { /* noop */ });
+  }, []);
 
   useEffect(() => {
     const offChunk = window.api.onAppChunk((requestId, text) => {
@@ -307,6 +327,66 @@ export function AppsProvider({ children }: { children: ReactNode }) {
     [rapDispatch, runTurn, update]
   );
 
+  const saveTemplate = useCallback((appId: string, name: string, values: FormValues) => {
+    const app = findApp(appId);
+    if (!app) return;
+    const filtered = filterTemplateSecrets(values, app);
+    setTemplates((prev) => {
+      // Aynı uygulama + aynı ad varsa üzerine yaz
+      const existing = prev.findIndex((t) => t.appId === appId && t.name === name);
+      const entry: AppTemplate = {
+        id: existing >= 0 ? prev[existing].id : crypto.randomUUID(),
+        appId,
+        name,
+        values: filtered,
+        createdAt: existing >= 0 ? prev[existing].createdAt : Date.now()
+      };
+      const next = existing >= 0
+        ? prev.map((t, i) => (i === existing ? entry : t))
+        : [...prev, entry];
+      void window.api.saveAppTemplates([...next]);
+      return next;
+    });
+  }, []);
+
+  const renameTemplate = useCallback((id: string, newName: string) => {
+    setTemplates((prev) => {
+      const next = prev.map((t) => t.id === id ? { ...t, name: newName } : t);
+      void window.api.saveAppTemplates([...next]);
+      return next;
+    });
+  }, []);
+
+  const deleteTemplate = useCallback((id: string) => {
+    setTemplates((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      void window.api.saveAppTemplates([...next]);
+      return next;
+    });
+  }, []);
+
+  const exportTemplates = useCallback(async () => {
+    return window.api.exportAppTemplates();
+  }, []);
+
+  const importTemplates = useCallback(async () => {
+    const r = await window.api.importAppTemplates();
+    if (!r.ok) return { ok: false, imported: 0, skipped: 0, error: r.error, canceled: r.canceled };
+    const incoming = validateImportedTemplates(r.raw);
+    // Mevcut id/ad çakışmalarını kapat (closure; setState callback için duplicate)
+    const existingIds = new Set(templates.map((t) => t.id));
+    const existingKeys = new Set(templates.map((t) => `${t.appId}::${t.name}`));
+    const toAdd = incoming.filter((t) => !existingIds.has(t.id) && !existingKeys.has(`${t.appId}::${t.name}`));
+    if (toAdd.length > 0) {
+      setTemplates((prev) => {
+        const next = [...prev, ...toAdd];
+        void window.api.saveAppTemplates([...next]);
+        return next;
+      });
+    }
+    return { ok: true, imported: toAdd.length, skipped: incoming.length - toAdd.length };
+  }, [templates]);
+
   const value = useMemo<AppsStore>(
     () => ({
       query,
@@ -329,9 +409,15 @@ export function AppsProvider({ children }: { children: ReactNode }) {
       rapDispatch,
       startRapDraft,
       regenerateRapStep,
-      startRapWrite
+      startRapWrite,
+      templates,
+      saveTemplate,
+      renameTemplate,
+      deleteTemplate,
+      exportTemplates,
+      importTemplates
     }),
-    [query, phase, selectedAppId, sessions, session, update, avail, refreshAvail, recentAppIds, runTurn, stop, answer, refreshFiles, rapDispatch, startRapDraft, regenerateRapStep, startRapWrite]
+    [query, phase, selectedAppId, sessions, session, update, avail, refreshAvail, recentAppIds, runTurn, stop, answer, refreshFiles, rapDispatch, startRapDraft, regenerateRapStep, startRapWrite, templates, saveTemplate, renameTemplate, deleteTemplate, exportTemplates, importTemplates]
   );
 
   return <AppsContext.Provider value={value}>{children}</AppsContext.Provider>;

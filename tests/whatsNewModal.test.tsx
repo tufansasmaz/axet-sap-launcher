@@ -63,10 +63,12 @@ describe("buildPaletteItems — whats-new komutu", () => {
       toggleTheme: vi.fn(),
       toggleLanguage: vi.fn(),
       openShortcuts: vi.fn(),
-      openWhatsNew
+      openWhatsNew,
+      openApp: vi.fn(),
+      applyTemplate: vi.fn()
     };
     const t = (k: string) => k;
-    const items = buildPaletteItems(t as Parameters<typeof buildPaletteItems>[0], actions, [], [], []);
+    const items = buildPaletteItems(t as Parameters<typeof buildPaletteItems>[0], actions, [], [], [], null, [], false);
     const item = items.find((i) => i.id === "whats-new");
     expect(item).toBeTruthy();
     item!.run();

@@ -2679,7 +2679,30 @@ export const tr = {
   "sourceCompare.includeMain": "Ana",
   "sourceCompare.includeDefinitions": "Tanımlar",
   "sourceCompare.includeImplementations": "Gerçeklemeler",
-  "sourceCompare.includeTestclasses": "Test Sınıfları"
+  "sourceCompare.includeTestclasses": "Test Sınıfları",
+  // --- Şablonlar ---
+  "apps.template.panel": "Şablonlar",
+  "apps.template.saveButton": "Şablon Kaydet",
+  "apps.template.saveConfirm": "Kaydet",
+  "apps.template.namePlaceholder": "Örn. Müşteri A – standart",
+  "apps.template.noTemplates": "Kayıtlı şablon yok.",
+  "apps.template.apply": "Formu doldur",
+  "apps.template.edit": "Yeniden adlandır",
+  "apps.template.editTitle": "Şablon adını değiştir",
+  "apps.template.delete": "Sil",
+  "apps.template.deleteConfirm": "\"{name}\" silinecek. Bu işlem geri alınamaz.",
+  "apps.template.export": "Dışa aktar (JSON)",
+  "apps.template.import": "İçe aktar (JSON)",
+  "apps.template.importSuccess": "{count} şablon eklendi.",
+  "apps.template.importSkipped": " {skipped} tanesi atlandı.",
+  "apps.template.importFailed": "İçe aktarma başarısız: {error}",
+  "apps.template.exportFailed": "Dışa aktarma başarısız: {error}",
+  "apps.template.saved": "Şablon kaydedildi.",
+  "apps.template.empty": "Şablon adı boş olamaz.",
+  "apps.template.palettePrefix": "Şablon",
+  // --- Palet grupları ---
+  "palette.group.app": "Uygulamalar",
+  "palette.group.template": "Şablonlar"
 };
 
 

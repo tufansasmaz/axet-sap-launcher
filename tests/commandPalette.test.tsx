@@ -10,6 +10,8 @@ import { buildPaletteItems } from "../src/components/AppCommandPalette";
 import { Modal } from "../src/ui/Modal";
 import type { ChatSession } from "../src/stores/chatTypes";
 import type { SapService } from "../app-electron/shared/types";
+import type { AppSkillAvailability } from "../app-electron/shared/appsTypes";
+import type { AppTemplate } from "../src/apps/appTemplates";
 
 afterEach(() => {
   cleanup();
@@ -185,10 +187,36 @@ describe("buildPaletteItems", () => {
     toggleTheme: vi.fn(),
     toggleLanguage: vi.fn(),
     openShortcuts: vi.fn(),
-    openWhatsNew: vi.fn()
+    openWhatsNew: vi.fn(),
+    openApp: vi.fn(),
+    applyTemplate: vi.fn()
   };
   const session = (id: string, title: string, updatedAt: number, projectId: string | null = null) =>
     ({ id, title, updatedAt, projectId }) as unknown as ChatSession;
+
+  /** Tüm yetenekler mevcut, profil = technical-consultant */
+  const fullAvail: AppSkillAvailability = {
+    profile: "technical-consultant",
+    skills: {
+      "fs-generator": { known: true, inRole: true, enabled: true },
+      "ts-generator": { known: true, inRole: true, enabled: true },
+      "spec-review": { known: true, inRole: true, enabled: true },
+      "screen-mockup": { known: true, inRole: true, enabled: true },
+      "tech-doc": { known: true, inRole: true, enabled: true },
+      "test-cases": { known: true, inRole: true, enabled: true },
+      "dump-analysis": { known: true, inRole: true, enabled: true },
+      "rca": { known: true, inRole: true, enabled: true },
+      "fit-gap": { known: true, inRole: true, enabled: true },
+      "bbp-creator": { known: true, inRole: true, enabled: true },
+      "library-match": { known: true, inRole: true, enabled: true },
+      "meeting-notes": { known: true, inRole: true, enabled: true },
+      "discovery-summary": { known: true, inRole: true, enabled: true },
+      "clean-core-analysis": { known: true, inRole: true, enabled: true },
+      "clean-core-equivalent": { known: true, inRole: true, enabled: true },
+      "fiori-prototype": { known: true, inRole: true, enabled: true },
+      "rap": { known: true, inRole: true, enabled: true }
+    }
+  };
 
   it("sohbetler en yeniden eskiye, adsızın da bir adı var; sistemin ipucunda yol ve SID", () => {
     const items = buildPaletteItems(
@@ -196,7 +224,10 @@ describe("buildPaletteItems", () => {
       actions,
       [session("a", "Eski", 1), session("b", "  ", 3, "p1"), session("c", "Orta", 2)],
       [{ id: "p1", name: "Proje X", instructions: "", createdAt: 0, updatedAt: 0 }],
-      [{ path: ["Müşteri A", "S4"], service: { uuid: "u1", name: "S4D", systemId: "S4D" } as SapService, itemUuid: "i1" }]
+      [{ path: ["Müşteri A", "S4"], service: { uuid: "u1", name: "S4D", systemId: "S4D" } as SapService, itemUuid: "i1" }],
+      fullAvail,
+      [],
+      true
     );
     const chats = items.filter((i) => i.group === "chat");
     expect(chats.map((i) => i.label)).toEqual(["palette.untitledChat", "Orta", "Eski"]);
@@ -207,5 +238,95 @@ describe("buildPaletteItems", () => {
     expect(actions.selectSystem).toHaveBeenCalledWith("u1");
     chats[1].run();
     expect(actions.openChat).toHaveBeenCalledWith("c");
+  });
+
+  it("uygulama öğeleri 'app' grubunda ve çalıştırınca openApp çağrılır", () => {
+    const items = buildPaletteItems(t, actions, [], [], [], fullAvail, [], true);
+    const appItems = items.filter((i) => i.group === "app");
+    expect(appItems.length).toBeGreaterThan(0);
+    // Erişilebilir bir uygulama bul
+    const enabled = appItems.find((i) => !i.disabled)!;
+    expect(enabled).toBeTruthy();
+    enabled.run();
+    expect(actions.openApp).toHaveBeenCalled();
+  });
+
+  it("avail=null iken tüm uygulama öğeleri pasif", () => {
+    const items = buildPaletteItems(t, actions, [], [], [], null, [], true);
+    const appItems = items.filter((i) => i.group === "app");
+    expect(appItems.every((i) => i.disabled)).toBe(true);
+    expect(appItems.every((i) => !!i.disabledReason)).toBe(true);
+  });
+
+  it("sistem gerektiren uygulama hasSystem=false iken pasif", () => {
+    const items = buildPaletteItems(t, actions, [], [], [], fullAvail, [], false);
+    const appItems = items.filter((i) => i.group === "app");
+    // system='required' olan en az bir uygulama pasif olmalı
+    const disabledSystemApps = appItems.filter((i) => i.disabled && i.disabledReason === "apps.reason.needSystem");
+    expect(disabledSystemApps.length).toBeGreaterThan(0);
+  });
+
+  it("şablon öğeleri 'template' grubunda ve label doğru biçimde", () => {
+    const tpl: AppTemplate = { id: "t1", appId: "fs", name: "Fatura Şablonu", values: {}, createdAt: 0 };
+    const items = buildPaletteItems(t, actions, [], [], [], fullAvail, [tpl], true);
+    const tplItems = items.filter((i) => i.group === "template");
+    expect(tplItems).toHaveLength(1);
+    expect(tplItems[0].label).toContain("Fatura Şablonu");
+    expect(tplItems[0].label).toContain("apps.template.palettePrefix");
+  });
+
+  it("şablon çalıştırınca applyTemplate çağrılır", () => {
+    const tpl: AppTemplate = { id: "t2", appId: "fs", name: "X", values: {}, createdAt: 0 };
+    const items = buildPaletteItems(t, actions, [], [], [], fullAvail, [tpl], true);
+    const tplItem = items.find((i) => i.group === "template")!;
+    tplItem.run();
+    expect(actions.applyTemplate).toHaveBeenCalledWith("fs", tpl);
+  });
+
+  it("bilinmeyen appId'li şablon paletle listelenmez", () => {
+    const tpl: AppTemplate = { id: "t3", appId: "bilinmeyen-999", name: "X", values: {}, createdAt: 0 };
+    const items = buildPaletteItems(t, actions, [], [], [], fullAvail, [tpl], true);
+    expect(items.filter((i) => i.group === "template")).toHaveLength(0);
+  });
+});
+
+describe("CommandPalette — pasif öğe davranışı", () => {
+  function itemDisabled(id: string, label: string, reason: string): PaletteItem {
+    return { id, group: "app", label, disabledReason: reason, disabled: true, run: vi.fn() };
+  }
+
+  it("pasif öğe tıklansa da run çağrılmaz", () => {
+    const disabledItem = itemDisabled("d1", "Pasif Uygulama", "Rol yok");
+    render(
+      <LanguageProvider language="tr">
+        <CommandPalette open items={[disabledItem]} onClose={vi.fn()} />
+      </LanguageProvider>
+    );
+    fireEvent.click(screen.getByText("Pasif Uygulama"));
+    expect(disabledItem.run).not.toHaveBeenCalled();
+  });
+
+  it("pasif öğe aria-disabled ve title ile işaretlenir", () => {
+    const disabledItem = itemDisabled("d2", "Başka Uygulama", "Rol eksik");
+    render(
+      <LanguageProvider language="tr">
+        <CommandPalette open items={[disabledItem]} onClose={vi.fn()} />
+      </LanguageProvider>
+    );
+    const opt = screen.getByRole("option");
+    expect(opt.getAttribute("aria-disabled")).toBe("true");
+    expect(opt.getAttribute("title")).toBe("Rol eksik");
+  });
+
+  it("pasif öğede Enter çalıştırmaz", () => {
+    const disabledItem = itemDisabled("d3", "Üçüncü", "Yetenek yok");
+    render(
+      <LanguageProvider language="tr">
+        <CommandPalette open items={[disabledItem]} onClose={vi.fn()} />
+      </LanguageProvider>
+    );
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(disabledItem.run).not.toHaveBeenCalled();
   });
 });
