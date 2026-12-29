@@ -16,12 +16,31 @@ import {
   listTransportsForSystem,
   getTransportObjects,
   getObjectSource,
+  getRecentDumps,
+  getRecentCancelledJobs,
+  listPackage,
+  searchObjects,
+  getWhereUsed,
+  getRevisions,
+  getSingleObjectSource,
 } from "./sapReadTools";
 import type {
   ListTransportsResult,
   TransportObjectsResult,
   CompareSourceParams,
   CompareSourceResult,
+  AdtDumpsResult,
+  AdtJobsResult,
+  AdtPackageResult,
+  AdtSearchResult,
+  AdtWhereUsedResult,
+  AdtRevisionsResult,
+  AdtSingleSourceResult,
+  ListPackageParams,
+  SearchObjectsParams,
+  GetWhereUsedParams,
+  GetRevisionsParams,
+  GetSingleSourceParams,
 } from "../shared/sapReadTypes";
 
 export function registerSapReadIpc(ipcMain: IpcMain): void {
@@ -104,6 +123,105 @@ export function registerSapReadIpc(ipcMain: IpcMain): void {
       ]);
 
       return { ok: left.ok || right.ok, left, right };
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // Monitör kanalları
+  // -------------------------------------------------------------------------
+
+  /** Son kısa dump listesi — DEĞER alanları hariç (gizlilik). */
+  ipcMain.handle(
+    "sapRead:dumps",
+    async (_event, projectDir: string): Promise<AdtDumpsResult> => {
+      const rec = getSystem(projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return getRecentDumps(rec.adtPort, rec.token);
+    }
+  );
+
+  /** Son 24 saatte iptal olan arka plan iş listesi. */
+  ipcMain.handle(
+    "sapRead:cancelledJobs",
+    async (_event, projectDir: string): Promise<AdtJobsResult> => {
+      const rec = getSystem(projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return getRecentCancelledJobs(rec.adtPort, rec.token);
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // Gezgin kanalları
+  // -------------------------------------------------------------------------
+
+  /** Paket içeriğini listeler. */
+  ipcMain.handle(
+    "sapRead:listPackage",
+    async (_event, params: ListPackageParams): Promise<AdtPackageResult> => {
+      const rec = getSystem(params.projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return listPackage(rec.adtPort, rec.token, params.packageName);
+    }
+  );
+
+  /** Nesne adına göre arama. */
+  ipcMain.handle(
+    "sapRead:searchObjects",
+    async (_event, params: SearchObjectsParams): Promise<AdtSearchResult> => {
+      const rec = getSystem(params.projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return searchObjects(rec.adtPort, rec.token, params.query, params.objType);
+    }
+  );
+
+  /** Nesnenin kullanım yerlerini listeler. */
+  ipcMain.handle(
+    "sapRead:whereUsed",
+    async (_event, params: GetWhereUsedParams): Promise<AdtWhereUsedResult> => {
+      const rec = getSystem(params.projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return getWhereUsed(rec.adtPort, rec.token, params.name, params.objectType);
+    }
+  );
+
+  /** Nesnenin sürüm geçmişini listeler. */
+  ipcMain.handle(
+    "sapRead:revisions",
+    async (_event, params: GetRevisionsParams): Promise<AdtRevisionsResult> => {
+      const rec = getSystem(params.projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return getRevisions(rec.adtPort, rec.token, params.name, params.objectType);
+    }
+  );
+
+  /** Tek sistemde nesne kaynağını getirir (Gezgin içi). */
+  ipcMain.handle(
+    "sapRead:singleSource",
+    async (_event, params: GetSingleSourceParams): Promise<AdtSingleSourceResult> => {
+      const rec = getSystem(params.projectDir);
+      if (!rec?.adtPort || !rec.token) {
+        return { ok: false, serverDown: true, error: "Sistem bağlı değil veya ADT sunucusu çalışmıyor" };
+      }
+      return getSingleObjectSource(
+        rec.adtPort,
+        rec.token,
+        params.name,
+        params.objectType,
+        params.include,
+        params.functionGroup
+      );
     }
   );
 }

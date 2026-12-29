@@ -82,6 +82,18 @@ import type {
   CompareSourceResult,
   ListTransportsResult,
   TransportObjectsResult,
+  AdtDumpsResult,
+  AdtJobsResult,
+  AdtPackageResult,
+  AdtSearchResult,
+  AdtWhereUsedResult,
+  AdtRevisionsResult,
+  AdtSingleSourceResult,
+  ListPackageParams,
+  SearchObjectsParams,
+  GetWhereUsedParams,
+  GetRevisionsParams,
+  GetSingleSourceParams,
 } from "../app-electron/shared/sapReadTypes";
 
 export interface AxetApi {
@@ -356,6 +368,20 @@ export interface AxetApi {
   sapReadTransportObjects: (projectDir: string, transportNumber: string) => Promise<TransportObjectsResult>;
   /** İki sistemdeki bir nesnenin kaynağını karşılaştırır. */
   sapReadCompareSource: (params: CompareSourceParams) => Promise<CompareSourceResult>;
+  /** Son kısa dump listesi (adt_dumps); değer/stack alanları iletilmez. */
+  sapReadDumps: (projectDir: string) => Promise<AdtDumpsResult>;
+  /** Son 24 saatte iptal edilen arka plan iş listesi (TBTCO); kullanıcı adı yok. */
+  sapReadCancelledJobs: (projectDir: string) => Promise<AdtJobsResult>;
+  /** Paket içeriğini listeler (adt_list_package). */
+  sapReadListPackage: (params: ListPackageParams) => Promise<AdtPackageResult>;
+  /** Nesne adına göre arama (adt_search). */
+  sapReadSearchObjects: (params: SearchObjectsParams) => Promise<AdtSearchResult>;
+  /** Nesnenin kullanım yerlerini getirir (adt_where_used). */
+  sapReadWhereUsed: (params: GetWhereUsedParams) => Promise<AdtWhereUsedResult>;
+  /** Nesnenin sürüm geçmişini getirir (adt_revisions). */
+  sapReadRevisions: (params: GetRevisionsParams) => Promise<AdtRevisionsResult>;
+  /** Tek sistemde nesne kaynağını getirir (adt_get_source). */
+  sapReadSingleSource: (params: GetSingleSourceParams) => Promise<AdtSingleSourceResult>;
   // Uygulama şablonları (bkz. main/appTemplatesIpc.ts).
   loadAppTemplates: () => Promise<AppTemplatesLoadResult>;
   saveAppTemplates: (templates: AppTemplate[]) => Promise<AppTemplatesSaveResult>;
