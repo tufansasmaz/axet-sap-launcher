@@ -851,7 +851,8 @@ async function resolveCredentialDefaults(config: AppConfig, serviceUuid: string)
   return {
     username: last?.username ?? memo.username ?? "",
     password: decryptSecret(last?.password ?? "") || memo.password || "",
-    client: last?.client ?? ""
+    client: last?.client ?? "",
+    language: last?.language ?? "EN"
   };
 }
 

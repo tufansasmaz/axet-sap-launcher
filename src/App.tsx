@@ -133,6 +133,7 @@ export default function App() {
     username: string;
     password: string;
     client: string;
+    language?: string;
   } | null>(null);
   const [certApproving, setCertApproving] = useState(false);
   // Rol seciminin beklettigi kimlik bilgileri. Rol ekrani artik ACILISTA
@@ -142,6 +143,7 @@ export default function App() {
     username: string;
     password: string;
     client: string;
+    language?: string;
   } | null>(null);
   // Başarılı bağlantıdan sonra axet.code'a devredilen "bu sisteme bağlı bir
   // sohbet aç" isteği (bkz. AxetCodeHome `SapChatRequest`).
@@ -759,15 +761,16 @@ export default function App() {
     username: string,
     password: string,
     client: string,
+    language: string,
     target: SapConnectTarget = "chat"
   ) => {
     if (!credentialsTarget) return;
     connectTargetRef.current = target;
     if (config && config.skillProfile === null) {
-      setPendingConnect({ username, password, client });
+      setPendingConnect({ username, password, client, language });
       return;
     }
-    await runConnect(username, password, client);
+    await runConnect(username, password, client, language);
   };
 
   /**
@@ -804,10 +807,10 @@ export default function App() {
     // Rol yokken bir bağlantı beklemeye alınmışsa kaldığı yerden sürüyor.
     // Açılış kapısında böyle bir bekleyen yok; o durumda pencere kapanır ve
     // kullanıcı normal ekrana düşer.
-    if (creds) await runConnect(creds.username, creds.password, creds.client);
+    if (creds) await runConnect(creds.username, creds.password, creds.client, creds.language);
   };
 
-  const runConnect = async (username: string, password: string, client: string) => {
+  const runConnect = async (username: string, password: string, client: string, language?: string) => {
     if (!credentialsTarget) return;
     setConnecting(true);
     setConnectError(null);
@@ -815,7 +818,7 @@ export default function App() {
       const result = await window.api.connect({
         customerPath: credentialsTarget.path,
         service: credentialsTarget.service,
-        credentials: { username, password, client }
+        credentials: { username, password, client, language }
       });
       if (result.ok) {
         pushToast(result.agentAccess?.ok === false ? "warning" : "success", result.message);
@@ -879,7 +882,7 @@ export default function App() {
       } else {
         setConnectError(result.message);
         if (result.certPrompt) {
-          setCertPrompt({ prompt: result.certPrompt, username, password, client });
+          setCertPrompt({ prompt: result.certPrompt, username, password, client, language });
         }
       }
     } catch (err) {
@@ -903,7 +906,7 @@ export default function App() {
         setConnectError(t("certTrust.approveFailed"));
         return;
       }
-      await runConnect(creds.username, creds.password, creds.client);
+      await runConnect(creds.username, creds.password, creds.client, creds.language);
     } catch (err) {
       setCertPrompt(null);
       setConnectError((err as Error).message);

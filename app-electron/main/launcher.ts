@@ -601,7 +601,7 @@ ADT_SAP_PASSWORD=${credentials.password}
 # ASCII karakterlerden oluşması gerekiyor. Başka bir kodlamayı ölçümle
 # gerekçelendiren bir sistem çıkarsa aşağıdaki satırın yorumunu kaldır:
 # ADT_SAP_PW_CHARSET=iso-8859-9
-${clientComment}${clientLine}ADT_SAP_LANGUAGE=EN
+${clientComment}${clientLine}ADT_SAP_LANGUAGE=${(req.credentials.language ?? "EN").toUpperCase()}
 ${certBlock}${rfcBlock}${samlBlock}${tierBlock}`;
 }
 

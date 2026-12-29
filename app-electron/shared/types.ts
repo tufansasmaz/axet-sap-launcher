@@ -48,6 +48,8 @@ export interface LastCredential {
   username: string;
   password: string;
   client: string;
+  /** SAP oturum dili (ör. "EN", "TR"). İsteğe bağlı — eski kayıtlarda yok. */
+  language?: string;
 }
 
 export interface ConnectionHistoryEntry {
@@ -553,6 +555,8 @@ export interface SystemCredentials {
   username: string;
   password: string;
   client: string;
+  /** SAP oturum dili (ör. "EN", "TR"). Belirtilmezse bağlayıcı "EN" kullanır. */
+  language?: string;
 }
 
 export interface SapLogonOpenResult {
@@ -615,6 +619,8 @@ export interface CredentialDefaults {
   username: string;
   password: string;
   client: string;
+  /** SAP oturum dili. Önceki bağlantıdan; yoksa "EN". */
+  language: string;
 }
 
 // --------------------------- Aktif Bağlam ---------------------------

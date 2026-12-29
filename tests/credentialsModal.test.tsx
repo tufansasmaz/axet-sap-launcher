@@ -81,11 +81,30 @@ describe("CredentialsModal", () => {
     expect((screen.getByRole("button", { name: /Doğrulanıyor/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  // --- Dil alanı (2026-12-29) ---
+  it("loadDefaults'tan gelen dil formu dolduruyor; submit'te iletiliyor", async () => {
+    const props = mount({
+      loadDefaults: vi.fn(() => Promise.resolve({ username: "USER", password: "pass", client: "100", language: "TR" }))
+    });
+    await waitFor(() => expect((screen.getByLabelText("Kullanıcı Adı") as HTMLInputElement).value).toBe("USER"));
+    expect((screen.getByLabelText("Dil") as HTMLInputElement).value).toBe("TR");
+    fireEvent.click(screen.getByRole("button", { name: "Bağlan" }));
+    expect(props.onSubmit).toHaveBeenCalledWith("USER", "pass", "100", "TR", "chat");
+  });
+
+  it("dil varsayılanı EN; submit dili iletiyor", async () => {
+    const props = mount();
+    await loaded();
+    expect((screen.getByLabelText("Dil") as HTMLInputElement).value).toBe("EN");
+    fireEvent.click(screen.getByRole("button", { name: "Bağlan" }));
+    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "EN", "chat");
+  });
+
   it("Bağlan formu gönderiyor", async () => {
     const props = mount();
     await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Bağlan" }));
-    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "chat");
+    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "EN", "chat");
   });
 
   // SAP bağlanınca nerede açılsın (2026-10-19).
@@ -94,7 +113,7 @@ describe("CredentialsModal", () => {
     await loaded();
     expect(screen.getByText("Ajan terminalinde açılır")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Bağlan" }));
-    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "agent");
+    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "EN", "agent");
   });
 
   it("ok menüsü üç yer sunuyor; seçim tek seferlik hedefle gönderiyor", async () => {
@@ -102,9 +121,9 @@ describe("CredentialsModal", () => {
     await loaded();
     fireEvent.click(screen.getByRole("button", { name: "Başka yerde aç" }));
     const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items).toEqual(["Sohbette aç", "Terminalde aç (ajan)", "Kabukta aç"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Kabukta aç" }));
-    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "shell");
+    expect(items).toEqual(["Sohbette aç", "Ajan terminalinde aç", "Komut satırında aç"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Komut satırında aç" }));
+    expect(props.onSubmit).toHaveBeenCalledWith("TESTUSER", "secret", "100", "EN", "shell");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
