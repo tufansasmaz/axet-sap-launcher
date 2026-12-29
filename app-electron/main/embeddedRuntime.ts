@@ -2,27 +2,72 @@ import { app } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-// SAP NW RFC SDK (lisanslı SAP indirmesi) + pyrfc + saf bir Python 3.12
-// runtime'ı `resources/rfc-runtime/{python,sdk}` altına gömülü olarak
-// paketleniyor (bkz. package.json build.extraResources) — kullanıcının
-// ayrıca Python/SDK/pyrfc kurması GEREKMEZ, RFC bridge otomatik başlatma
-// bu runtime'ı kullanır. `resources/rfc-runtime` build makinesinde bir kere
-// elle hazırlanır (bkz. PROJE-BILGI.md "Gömülü RFC Runtime"), repoya
-// commit edilmez (.gitignore) — SAP'nin SDK'sını yeniden dağıtma riskini
-// git geçmişine/uzak repoya taşımamak için.
+// SAP NW RFC SDK (lisanslı SAP indirmesi) + pyrfc + pywin32 + PIL + saf bir
+// Python 3.12 runtime'ı `resources/python-runtime/{python,sdk}` altına gömülü
+// olarak paketleniyor (bkz. package.json build.extraResources). Bu TEK runtime
+// hem RFC bridge (pyrfc) hem de SAP GUI Scripting bridge (pywin32) için yeterli
+// — iki ayrı Python kopyasının yerini alarak kurulum paketini ~45-50 MB
+// küçültüyor.
+//
+// Geriye uyumluluk (geçiş): `resources/python-runtime` yoksa eski
+// `resources/rfc-runtime` ve `resources/guiscript-runtime` yollarına
+// düşülüyor. Build makinesi her iki konfigürasyonu da destekliyor.
+//
+// `resources/python-runtime` build/merge-python-runtime.cjs betiğiyle
+// üretilir (bkz. build/); repoya commit edilmez (.gitignore).
 
 export interface EmbeddedRfcRuntime {
   pythonPath: string;
   sapnwrfcHome: string;
 }
 
-function rfcRuntimeRoot(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, "rfc-runtime")
-    : path.join(app.getAppPath(), "resources", "rfc-runtime");
+export interface EmbeddedGuiScriptRuntime {
+  pythonPath: string;
+  bridgeScriptPath: string;
 }
 
+/** Paketli ya da geliştirme ağacındaki `resources/` kökü. */
+function resourcesRoot(): string {
+  return app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
+}
+
+/** Birleşik `python-runtime` kökü; henüz yoksa null. */
+function pythonRuntimeRoot(): string | null {
+  const root = path.join(resourcesRoot(), "python-runtime");
+  return existsSync(path.join(root, "python", "python.exe")) ? root : null;
+}
+
+/** Eski ayrık `rfc-runtime` kökü; geriye uyumluluk için. */
+function rfcRuntimeRoot(): string {
+  return path.join(resourcesRoot(), "rfc-runtime");
+}
+
+/** Eski ayrık `guiscript-runtime` kökü; geriye uyumluluk için. */
+function guiScriptRuntimeRoot(): string {
+  return path.join(resourcesRoot(), "guiscript-runtime");
+}
+
+function guiScriptBridgeRoot(): string {
+  return path.join(resourcesRoot(), "sap-gui-scripting");
+}
+
+/**
+ * Gömülü RFC runtime'ı döner.
+ * Öncelik: `python-runtime` → `rfc-runtime` (geriye uyumluluk).
+ * İkisi de yoksa `null` (paket bozuk/eksik); çağıran sessizce "py"'a düşer.
+ */
 export function getEmbeddedRfcRuntime(): EmbeddedRfcRuntime | null {
+  // 1. Birleşik runtime (tercih edilen)
+  const unified = pythonRuntimeRoot();
+  if (unified) {
+    const pythonPath = path.join(unified, "python", "python.exe");
+    const sapnwrfcHome = path.join(unified, "sdk");
+    if (existsSync(path.join(sapnwrfcHome, "lib", "sapnwrfc.dll"))) {
+      return { pythonPath, sapnwrfcHome };
+    }
+  }
+
+  // 2. Eski ayrık RFC runtime (geriye uyumluluk)
   const root = rfcRuntimeRoot();
   const pythonPath = path.join(root, "python", "python.exe");
   const sapnwrfcHome = path.join(root, "sdk");
@@ -32,35 +77,23 @@ export function getEmbeddedRfcRuntime(): EmbeddedRfcRuntime | null {
   return { pythonPath, sapnwrfcHome };
 }
 
-// SAP GUI Scripting koprusu (sap_gui_scripting_bridge.py) icin AYNI desen —
-// gomulu, saf bir Python 3.12 + pywin32 kurulumu `resources/guiscript-runtime/
-// python` altinda (bkz. package.json build.extraResources, PROJE-BILGI.md
-// "SAP GUI Scripting Ekrani"). RFC runtime'dan farkli olarak lisansli bir
-// SDK icermiyor (pywin32 acik kaynak/PyPI'dan) ama ayni "build makinesinde
-// bir kere hazirla, gitignore'a ekle" deseni izleniyor — cunku Python
-// dagitimin kendisi (~60MB) repoya commit edilecek bir sey degil.
-export interface EmbeddedGuiScriptRuntime {
-  pythonPath: string;
-  bridgeScriptPath: string;
-}
-
-function guiScriptRuntimeRoot(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, "guiscript-runtime")
-    : path.join(app.getAppPath(), "resources", "guiscript-runtime");
-}
-
-function guiScriptBridgeRoot(): string {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, "sap-gui-scripting")
-    : path.join(app.getAppPath(), "resources", "sap-gui-scripting");
-}
-
+/**
+ * Gömülü SAP GUI Scripting runtime'ı döner.
+ * Öncelik: `python-runtime` → `guiscript-runtime` (geriye uyumluluk).
+ * İkisi de yoksa `null`.
+ */
 export function getEmbeddedGuiScriptRuntime(): EmbeddedGuiScriptRuntime | null {
-  const pythonPath = path.join(guiScriptRuntimeRoot(), "python", "python.exe");
   const bridgeScriptPath = path.join(guiScriptBridgeRoot(), "sap_gui_scripting_bridge.py");
-  if (!existsSync(pythonPath) || !existsSync(bridgeScriptPath)) {
-    return null;
+  if (!existsSync(bridgeScriptPath)) return null;
+
+  // 1. Birleşik runtime (tercih edilen)
+  const unified = pythonRuntimeRoot();
+  if (unified) {
+    return { pythonPath: path.join(unified, "python", "python.exe"), bridgeScriptPath };
   }
+
+  // 2. Eski ayrık GUI scripting runtime (geriye uyumluluk)
+  const pythonPath = path.join(guiScriptRuntimeRoot(), "python", "python.exe");
+  if (!existsSync(pythonPath)) return null;
   return { pythonPath, bridgeScriptPath };
 }
