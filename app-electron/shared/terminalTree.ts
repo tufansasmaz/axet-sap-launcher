@@ -233,6 +233,40 @@ export function equalizeSplit(layout: LayoutNode | null, path: LayoutPath): Layo
   return replaceAt(layout, path, { ...node, sizes: equal(node.children.length) });
 }
 
+/** Hazır yerleşim türleri (spec §6.5). */
+export type LayoutPreset = "grid" | "sideBySide" | "topBottom" | "focus";
+
+/**
+ * Yeni bölmeyi dengeli ızgaraya ekler; menüden eklenince `insertPane` yerine
+ * bu kullanılır. Mevcut yapıyı yeniden kurar (fromLegacy), tüm bölmeler eşit alan.
+ */
+export function addToGrid(layout: LayoutNode | null, newId: string): LayoutNode {
+  return fromLegacy([...leafIds(layout), newId]) as LayoutNode;
+}
+
+/**
+ * Hazır yerleşim uygular (spec §6.5):
+ * - grid: dengeli ızgara (fromLegacy)
+ * - sideBySide: tüm bölmeler yan yana (tek row split, eşit paylar)
+ * - topBottom: tüm bölmeler üst üste (tek column split, eşit paylar)
+ * - focus: ilk bölme büyük (~2/3), geri kalanlar sütun halinde 1/3
+ */
+export function applyPreset(ids: readonly string[], preset: LayoutPreset): LayoutNode | null {
+  const n = ids.length;
+  if (n === 0) return null;
+  if (n === 1) return pane(ids[0]);
+  if (preset === "grid") return fromLegacy([...ids]);
+  if (preset === "sideBySide") return { type: "split", dir: "row", children: [...ids].map(pane), sizes: equal(n) };
+  if (preset === "topBottom") return { type: "split", dir: "column", children: [...ids].map(pane), sizes: equal(n) };
+  // focus: birinci bölme 2/3, geri kalanlar sütun halinde 1/3
+  const rest = ids.slice(1);
+  const restNode: LayoutNode =
+    rest.length === 1
+      ? pane(rest[0])
+      : { type: "split", dir: "column", children: rest.map(pane), sizes: equal(rest.length) };
+  return { type: "split", dir: "row", children: [pane(ids[0]), restNode], sizes: [2 / 3, 1 / 3] };
+}
+
 function firstLeaf(node: LayoutNode): string {
   return node.type === "pane" ? node.paneId : firstLeaf(node.children[0]);
 }

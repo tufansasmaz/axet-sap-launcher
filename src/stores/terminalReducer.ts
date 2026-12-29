@@ -16,6 +16,8 @@ import {
 import { AGENT_ROLE_MAX, LEGACY_AXET_AGENT } from "../../app-electron/shared/agentTypes";
 import type { ShellAgentRecord } from "../../app-electron/shared/types";
 import {
+  addToGrid,
+  applyPreset,
   equalizeSplit,
   fromLegacy,
   homeOf,
@@ -26,7 +28,6 @@ import {
   removePane,
   resizeSplit,
   restoreInto,
-  type EdgeSide,
   type LayoutNode,
   type SplitDir
 } from "../../app-electron/shared/terminalTree";
@@ -129,13 +130,18 @@ function clearVisibleFlags(state: TerminalState): TerminalState {
 function withPane(workspace: TerminalWorkspace, pane: TerminalPane, split?: { targetPaneId: string; dir: SplitDir }): TerminalWorkspace {
   const layout = layoutOf(workspace);
   const visible = leafIds(layout);
-  // Hedef küçültülmüş ya da kapanmışsa odaktaki bölme; o da yoksa son yaprak.
-  const anchor = [split?.targetPaneId, workspace.focusedPaneId].find((id): id is string => !!id && visible.includes(id));
-  const side: EdgeSide = split?.dir === "column" ? "bottom" : "right";
+  // Açık hedef verilmişse (böl düğmesi) onu kullan; hedef küçültülmüşse odaktakine düş.
+  // Hedef verilmemişse (menüden ekle) dengeli ızgara yeniden kurulsun.
+  const anchor = split
+    ? [split.targetPaneId, workspace.focusedPaneId].find((id): id is string => !!id && visible.includes(id))
+    : null;
+  const nextLayout = anchor
+    ? insertPane(layout, pane.id, { paneId: anchor, side: split!.dir === "column" ? "bottom" : "right" })
+    : addToGrid(layout, pane.id);
   return {
     ...workspace,
     panes: [...workspace.panes, pane],
-    layout: insertPane(layout, pane.id, anchor ? { paneId: anchor, side } : null),
+    layout: nextLayout,
     minimized: minimizedOf(workspace),
     focusedPaneId: pane.id,
     maximizedPaneId: null
@@ -571,6 +577,15 @@ export function terminalReducer(state: TerminalState, action: TerminalAction): T
       const next = { ...workspace };
       delete next.view;
       return replaceWorkspace(state, view ? { ...next, view } : next);
+    }
+    case "applyPresetLayout": {
+      const workspace = state.workspaces.find((w) => w.id === action.workspaceId);
+      if (!workspace) return state;
+      const before = layoutOf(workspace);
+      const ids = leafIds(before);
+      const layout = applyPreset(ids, action.preset);
+      if (!layout) return state;
+      return replaceWorkspace(state, { ...workspace, layout, maximizedPaneId: null });
     }
   }
 }

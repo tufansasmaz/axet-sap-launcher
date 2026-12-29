@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 import type { AgentSpec } from "../../app-electron/shared/agentTypes";
 import type { SetupKey } from "../../app-electron/shared/agentEngines";
 import type { SavedWorkspaceSap, TerminalMode, TerminalPaneColor, WorkspaceView } from "../../app-electron/shared/types";
-import type { DropZone, LayoutPath, SplitDir } from "../../app-electron/shared/terminalTree";
+import type { DropZone, LayoutPath, LayoutPreset, SplitDir } from "../../app-electron/shared/terminalTree";
 import type { PaneRun, TerminalState } from "./terminalTypes";
 
 /** "+ Ajan" penceresinin çıktısı (spec 2026-10-17 ajan-alani §4). */
@@ -60,6 +60,8 @@ export interface TerminalCommands {
    * kurulumu ya da yer yokluğunda null.
    */
   addSetupPane: (key: SetupKey, title: string) => string | null;
+  /** Seçili alanın yerleşimini hazır düzene çevirir; bölme ekleme/çıkarma yok. */
+  applyPresetLayout: (workspaceId: string, preset: LayoutPreset) => void;
 }
 
 export interface TerminalStoreValue {

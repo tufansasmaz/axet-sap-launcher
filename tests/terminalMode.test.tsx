@@ -77,7 +77,8 @@ function commandsMock(): TerminalCommands {
     setWorkspaceView: vi.fn(),
     setShellAgent: vi.fn(),
     setPaneRole: vi.fn(),
-    movePaneToWorkspace: vi.fn()
+    movePaneToWorkspace: vi.fn(),
+    applyPresetLayout: vi.fn()
   };
 }
 
@@ -209,17 +210,17 @@ describe("TerminalMode", () => {
     expect(screen.getByTestId("xterm-a-t1")).toBeTruthy();
   });
 
-  it("+ Kabuk kabuk penceresini açıp odaktaki bölmeyi bölüyor; bölme sayısı görünüyor", () => {
+  it("+ Kabuk kabuk penceresini açıp split olmadan (dengeli ızgara) ekliyor; bölme sayısı görünüyor", () => {
     const { commands } = setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
     expect(screen.getByText("2 / 9 bölme")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
     expect(screen.getByText("Yeni bölme")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Aç" }));
-    // jsdom'da kutular 0×0: genişlik yükseklikten büyük değil → alta.
-    expect(commands.addPane).toHaveBeenCalledWith("cmd", "C:\\a", { targetPaneId: "a-p1", dir: "column" });
+    // Menüden ekleme: split yok, addToGrid dengeli ızgara yapar.
+    expect(commands.addPane).toHaveBeenCalledWith("cmd", "C:\\a", undefined);
   });
 
-  it("+ Ajan pencereden addAgent'a bölme yönüyle gidiyor", async () => {
+  it("+ Ajan pencereden addAgent'a split olmadan (dengeli ızgara) gidiyor", async () => {
     const { commands } = setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
     fireEvent.click(screen.getByRole("button", { name: "Ajan" }));
     await flush();
@@ -230,10 +231,8 @@ describe("TerminalMode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sonraki" }));
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Ekle" }));
-    expect(commands.addAgent).toHaveBeenCalledWith(expect.objectContaining({ name: "Ajan 1", cwd: "C:\\axet" }), {
-      targetPaneId: "a-p1",
-      dir: "column"
-    });
+    // Menüden ekleme: split yok, addToGrid dengeli ızgara yapar.
+    expect(commands.addAgent).toHaveBeenCalledWith(expect.objectContaining({ name: "Ajan 1", cwd: "C:\\axet" }), undefined);
   });
 
   it("9 bölmede + Ajan ve + Kabuk kapalı ve nedenini söylüyor", () => {
@@ -353,5 +352,31 @@ describe("TerminalMode", () => {
     setup({ workspaces: [ws("a", 9)], activeWorkspaceId: "a" });
     const right = cell("a-p1").querySelector('[aria-label="Sağa böl"]') as HTMLButtonElement;
     expect(right.disabled).toBe(true);
+  });
+
+  it("hazır yerleşim düğmesi 2+ bölmede görünür, tıklanınca menü açılıyor", () => {
+    setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
+    const btn = screen.getByRole("button", { name: "Hazır yerleşim" });
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn);
+    expect(screen.getByRole("menu", { name: "Hazır yerleşim" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Eşit ızgara" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Yan yana" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Alt alta" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Odak (biri büyük)" })).toBeTruthy();
+  });
+
+  it("hazır yerleşim seçilince applyPresetLayout çağrılıyor, menü kapanıyor", () => {
+    const { commands } = setup({ workspaces: [ws("a", 2)], activeWorkspaceId: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Hazır yerleşim" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Yan yana" }));
+    expect(commands.applyPresetLayout).toHaveBeenCalledWith("a", "sideBySide");
+    // Menü kapandı.
+    expect(screen.queryByRole("menu", { name: "Hazır yerleşim" })).toBeNull();
+  });
+
+  it("tek bölmede hazır yerleşim düğmesi yok", () => {
+    setup({ workspaces: [ws("a", 1)], activeWorkspaceId: "a" });
+    expect(screen.queryByRole("button", { name: "Hazır yerleşim" })).toBeNull();
   });
 });

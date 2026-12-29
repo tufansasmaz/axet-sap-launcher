@@ -1445,6 +1445,11 @@ export const tr = {
   "terminal.colorAmber": "Kehribar",
   "terminal.colorRed": "Kırmızı",
   "terminal.colorViolet": "Mor",
+  "terminal.presetLayouts": "Hazır yerleşim",
+  "terminal.presetGrid": "Eşit ızgara",
+  "terminal.presetSideBySide": "Yan yana",
+  "terminal.presetTopBottom": "Alt alta",
+  "terminal.presetFocus": "Odak (biri büyük)",
 
   // --- Yenilikler penceresi (İş 2 — 2026-10-17) ---
   "whatsNew.title": "Yenilikler — {version}",

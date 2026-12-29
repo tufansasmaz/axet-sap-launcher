@@ -1350,6 +1350,11 @@ export const en: Record<TranslationKey, string> = {
   "terminal.colorAmber": "Amber",
   "terminal.colorRed": "Red",
   "terminal.colorViolet": "Violet",
+  "terminal.presetLayouts": "Preset layout",
+  "terminal.presetGrid": "Equal grid",
+  "terminal.presetSideBySide": "Side by side",
+  "terminal.presetTopBottom": "Top and bottom",
+  "terminal.presetFocus": "Focus (one large)",
 
   // --- What's New window (İş 2 — 2026-10-17) ---
   "whatsNew.title": "What's New — {version}",
