@@ -12,6 +12,25 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW_DATA: readonly WhatsNewEntry[] = [
   {
+    version: "1.12.0",
+    items: {
+      tr: [
+        "Terminaller dengeli ızgarada açılıyor; hazır yerleşimler (eşit ızgara, yan yana, alt alta, odak) bölme sayacının yanındaki düğmede.",
+        "Dosyaya tıklayınca tam boy sekmede açılır ve düzenlenebilir (Ctrl+S kaydet, Ctrl+W kapat).",
+        "Uygulamalar: her işte ne işe yarar / ne zaman kullanılır / ne gerekir / ne üretir bilgisi; formla yan yana sade yerleşim; sade başlık.",
+        "Lider ajan basit işler için daha hafif model seçebilir; ajana yazılıp gönderilmeyen mesaj artık gönderiliyor.",
+        "Bildirim zili sol panelde daralt düğmesinin altında; Ajan ekle penceresinde rol seçimi netleşti."
+      ],
+      en: [
+        "Terminals open in a balanced grid; preset layouts (equal grid, side by side, stacked, focus) in the button next to the pane count.",
+        "Clicking a file opens it full size in a tab, editable (Ctrl+S save, Ctrl+W close).",
+        "Apps: each job shows what it is for, when to use it, what it needs and what it produces; cleaner layout beside the form; simpler header.",
+        "The lead agent can pick a lighter model for simple tasks; messages typed to an agent but left unsent are now sent.",
+        "Notification bell moved under the sidebar collapse button; role selection in Add agent is clearer."
+      ]
+    }
+  },
+  {
     version: "1.11.0",
     items: {
       tr: [
