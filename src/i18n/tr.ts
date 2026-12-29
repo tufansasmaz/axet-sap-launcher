@@ -185,7 +185,8 @@ export const tr = {
   "systemPanel.commentChars": "{count} karakter",
   "systemPanel.commentHint": "Kaydetmek için Ctrl+Enter",
   // Notta şifreye benzeyen içerik (bkz. src/lib/noteSecrets.ts).
-  "systemPanel.secretMasked": "Notta şifreye benzeyen {count} değer maskelendi",
+  "systemPanel.secretMasked": "Notta şifreye benzeyen {count} değer tespit edildi",
+  "systemPanel.noteHidden": "İçerik gizli — görmek için Göster'e tıkla",
   "systemPanel.secretShow": "Göster",
   "systemPanel.secretHide": "Gizle",
   "systemPanel.secretSavedWarning": "Kaydedildi — ama not şifre içeriyor gibi. Notlar düz metin saklanır; şifreyi burada tutma.",

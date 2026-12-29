@@ -58,12 +58,16 @@ export default function SystemNotes({ note, username = "" }: { note: SystemComme
           </div>
         )}
         {showMasked && (
+          // İçerik tamamen gizleniyor: maskeli satırlar gösterilmiyor.
+          // Neden: regex birden fazla şifre satırından yalnız birini
+          // yakalayabilir; kalan satır açık görünürdü. Tüm içeriği gizleyip
+          // "Göster" ile açmak daha sağlam (bkz. kararlilik-2 ölçümü).
           <div
             data-testid="system-note-masked"
-            className="block w-full grow shrink-0 whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-relaxed text-slate-100"
+            className="flex grow shrink-0 select-none items-center justify-center px-3 py-2.5"
             style={{ minHeight: 140 }}
           >
-            {masked.text}
+            <span className="text-xs text-slate-500">{t("systemPanel.noteHidden")}</span>
           </div>
         )}
         <textarea
