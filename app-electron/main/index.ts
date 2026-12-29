@@ -61,6 +61,7 @@ import { setApprovalCandidateProvider } from "./sapWrite/approvalEvents";
 import { createPaneApprovalRouter } from "./sapWrite/paneApprovals";
 import { registerSapWriteIpc } from "./sapWrite/ipc";
 import { registerWriteHistoryIpc } from "./sapWrite/history";
+import { registerSapReadIpc } from "./sapReadIpc";
 import { buildSummary, clearChatHistory, clearAppLog, revealData } from "./dataPrivacy";
 import { registerSupportIpc } from "./support/ipc";
 import { registerAppsIpc } from "./appsIpc";
@@ -1945,6 +1946,8 @@ ${result.message}`;
   // Uygulamalar ekranı: sohbetle aynı başsız köprü, taslakta SAP erişimi kapalı.
   registerAppsIpc(ipcMain, () => mainWindow, { send: sendChatMessage, loadConfig, isPathAllowed });
   registerWriteHistoryIpc(ipcMain);
+  // Salt okunur SAP araçları: transport listesi ve kaynak karşılaştırması.
+  registerSapReadIpc(ipcMain);
 
   // Veri ve gizlilik (Is A — 2026-10-17)
   ipcMain.handle("data:summary", () => {

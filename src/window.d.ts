@@ -77,6 +77,12 @@ import type { AgentAutoSetupEvent } from "../app-electron/shared/axetSetupPrefs"
 import type { ShellAgentLaunchEvent } from "../app-electron/shared/agentTypes";
 import type { LeadApprovalRequest, LeadCloseRequest, LeadSpawnRequest, WithRequestId } from "../app-electron/shared/leadCommands";
 import type { Choice, SapWriteState, WorkMode } from "../app-electron/shared/sapWriteTypes";
+import type {
+  CompareSourceParams,
+  CompareSourceResult,
+  ListTransportsResult,
+  TransportObjectsResult,
+} from "../app-electron/shared/sapReadTypes";
 
 export interface AxetApi {
   getLandscape: () => Promise<SapLandscape>;
@@ -338,6 +344,14 @@ export interface AxetApi {
   // Y4: Pencere kapanmadan önce anlık kayıt.
   onWindowRequestFlush: (callback: () => void) => () => void;
   chatSessionsFlushed: () => void;
+
+  // --- Salt okunur SAP araçları (sapReadIpc.ts) ---
+  /** Sistemin açık transportlarını listeler. projectDir → main process token arama. */
+  sapReadListTransports: (projectDir: string) => Promise<ListTransportsResult>;
+  /** Transport nesnelerini getirir (e070 + e071 SQL). */
+  sapReadTransportObjects: (projectDir: string, transportNumber: string) => Promise<TransportObjectsResult>;
+  /** İki sistemdeki bir nesnenin kaynağını karşılaştırır. */
+  sapReadCompareSource: (params: CompareSourceParams) => Promise<CompareSourceResult>;
 }
 
 declare global {
