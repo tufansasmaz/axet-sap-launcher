@@ -31,7 +31,7 @@ vi.mock("node:child_process", async (orig) => {
 });
 vi.mock("electron", () => ({ app: { getPath: () => "", getAppPath: () => "" } }));
 vi.mock("../app-electron/main/i18n", () => ({ mt: (k: string) => k }));
-vi.mock("../app-electron/main/axetCodeVersion", () => ({ noteUpdateLine: vi.fn() }));
+vi.mock("../app-electron/main/axetCodeVersion", () => ({ noteUpdateLine: vi.fn(), axetCodeVersion: () => null, compareVersions: () => 0 }));
 
 const { spawnAxetSafely } = await import("../app-electron/main/axetHeadless");
 

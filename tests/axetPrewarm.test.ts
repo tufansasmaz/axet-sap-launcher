@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ app: { getPath: () => "", getAppPath: () => "" } }));
 vi.mock("../app-electron/main/i18n", () => ({ mt: (k: string) => k }));
-vi.mock("../app-electron/main/axetCodeVersion", () => ({ noteUpdateLine: vi.fn() }));
+vi.mock("../app-electron/main/axetCodeVersion", () => ({ noteUpdateLine: vi.fn(), axetCodeVersion: () => null, compareVersions: () => 0 }));
 
 const { createPrewarmPool } = await import("../app-electron/main/axetPrewarm");
 

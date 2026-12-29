@@ -23,6 +23,8 @@ vi.mock("../app-electron/main/activeContext", () => ({ buildContextPreamble: () 
 vi.mock("../app-electron/main/connectorPolicy", () => ({ shouldUseConnectors: () => false }));
 vi.mock("../app-electron/main/connectorHealth", () => ({ connectorGuidance: () => "" }));
 vi.mock("../app-electron/main/axetCodeVersion", () => ({
+  axetCodeVersion: () => null,
+  compareVersions: () => 0,
   axetBinaryStatus: async () => { if (h.statusBlock) await h.statusBlock; return h.status; },
   axetBinaryMessage: (s: { kind: string }) => (s.kind === "ok" ? null : `chat.axet:${s.kind}`)
 }));
