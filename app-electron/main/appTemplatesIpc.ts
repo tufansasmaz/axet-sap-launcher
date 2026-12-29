@@ -6,12 +6,11 @@
 import { app, dialog, ipcMain, BrowserWindow } from "electron";
 import {
   existsSync,
-  mkdirSync,
   readFileSync,
   renameSync,
-  unlinkSync,
   writeFileSync
 } from "node:fs";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import path from "node:path";
 import type { AppTemplate, AppTemplatesLoadResult, AppTemplatesSaveResult, AppTemplatesExportResult, AppTemplatesImportResult } from "../shared/appTemplatesTypes";
 import { mt } from "./i18n";
@@ -23,14 +22,10 @@ function templatesPath(): string {
 /** Atomik yazma: .tmp → rename. */
 function saveTemplates(templates: AppTemplate[]): void {
   const file = templatesPath();
-  mkdirSync(path.dirname(file), { recursive: true });
   const payload = JSON.stringify(templates, null, 2);
-  const tmp = `${file}.tmp`;
   try {
-    writeFileSync(tmp, payload, "utf-8");
-    renameSync(tmp, file);
+    atomicWriteUtf8(file, payload, { mkdirp: true });
   } catch {
-    try { if (existsSync(tmp)) unlinkSync(tmp); } catch { /* noop */ }
     throw new Error("Şablonlar kaydedilemedi");
   }
 }

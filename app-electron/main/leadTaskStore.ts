@@ -3,7 +3,8 @@
 // süzgeçten geçiyor, sınırlı (ekip başına LEAD_TASKS_PER_TEAM görev, alan
 // başına kırpma). Bozuk dosya/öğe sessizce atlanıyor; hiçbir yol fırlatmıyor.
 // Uygulama açılışında teamLead bitmemiş görevleri "yeniden başladı" diye düşürüyor.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import path from "node:path";
 import { isLeadTaskId } from "../shared/leadCommands";
 import { isAgentErrorClass } from "../shared/agentErrors";
@@ -15,10 +16,7 @@ const isValidId = (v: unknown): v is string => typeof v === "string" && VALID_WS
 
 function writeTextAtomic(filePath: string, text: string, maxBytes: number): void {
   if (Buffer.byteLength(text, "utf-8") > maxBytes) return;
-  const tmp = `${filePath}.tmp`;
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(tmp, text, "utf-8");
-  renameSync(tmp, filePath);
+  atomicWriteUtf8(filePath, text, { mkdirp: true });
 }
 
 export const LEAD_TASKS_PER_TEAM = 100;

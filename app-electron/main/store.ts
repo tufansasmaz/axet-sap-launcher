@@ -1,6 +1,7 @@
 import { app } from "electron";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, copyFileSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import path from "node:path";
+import { atomicWriteUtf8 } from "./atomicWrite";
 import { encryptSecret } from "./secureStorage";
 import { isSkillProfile } from "./skillProfiles";
 import { rememberIdpOrigin } from "./samlPolicy";
@@ -305,31 +306,9 @@ function backupCorruptConfig(file: string): void {
   }
 }
 
-/**
- * Önce geçici dosyaya, sonra yer değiştirerek yaz: yazma yarıda kesilirse
- * (güncelleyici, çökme, elektrik) eski dosya sağlam kalıyor.
- */
+/** writeFileAtomic: atomicWrite.ts'teki ortak yardımcıya delege edildi. */
 function writeFileAtomic(file: string, content: string): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    writeFileSync(tmp, content, "utf-8");
-    renameSync(tmp, file);
-  } catch (err) {
-    try {
-      rmSync(tmp, { force: true });
-    } catch {
-      /* geçici dosya */
-    }
-    // Yer değiştirme reddedilirse (Windows'ta dosyayı başka süreç — virüs
-    // tarayıcı, yedekleme — açık tutuyor olabilir) eski yönteme düş: ayarın
-    // hiç yazılmaması daha kötü.
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "EPERM" || code === "EBUSY" || code === "EACCES") {
-      writeFileSync(file, content, "utf-8");
-      return;
-    }
-    throw err;
-  }
+  atomicWriteUtf8(file, content, { pid: true, epermFallback: true });
 }
 
 export function saveConfig(partial: Partial<AppConfig>): AppConfig {
