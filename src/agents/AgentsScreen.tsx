@@ -56,7 +56,7 @@ export default function AgentsScreen({
           {active && ready && <RepoChip workspace={active} />}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {active && (
+          {active && active.panes.length > 0 && (
             <span className="shrink-0 font-mono text-2xs tabular-nums text-slate-500">{t("terminal.paneCount", { count: active.panes.length })}</span>
           )}
           <button

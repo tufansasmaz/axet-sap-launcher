@@ -24,7 +24,6 @@ function mount(connected: { client: string; username: string; agentReady: boolea
         lastConnectedAt={null}
         onCheck={noop}
         onConnect={noop}
-        onOpenSapLogon={noop}
         onEditManual={noop}
         onDeleteManual={noop}
         connected={connected}

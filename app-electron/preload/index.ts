@@ -43,7 +43,6 @@ import type {
   SapContextPreview,
   ConnectorInventory,
   SapService,
-  SapLogonOpenResult,
   SkillPlanEntry,
   SkillProfile,
   CatalogSkillList,
@@ -142,7 +141,6 @@ const api = {
   saveProjectBrief: (projectDir: string, brief: ProjectBrief): Promise<ProjectBrief> =>
     ipcRenderer.invoke("projectBrief:save", projectDir, brief),
   getSystemCommentDefault: (serviceUuid: string): Promise<SystemCommentDefaults> => ipcRenderer.invoke("systemComment:getDefault", serviceUuid),
-  openInSapLogon: (service: SapService): Promise<SapLogonOpenResult> => ipcRenderer.invoke("sapLogon:open", service),
   windowMinimize: () => ipcRenderer.invoke("window:minimize"),
   windowToggleMaximize: () => ipcRenderer.invoke("window:toggleMaximize"),
   windowClose: () => ipcRenderer.invoke("window:close"),

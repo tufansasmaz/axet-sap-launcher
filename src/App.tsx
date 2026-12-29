@@ -712,24 +712,6 @@ export default function App() {
     if (sel) setCredentialsTarget(sel);
   };
 
-  const handleOpenSapLogon = useCallback(
-    async (service: SapService) => {
-      try {
-        const result = await window.api.openInSapLogon(service);
-        if (result.ok) {
-          pushToast("success", t("sapLogon.opened"));
-        } else if (result.reason === "spawnError") {
-          pushToast("error", t("sapLogon.spawnError", { detail: result.detail ?? "" }));
-        } else {
-          pushToast("error", t(`sapLogon.${result.reason}` as Parameters<typeof t>[0]));
-        }
-      } catch (err) {
-        pushToast("error", t("sapLogon.spawnError", { detail: (err as Error).message }));
-      }
-    },
-    [t]
-  );
-
   // Terminal yalnız Terminal modunda (2026-09-29, spec §1). Sohbet ekranında
   // terminal yok (2026-09-05 kararı), Logon'un alttaki paneli de kalktı.
   //
@@ -1241,7 +1223,6 @@ export default function App() {
                       lastConnectedAt={lastConnectedAt}
                       onCheck={handleCheck}
                       onConnect={handleOpenConnect}
-                      onOpenSapLogon={handleOpenSapLogon}
                       onEditManual={handleEditManual}
                       onDeleteManual={handleDeleteManual}
                       onSetTier={handleSetTier}

@@ -32,7 +32,6 @@ interface Props {
   lastConnectedAt: string | null;
   onCheck: (service: SapService) => void;
   onConnect: (selection: Selection) => void;
-  onOpenSapLogon: (service: SapService) => void;
   onEditManual: (service: SapService) => void;
   onDeleteManual: (service: SapService) => void;
   onSetTier: (service: SapService, tier: SystemTier | null) => void;
@@ -51,7 +50,6 @@ export default function SystemPanel({
   lastConnectedAt,
   onCheck,
   onConnect,
-  onOpenSapLogon,
   onEditManual,
   onDeleteManual,
   onSetTier,
@@ -143,7 +141,6 @@ export default function SystemPanel({
           lastConnectedAt={lastConnectedAt}
           onCheck={() => onCheck(service)}
           onConnect={() => onConnect(selection)}
-          onOpenSapLogon={() => onOpenSapLogon(service)}
           onEditManual={() => onEditManual(service)}
           onDeleteManual={() => onDeleteManual(service)}
         />

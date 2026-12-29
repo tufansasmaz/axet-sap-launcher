@@ -543,12 +543,10 @@ function TeamSection({ workspace }: { workspace: TerminalWorkspace }) {
         </Eyebrow>
       </div>
       {agents.length === 0 ? (
+        // Sol panelde tek birincil eylem olmaz — merkezdeki AgentsEmptyState CTA'sı yeterli.
         <div data-flow-empty="" className="mx-2 mb-2 flex flex-col items-start gap-1.5 rounded-md border border-dashed border-line p-3">
           <p className="text-xs text-slate-200">{t("flow.emptyTitle")}</p>
           <p className="text-2xs text-slate-500">{t("flow.emptyBody")}</p>
-          <button type="button" onClick={() => requestAddAgent()} className={`${PRIMARY_BUTTON} mt-1`}>
-            {t("agents.addFirst")}
-          </button>
         </div>
       ) : (
         <div role="list" aria-label={t("agents.team")} className="chat-scroll flex max-h-[36vh] flex-col overflow-y-auto px-2 pb-2">

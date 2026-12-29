@@ -34,13 +34,23 @@ function renderNotes(note: SystemCommentState, username = "") {
 }
 
 describe("SystemNotes: sifre maskesi", () => {
-  it("sifre gorunmez, maskeli metin ve uyari cikar", () => {
+  it("sifre gorunmez, icerik tamamen gizli ve uyari cikar", () => {
     renderNotes(noteState("Şifre: Gizli.123\nnot"));
     const masked = screen.getByTestId("system-note-masked");
+    // İçerik DOM'da YOK: placeholder mesajı var, asıl metin yok.
     expect(masked.textContent).not.toContain("Gizli.123");
-    expect(masked.textContent).toContain("••••");
-    expect(screen.getByText(/şifreye benzeyen 1 değer maskelendi/)).toBeTruthy();
+    expect(masked.textContent).not.toContain("not");
+    expect(screen.getByText(/şifreye benzeyen 1 değer tespit edildi/)).toBeTruthy();
     expect((screen.getByLabelText("Yorum / Not") as HTMLTextAreaElement).hidden).toBe(true);
+  });
+
+  it("iki sifre icerenNotta ikisi de gorunmez", () => {
+    // Regex yalnız birini yakalasa da tüm içerik gizleniyor (kararlilik-2 düzeltme).
+    renderNotes(noteState("Şifre: abc123\nParola: xyz789\ndiğer not"));
+    const masked = screen.getByTestId("system-note-masked");
+    expect(masked.textContent).not.toContain("abc123");
+    expect(masked.textContent).not.toContain("xyz789");
+    expect(masked.textContent).not.toContain("diğer not");
   });
 
   it("Goster ile asil metin duzenlenebilir hale gelir, Gizle geri maskeler", () => {

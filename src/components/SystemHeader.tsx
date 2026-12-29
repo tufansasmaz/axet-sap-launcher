@@ -1,10 +1,10 @@
-import { AlertTriangle, ChevronRight, LogIn, Pencil, Terminal, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, Pencil, Terminal, Trash2 } from "lucide-react";
 import type { ConnectivityState, SapService, SystemTier } from "../../app-electron/shared/types";
 import StatusDot from "./StatusDot";
 import TierBadge from "./TierBadge";
 import { systemAddress } from "./SystemInfoList";
 import { Button } from "../ui/Button";
-import { iconBtn, tintBtn } from "../ui/buttons";
+import { iconBtn } from "../ui/buttons";
 import { formatRelativeTime } from "../lib/time";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
@@ -40,7 +40,6 @@ export default function SystemHeader({
   lastConnectedAt,
   onCheck,
   onConnect,
-  onOpenSapLogon,
   onEditManual,
   onDeleteManual,
   connected = null
@@ -52,7 +51,6 @@ export default function SystemHeader({
   lastConnectedAt: string | null;
   onCheck: () => void;
   onConnect: () => void;
-  onOpenSapLogon: () => void;
   onEditManual: () => void;
   onDeleteManual: () => void;
   /**
@@ -152,22 +150,6 @@ export default function SystemHeader({
           <Terminal size={15} />
           {t("systemPanel.openInAxet")}
         </Button>
-        {/* Buradaki koşul, main tarafındaki `canOpenInSapLogon` ile AYNI
-            olmak zorunda — ayrışırsa buton ya hiç görünmez ya da görünüp
-            "missingHostOrPort" ile başarısız olur. Cloud testi sadece tipe
-            bakar; ADT adresi girilmiş bir on-prem sistem hâlâ SAP GUI ile
-            açılabilir. */}
-        {service.type !== "BTP/CLOUD" && service.host && service.port && (
-          <button
-            type="button"
-            onClick={onOpenSapLogon}
-            title={t("systemPanel.openInSapLogonTitle")}
-            className={tintBtn("sap", "lg", "gap-1.5 px-3")}
-          >
-            <LogIn size={15} />
-            {t("systemPanel.openInSapLogon")}
-          </button>
-        )}
       </div>
 
       {state === "unreachable" && <Warning text={t("systemPanel.unreachableWarning")} />}

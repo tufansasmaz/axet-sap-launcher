@@ -58,7 +58,6 @@ import type {
   ConnectorInventory,
   SapLandscape,
   SapService,
-  SapLogonOpenResult,
   SkillPlanEntry,
   SkillProfile,
   CatalogSkillList,
@@ -126,7 +125,6 @@ export interface AxetApi {
   getSapContext: (projectDir: string) => Promise<SapContextPreview>;
   getConnectorInventory: (projectDir: string) => Promise<ConnectorInventory>;
   getSystemCommentDefault: (serviceUuid: string) => Promise<SystemCommentDefaults>;
-  openInSapLogon: (service: SapService) => Promise<SapLogonOpenResult>;
   windowMinimize: () => Promise<void>;
   windowToggleMaximize: () => Promise<boolean>;
   windowClose: () => Promise<void>;

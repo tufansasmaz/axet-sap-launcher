@@ -71,7 +71,7 @@ import { focusSystem, getSystem, pickEviction, removeSystem, setSystemWakeHandle
 import { scrubInheritedAdtEnv } from "./adtHttpToken";
 import { readAdtCapabilities } from "./adtCapabilities";
 import { checkForUpdates, downloadUpdate, installUpdate, getLastUpdateStatus } from "./updater";
-import { openInSapLogon } from "./sapLogon";
+
 import { listAxetModels, getAxetDefaultAgent, getAxetModelConfig, setAxetModel } from "./axetModels";
 import {
   sendChatMessage,
@@ -1355,24 +1355,6 @@ ${result.message}`;
   ipcMain.handle("context:setGui", (_event, gui: ActiveGuiContext | null) => {
     setActiveGui(gui);
     return getActiveContext();
-  });
-
-  ipcMain.handle("sapLogon:open", async (_event, service: SapService) => {
-    try {
-      const config = loadConfig();
-      // Eclipse ADT'nin "Open SAP GUI"sine benzer bir deneyim: SAP Logon'a
-      // kayıt olmadan doğru host/port/router'a bağlanıp gerçek klasik/büyük
-      // SAP GUI logon ekranını açar (bkz. sapLogon.ts'teki canlı doğrulama
-      // notu). Kullanıcı adı/şifre SAP GUI'nin kendi native davranışı
-      // yüzünden otomatik dolmuyor (Eclipse'in kendisinde de aynı).
-      // Dil: systemLanguages'ten (sistem başına kalıcı) ya da lastCredentials.
-      const language = config.systemLanguages?.[service.uuid]
-        ?? config.lastCredentials[service.uuid]?.language
-        ?? "EN";
-      return await openInSapLogon(service, config.sapShcutPathOverride, language);
-    } catch (err) {
-      return { ok: false, reason: "spawnError", detail: (err as Error).message };
-    }
   });
 
   ipcMain.handle("config:get", () => loadConfig());
