@@ -2636,7 +2636,50 @@ export const tr = {
   "apps.card.open": "Aç",
   "apps.rap.stepBar.draft": "Taslak",
   "apps.rap.stepBar.review": "İnceleme",
-  "apps.rap.stepBar.write": "Yaz"
+  "apps.rap.stepBar.write": "Yaz",
+
+  // --- Transportlarım (TransportPanel) ---
+  "transportPanel.heading": "Transportlarım",
+  "transportPanel.refresh": "Yenile",
+  "transportPanel.empty": "Açık transport yok",
+  "transportPanel.serverDown": "ADT sunucusu çalışmıyor",
+  "transportPanel.noSystem": "Sistem bağlı değil",
+  "transportPanel.objectsLoading": "Nesneler yükleniyor…",
+  "transportPanel.objectsEmpty": "Nesne yok",
+  "transportPanel.objectsError": "Nesneler yüklenemedi",
+  "transportPanel.objPgmid": "PgmId",
+  "transportPanel.objType": "Tip",
+  "transportPanel.objName": "Ad",
+  "transportPanel.tasks": "{n} görev",
+
+  // --- Sistem Karşılaştırma (SourceComparePanel) ---
+  "sourceCompare.heading": "Sistem Karşılaştırma",
+  "sourceCompare.leftSystem": "Sol Sistem",
+  "sourceCompare.rightSystem": "Sağ Sistem",
+  "sourceCompare.objectType": "Nesne Tipi",
+  "sourceCompare.objectName": "Nesne Adı",
+  "sourceCompare.include": "Dahil",
+  "sourceCompare.functionGroup": "Fonksiyon Grubu",
+  "sourceCompare.compare": "Karşılaştır",
+  "sourceCompare.comparing": "Karşılaştırılıyor…",
+  "sourceCompare.same": "Aynı",
+  "sourceCompare.different": "Farklı ({n} satır)",
+  "sourceCompare.missingLeft": "Sol sistemde yok",
+  "sourceCompare.missingRight": "Sağ sistemde yok",
+  "sourceCompare.missingBoth": "İkisinde de yok",
+  "sourceCompare.error": "Hata: {message}",
+  "sourceCompare.linesShown": "{n} satır gösteriliyor",
+  "sourceCompare.tooLarge": "Kaynak çok büyük; ilk {max} satır karşılaştırılıyor",
+  "sourceCompare.objectTypeClass": "Sınıf",
+  "sourceCompare.objectTypeProgram": "Program",
+  "sourceCompare.objectTypeFunction": "Fonksiyon Modülü",
+  "sourceCompare.objectTypeCds": "CDS Görünümü",
+  "sourceCompare.objectTypeTable": "Tablo Yapısı",
+  "sourceCompare.includeAll": "Tümü",
+  "sourceCompare.includeMain": "Ana",
+  "sourceCompare.includeDefinitions": "Tanımlar",
+  "sourceCompare.includeImplementations": "Gerçeklemeler",
+  "sourceCompare.includeTestclasses": "Test Sınıfları"
 };
 
 

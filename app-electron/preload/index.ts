@@ -57,6 +57,7 @@ import type {
 } from "../shared/types";
 import type { WriteCsvResult, WriteHistoryResult } from "../shared/sapWriteHistory";
 import type { Choice, SapWriteState, WorkMode } from "../shared/sapWriteTypes";
+import type { CompareSourceParams } from "../shared/sapReadTypes";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../shared/agentTypes";
 import type { AgentSendResult } from "../shared/agentMessage";
 import type { FlowRange, StoredFlowEvent, TeamRelayMessage } from "../shared/flowHistory";
@@ -495,6 +496,15 @@ const api = {
     return () => ipcRenderer.removeListener("window:request-flush", listener);
   },
   chatSessionsFlushed: () => ipcRenderer.send("chatSessions:flushed"),
+
+  // --- Salt okunur SAP araçları (sapReadIpc.ts) ---
+  // projectDir main process'e gider; port ve token renderer'a asla dönmez.
+  sapReadListTransports: (projectDir: string) =>
+    ipcRenderer.invoke("sapRead:listTransports", projectDir),
+  sapReadTransportObjects: (projectDir: string, transportNumber: string) =>
+    ipcRenderer.invoke("sapRead:transportObjects", projectDir, transportNumber),
+  sapReadCompareSource: (params: CompareSourceParams) =>
+    ipcRenderer.invoke("sapRead:compareSource", params),
 };
 
 contextBridge.exposeInMainWorld("api", api);

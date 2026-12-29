@@ -191,6 +191,49 @@ ekranda **bunun bir tahmin olduğu açıkça yazar**.
   UUID satırlarının yanındaki kopyala ikonuyla bu değerleri tek tıkla
   panoya alabilirsin.
 
+## Transportlarım ve Sistem Karşılaştırma
+
+Bu iki özellik, bağlı sistemin sağ panelinde (sistem detay bölümü) ayrı
+kartlar olarak görünür. **Yalnız salt okunur** — oluşturma, silme veya
+herhangi bir yazma işlemi yapılmaz.
+
+### Transportlarım
+
+Panele girince o sistem için açık (değiştirilebilir, durum D) transport
+isteklerin listesi yüklenir. Her satırda:
+
+- Transport numarası ve durum harfi (D = değiştirilebilir, R = yayınlandı,
+  L = kilitli)
+- Açıklama, sahip (CTS'teki AS4USER), hedef sistem (TARSSYSTEM)
+
+Bir satıra tıklayınca o transport'un e071 nesneleri açılır: program kimliği,
+nesne tipi ve nesne adı. Yenile düğmesiyle liste manuel olarak tazelenebilir.
+
+> **Not:** ADT sunucusu çalışmıyorsa veya sistem bağlı değilse panel boş
+> durum gösterir; hata mesajı görürsen sisteme yeniden bağlanmayı dene.
+
+### Sistem Karşılaştırma
+
+En az iki sisteme aynı anda bağlıyken bu kart görünür.
+
+1. **Sol Sistem** ve **Sağ Sistem** açılır listesinden iki sistemi seç.
+2. **Nesne Tipi** (Sınıf, Program, Fonksiyon Modülü, CDS Görünümü veya
+   Tablo Yapısı) seç.
+3. **Nesne Adı** alanına nesne adını yaz (büyük harfe çevrilir).
+4. Sınıf karşılaştırmasında hangi bölümün gösterileceğini seçebilirsin
+   (Tümü, Ana, Tanımlar, Gerçeklemeler, Test Sınıfları). Fonksiyon
+   modülü için Fonksiyon Grubu adı gerekir.
+5. **Karşılaştır** düğmesine bas.
+
+Sonuç olarak:
+- **Aynı** — iki sistemde kaynak birebir aynı.
+- **Farklı (N satır)** — kaç satırın değiştiği ve yan yana fark
+  tablosu (sol=silinmiş/kırmızı, sağ=eklenen/yeşil, değişen=sarı).
+- **Sol/Sağ sistemde yok** — nesne yalnız bir tarafta mevcut.
+
+PII güvencesi: **tablo içeriği değil yalnız kaynak/yapı** okunur —
+`adt_get_source` çağrısı yapılır, `adt_sql` ile veri seçilmez.
+
 ## Manuel Sistem Ekleme/Düzenleme/Silme
 
 SAP Logon'da olmayan sistemler (örn. bir müşterinin BTP ABAP Environment'ı)

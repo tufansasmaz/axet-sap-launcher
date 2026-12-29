@@ -7,6 +7,8 @@ import SystemNotes from "./SystemNotes";
 import AgentCapabilities from "./AgentCapabilities";
 import { useActiveContext } from "../lib/useActiveContext";
 import WriteHistory from "./WriteHistory";
+import TransportPanel from "./TransportPanel";
+import SourceComparePanel from "./SourceComparePanel";
 import { useSystemComment } from "./useSystemComment";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -161,6 +163,20 @@ export default function SystemPanel({
           {/* Bağlı olmasa da: kayıt sistemin proje klasöründe. Boşsa hiç çizilmiyor. */}
           <WriteHistory path={path} service={service} />
         </section>
+        {/* Transportlarım — yalnız bağlı sistemde; ADT sunucusu çalışmıyorsa boş durum. */}
+        {live && (
+          <section data-panel-card className={`${PANEL_CARD} shrink-0`}>
+            <TransportPanel projectDir={live.projectDir} />
+          </section>
+        )}
+        {/* Sistem karşılaştırma — en az iki bağlı sistem varsa. */}
+        {(activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])).length >= 2 && (
+          <section data-panel-card className={`${PANEL_CARD} shrink-0`}>
+            <SourceComparePanel
+              systems={activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])}
+            />
+          </section>
+        )}
         <div data-panel-card className={`${PANEL_CARD} flex-1`}>
           <SystemNotes key={service.uuid} note={note} username={noteUser} />
         </div>
