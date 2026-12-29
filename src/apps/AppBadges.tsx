@@ -23,9 +23,13 @@ export default function AppBadges({ app }: { app: AppDef }) {
           key={b}
           className={`${BADGE} ${
             b === "writes"
-              ? "border border-line text-[var(--status-danger-text)]"
-              : "border border-line text-slate-400"
+              ? // SAP'ye yazar: hafif kırmızı zemin + danger metin — belirgin ama abartısız
+                "border border-line text-[var(--status-danger-text)]"
+              : b === "system"
+                ? "border border-line bg-control/60 text-slate-300"
+                : "border border-line text-slate-400"
           }`}
+          style={b === "writes" ? { backgroundColor: "color-mix(in srgb, var(--status-danger-text) 12%, transparent)" } : undefined}
         >
           {t(`apps.badge.${b}`)}
         </span>
