@@ -14,7 +14,7 @@ import AppBadges from "./AppBadges";
 import AppRunView from "./AppRunView";
 import { appUnavailableReason, appVisibleForRole } from "./access";
 import { APP_PHASES, APPS, AXET_FLOWS_LAUNCHER_URL, LINK_APPS, PHASE_LABEL, findApp, type AppDef, type AppPhase, type LinkApp } from "./catalog";
-import { APP_ICONS } from "./icons";
+import { APP_ICONS, PHASE_DISPLAY_KEY } from "./icons";
 import { useApps } from "./appsStore";
 import { useReasonText } from "./reasonText";
 
@@ -188,9 +188,9 @@ export default function AppsScreen({
 
           {/* Faz grupları (kullanılabilir kartlar) */}
           {groups.map((g) => (
-            <section key={g.phase} aria-label={t(PHASE_LABEL[g.phase])}>
+            <section key={g.phase} aria-label={t(PHASE_DISPLAY_KEY[g.phase])}>
               <Eyebrow as="h2" className="pb-2" count={g.apps.length}>
-                {t(PHASE_LABEL[g.phase])}
+                {t(PHASE_DISPLAY_KEY[g.phase])}
               </Eyebrow>
               <ul className={cardGrid} style={cardGridStyle}>
                 {g.apps.map(renderCard)}

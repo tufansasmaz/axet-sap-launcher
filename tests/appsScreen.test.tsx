@@ -86,8 +86,8 @@ describe("katalog", () => {
     await waitFor(() => expect(api.appSkillAvailability).toHaveBeenCalled());
     expect(screen.queryByText("RAP Companion")).toBeNull();
     expect(screen.getByText("FS oluştur")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Presales" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Realize" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Teklif & Keşif" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Geliştirme" })).toBeTruthy();
   });
 
   it("teknik danışman RAP'i görüyor; rolde olmayan uygulamalar 'Rolünde olmayanlar' bölümünde toplanıyor", async () => {
