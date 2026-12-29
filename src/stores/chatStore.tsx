@@ -11,8 +11,9 @@ import {
   type SetStateAction
 } from "react";
 import type { ChatProject } from "../../app-electron/shared/types";
-import { chatToMarkdown, safeFileName } from "../lib/chatExport";
+import { chatToMarkdown, safeFileName, type ChatExportInput } from "../lib/chatExport";
 import { chatToPrintHtml } from "../lib/chatPrint";
+import { maskNoteSecrets } from "../lib/noteSecrets";
 import { useT } from "../i18n";
 import { activeGroupKeys } from "../lib/chatSessionGroups";
 import { deriveTitle, type ChatSession } from "./chatTypes";
@@ -62,6 +63,7 @@ export interface ChatStore {
   createProject(): ChatProject | null;
   deleteProject(id: string): void;
   exportSession(id: string): Promise<void>;
+  exportMessage(sessionId: string, messageId: string): Promise<void>;
   registerChatCommands(commands: ChatCommands): () => void;
 }
 
@@ -158,17 +160,55 @@ export function ChatStoreProvider({
   // (`chat:export`). İki biçim de gönderiliyor çünkü hangisinin isteneceği
   // ancak kaydetme kutusu kapandığında belli oluyor. Hata bildirimi ana
   // süreçte (`dialog.showErrorBox`).
+  //
+  // Gizlilik: mesaj içerikleri dışa aktarılmadan önce `maskNoteSecrets` ile
+  // taranıyor. Şifre/token gibi hassas değerler •••• ile maskeleniyor.
+  function redactInput(input: ChatExportInput): ChatExportInput {
+    return {
+      ...input,
+      messages: input.messages.map((m) => ({
+        ...m,
+        content: maskNoteSecrets(m.content).text
+      }))
+    };
+  }
+
   const exportSession = useCallback(
     async (id: string) => {
       const target = sessions.find((s) => s.id === id);
       if (!target || target.messages.length === 0) return;
-      const input = {
+      const raw: ChatExportInput = {
         title: target.title,
         messages: target.messages,
         contextPath: target.cwd,
         contextLabel: target.sapLabel
       };
+      const input = redactInput(raw);
       await window.api.exportChat(safeFileName(target.title, "pdf"), {
+        title: target.title,
+        markdown: chatToMarkdown(input),
+        html: chatToPrintHtml(input)
+      });
+    },
+    [sessions]
+  );
+
+  // Tek bir asistan mesajını belge olarak dışa aktarır.
+  const exportMessage = useCallback(
+    async (sessionId: string, messageId: string) => {
+      const target = sessions.find((s) => s.id === sessionId);
+      if (!target) return;
+      const msg = target.messages.find((m) => m.id === messageId);
+      if (!msg) return;
+      const raw: ChatExportInput = {
+        title: target.title,
+        messages: [msg],
+        contextPath: target.cwd,
+        contextLabel: target.sapLabel
+      };
+      const input = redactInput(raw);
+      await window.api.exportChat(safeFileName(target.title, "pdf"), {
+        title: target.title,
         markdown: chatToMarkdown(input),
         html: chatToPrintHtml(input)
       });
@@ -218,6 +258,7 @@ export function ChatStoreProvider({
       createProject,
       deleteProject,
       exportSession,
+      exportMessage,
       registerChatCommands,
       commands
     }),
@@ -234,6 +275,7 @@ export function ChatStoreProvider({
       createProject,
       deleteProject,
       exportSession,
+      exportMessage,
       registerChatCommands,
       commands
     ]
