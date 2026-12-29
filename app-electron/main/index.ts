@@ -1637,10 +1637,14 @@ ${result.message}`;
         const cfg = loadConfig();
         const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
         const pane = ws?.panes.find((p) => p.id === key);
+        // H11: kabuk bölmesinde başlatılan lider de lider ipucu almalı.
+        // pane.agent (ajan bölmesi) veya pane.shellAgent (kabukta başlatılan) kontrol edilir.
+        const paneRole = pane?.agent?.role ?? pane?.shellAgent?.role ?? "";
         const hint = agentHintFor({
-          lead: Boolean(pane?.agent && isLeadRole(pane.agent.role) && !pane.agent.spawnedBy),
+          lead: Boolean(paneRole && isLeadRole(paneRole) && !pane?.agent?.spawnedBy),
           first: !teamHinted.has(key),
-          teamSize: ws?.panes.filter((p) => p.kind === "agent").length ?? 0,
+          // H11: kabuk+shellAgent bölmeleri de takıma dahil.
+          teamSize: ws?.panes.filter((p) => p.kind === "agent" || p.shellAgent).length ?? 0,
           max: cfg.leadMaxAgents,
           canSpawn: cfg.leadTeam !== false,
           teamHint: TEAM_HINT
