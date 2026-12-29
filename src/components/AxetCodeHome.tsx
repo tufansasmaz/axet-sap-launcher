@@ -10,12 +10,15 @@ import type {
   ChatAttachment,
   ChatProject,
   ChatSessionsState,
+  ProjectCard,
 } from "../../app-electron/shared/types";
 import ChatSessionPane from "./ChatSessionPane";
 import ChatFilesPanel from "./ChatFilesPanel";
 import ConfirmDialog from "./ConfirmDialog";
 import ChatInstructionsDialog from "./ChatInstructionsDialog";
 import ChatProjectDialog from "./ChatProjectDialog";
+import ProjectCardDialog from "./ProjectCardDialog";
+import { buildProjectCardContextBlock } from "../lib/projectCardPrompt";
 import type { ChatMessage } from "./ChatBubble";
 import { baseName, promptWithAttachments, toAttachments } from "../lib/attachments";
 import { getRoleChips, appendChipText } from "../lib/promptSuggestions";
@@ -172,6 +175,17 @@ function withProjectInstructions(
   const instructions = project?.instructions.trim();
   if (!project || !instructions) return text;
   return `[Proje talimatı — "${project.name}" projesindeki tüm sohbetlerde geçerli]\n${instructions}\n[Proje talimatı sonu]\n\n${text}`;
+}
+
+/** Proje kartı bağlamını istem başına ekler; kart yoksa değiştirmez. */
+function withProjectCardContext(
+  text: string,
+  project: ChatProject | null,
+): string {
+  if (!project) return text;
+  const block = buildProjectCardContextBlock(project.card, project.name);
+  if (!block) return text;
+  return `${block}\n\n${text}`;
 }
 
 // SAP'a bağlanınca sohbetin başına basılan karşılama balonunun kimliği.
@@ -503,6 +517,8 @@ export default function AxetCodeHome({
   // (`projects`).
   // Ayar kutusu açık olan projenin kimliği (ad + talimat + silme).
   const [projectDialogId, setProjectDialogId] = useState<string | null>(null);
+  // Proje kartı düzenleme kutusunun açık olduğu projenin kimliği.
+  const [projectCardDialogId, setProjectCardDialogId] = useState<string | null>(null);
   // Kimlik SABİT, her render'da `crypto.randomUUID()` DEĞİL: id React `key`
   // olarak kullanılıyor, her render'da değişseydi balon her tuş vuruşunda
   // sökülüp yeniden kurulurdu (bkz. CONNECT_NOTICE_ID).
@@ -1164,12 +1180,14 @@ export default function AxetCodeHome({
     newSession: handleNewSession,
     requestDelete: requestDeleteSession,
     openProjectDialog: setProjectDialogId,
+    openProjectCardDialog: setProjectCardDialogId,
     openShortcuts: () => onOpenShortcuts?.(),
   });
   commandsRef.current = {
     newSession: handleNewSession,
     requestDelete: requestDeleteSession,
     openProjectDialog: setProjectDialogId,
+    openProjectCardDialog: setProjectCardDialogId,
     openShortcuts: () => onOpenShortcuts?.(),
   };
   useLayoutEffect(
@@ -1178,6 +1196,7 @@ export default function AxetCodeHome({
         newSession: (...args) => commandsRef.current.newSession(...args),
         requestDelete: (id) => commandsRef.current.requestDelete(id),
         openProjectDialog: (id) => commandsRef.current.openProjectDialog(id),
+        openProjectCardDialog: (id) => commandsRef.current.openProjectCardDialog(id),
         openShortcuts: () => commandsRef.current.openShortcuts(),
       }),
     [registerChatCommands],
@@ -1221,6 +1240,17 @@ export default function AxetCodeHome({
       setProjects((prev) =>
         prev.map((p) =>
           p.id === id ? { ...p, name, instructions, updatedAt: Date.now() } : p,
+        ),
+      );
+    },
+    [],
+  );
+
+  const handleSaveProjectCard = useCallback(
+    (id: string, card: ProjectCard) => {
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, card, updatedAt: Date.now() } : p,
         ),
       );
     },
@@ -1318,12 +1348,13 @@ export default function AxetCodeHome({
       // `sessionId` main process'e de gidiyor: her sohbet bir axet-code
       // oturumuna bağlı ve sonraki mesaj onu `--resume` ediyor (bkz.
       // axetChat.ts), yani bir sohbetin hafızası CLI'ın kendisinde duruyor.
-      // Proje talimatı TEK YERDE ekleniyor: gönder / yeniden üret / sürdür
-      // yollarının üçü de buradan geçiyor, üç ayrı çağrı yerine burada
-      // yapılması birinin unutulmasını imkânsız kılıyor.
-      const promptText = withProjectInstructions(
-        text,
-        projects.find((p) => p.id === sessionProjectId) ?? null,
+      // Proje talimatı ve kart bağlamı TEK YERDE ekleniyor: gönder / yeniden
+      // üret / sürdür yollarının üçü de buradan geçiyor, üç ayrı çağrı yerine
+      // burada yapılması birinin unutulmasını imkânsız kılıyor.
+      const sessionProject = projects.find((p) => p.id === sessionProjectId) ?? null;
+      const promptText = withProjectCardContext(
+        withProjectInstructions(text, sessionProject),
+        sessionProject,
       );
       // IPC kanalı kendisi çökerse (ör. renderer yeniden başladığında) sohbet
       // asla `pending: false`'a dönmüyordu — "Durdur" düğmesi sonsuza dek
@@ -2348,8 +2379,12 @@ export default function AxetCodeHome({
     if (!chatId) return;
     try {
       // Bağlayıcı kararı gönderimdekiyle aynı metinden çıksın: proje talimatı
-      // dahil taslak + geçmişin son iki mesajı (bkz. axetChat.ts decideConnectors).
-      const text = withProjectInstructions(draft, projects.find((p) => p.id === projectId) ?? null);
+      // ve kart bağlamı dahil taslak + geçmişin son iki mesajı.
+      const prewarmProject = projects.find((p) => p.id === projectId) ?? null;
+      const text = withProjectCardContext(
+        withProjectInstructions(draft, prewarmProject),
+        prewarmProject,
+      );
       const history = buildHistoryForCall(messages).slice(-2);
       window.api.prewarmChat(chatId, cwd, model, text, history, agent).catch(() => {});
     } catch {
@@ -2550,6 +2585,9 @@ export default function AxetCodeHome({
   const projectDialog = projectDialogId
     ? (projects.find((p) => p.id === projectDialogId) ?? null)
     : null;
+  const projectCardDialog = projectCardDialogId
+    ? (projects.find((p) => p.id === projectCardDialogId) ?? null)
+    : null;
 
   // Sohbete özel klasörü olmayan sohbetlerin kökü/çalışma klasörü.
   const workspaceDir = config?.axetWorkspaceDir ?? "";
@@ -2677,6 +2715,16 @@ export default function AxetCodeHome({
               ) : undefined
             }
             onNewSession={handleNewSession}
+            projectCardLabel={(() => {
+              if (!session.projectId) return null;
+              const proj = projects.find((p) => p.id === session.projectId);
+              return proj?.card ? proj.name : null;
+            })()}
+            onOpenProjectCard={(() => {
+              if (!session.projectId) return undefined;
+              const pid = session.projectId;
+              return () => setProjectCardDialogId(pid);
+            })()}
           />;
         })}
 
@@ -2785,6 +2833,16 @@ export default function AxetCodeHome({
           handleSaveProject(projectDialog.id, name, instructions)
         }
         onDelete={() => projectDialog && handleDeleteProject(projectDialog.id)}
+      />
+
+      <ProjectCardDialog
+        projectId={projectCardDialog?.id ?? null}
+        projectName={projectCardDialog?.name ?? ""}
+        initialCard={projectCardDialog?.card}
+        onClose={() => setProjectCardDialogId(null)}
+        onSave={(card) =>
+          projectCardDialog && handleSaveProjectCard(projectCardDialog.id, card)
+        }
       />
 
       {/* Kısayollar penceresi App.tsx'e taşındı (İş C — ShortcutsModal). */}

@@ -170,6 +170,24 @@ export default function AppRunView({
     };
   }, []);
 
+  // Proje kartındaki varsayılan paketi form alanına önceden doldur.
+  // Yalnız alan BOŞ ve kart dolu olduğunda; kullanıcı değiştirmişse
+  // dokunma. `paket` alanı yalnız RAP uygulamalarında var; diğerlerinde
+  // `s.values.paket` zaten undefined/boş olur, işlem zararsız.
+  useEffect(() => {
+    const paketValue = typeof s.values.paket === "string" ? s.values.paket : "";
+    if (paketValue.trim()) return; // zaten dolu — dokunma
+
+    const activeSession = chat.sessions.find((cs) => cs.id === chat.activeId);
+    if (!activeSession?.projectId) return;
+    const proj = chat.projects.find((p) => p.id === activeSession.projectId);
+    const cardPackage = proj?.card?.packageName.trim() ?? "";
+    if (!cardPackage) return;
+
+    store.setValues(app.id, { ...s.values, paket: cardPackage.toUpperCase() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.id, chat.activeId]); // yalnız uygulama veya etkin sohbet değişince
+
   const options = useMemo(
     () => workdirOptions(app, systems, workspaceDir, t("apps.form.workspace")),
     [app, systems, workspaceDir, t]

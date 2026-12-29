@@ -55,6 +55,7 @@ function registerSpies() {
     newSession: vi.fn(),
     requestDelete: vi.fn(),
     openProjectDialog: vi.fn(),
+    openProjectCardDialog: vi.fn(),
     openShortcuts: vi.fn()
   };
   act(() => {

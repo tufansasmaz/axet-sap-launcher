@@ -1189,12 +1189,46 @@ export interface StoredChatSession {
  * prompt'a biz ekliyoruz. Bedeli her turda talimat kadar jeton; bu yüzden
  * chatStore.ts 8000 karakterde kesiyor.
  */
+/**
+ * Proje kartındaki tek bir bağlı SAP sistemi kaydı.
+ * uuid: SapService.uuid, sid: ekranda gösterilen sistem kimliği.
+ */
+export interface ProjectCardLinkedSystem {
+  uuid: string;
+  sid: string;
+  role: SystemTier;
+}
+
+/**
+ * Sohbet projesine ait proje kartı — müşteri/proje bağlamı.
+ *
+ * customerName YALNIZ yerel veridir; kod/test/commit'e gerçek müşteri adı
+ * yazılmaz. packageName ve transport KULLANICI tarafından doldurulur; bu
+ * alanlar asla tahmin edilmez, boşsa [BİLİNMİYOR] olarak görünür.
+ */
+export interface ProjectCard {
+  /** Müşteri / proje adı — YERELde kalır, dışa gönderilmez. */
+  customerName: string;
+  /** Bağlı SAP sistemleri (SID + rol). */
+  linkedSystems: ProjectCardLinkedSystem[];
+  /** Varsayılan geliştirme paketi; boşsa boş kalır, asla tahmin edilmez. */
+  packageName: string;
+  /** Varsayılan transport; boşsa boş kalır, asla tahmin edilmez. */
+  transport: string;
+  /** Kısa proje notu / kurallar (isim standartları, vb.). */
+  notes: string;
+  /** Belge dili tercihi. "" = belirtilmemiş. */
+  docLanguage: "tr" | "en" | "";
+}
+
 export interface ChatProject {
   id: string;
   name: string;
   instructions: string;
   createdAt: number;
   updatedAt: number;
+  /** Proje kartı — isteğe bağlı; kullanıcı doldurmamışsa yok. */
+  card?: ProjectCard;
 }
 
 export interface ChatSessionsState {

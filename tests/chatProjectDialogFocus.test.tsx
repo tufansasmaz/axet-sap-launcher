@@ -25,6 +25,7 @@ function Harness() {
         newSession: vi.fn(),
         requestDelete: vi.fn(),
         openProjectDialog: setOpenId,
+        openProjectCardDialog: vi.fn(),
         openShortcuts: vi.fn()
       }),
     [registerChatCommands]

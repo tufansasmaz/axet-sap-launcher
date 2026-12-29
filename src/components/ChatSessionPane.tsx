@@ -218,6 +218,11 @@ interface Props {
   onToggleFilesPanel?: () => void;
   /** `/clear` slash komutundan gelen yeni sohbet isteği. */
   onNewSession?: () => void;
+  // --- Proje kartı özet çipi ---
+  // Dolu olduğunda mesaj listesinin en üstünde küçük bir bağlam bandı çizilir.
+  // Proje kartı doluysa proje adını taşır; boşsa çip görünmez.
+  projectCardLabel?: string | null;
+  onOpenProjectCard?: () => void;
 }
 
 // axet.code sohbet ekranındaki tek bir sohbetin TAMAMI.
@@ -290,7 +295,9 @@ function ChatSessionPane({
   filesPanel,
   filesPanelOpen = false,
   onToggleFilesPanel,
-  onNewSession
+  onNewSession,
+  projectCardLabel = null,
+  onOpenProjectCard
 }: Props) {
   const t = useT();
   const language = useLanguage();
@@ -687,6 +694,22 @@ function ChatSessionPane({
           </div>
         ) : (
           <div className={`${COLUMN} flex flex-col gap-[var(--chat-message-gap)] pb-8 pt-8`}>
+            {/* Proje kartı özet çipi — sohbet içinde kart tanımlandıysa
+                mesaj listesinin üstünde küçük bir bağlam bandı gösterilir.
+                Sadece bilgi amaçlı; tıklanınca kart düzenleme penceresi açılır.
+                Boş sohbette (isEmpty) zaten açılış ekranı var, burası yalnız
+                mesaj varken görünüyor. */}
+            {projectCardLabel && (
+              <button
+                type="button"
+                onClick={onOpenProjectCard}
+                title={t("projectCard.chipTitle")}
+                className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs text-slate-500 transition hover:bg-hover hover:text-slate-300"
+              >
+                <Package size={12} className="shrink-0" />
+                <span className="truncate">{projectCardLabel}</span>
+              </button>
+            )}
             {session.messages.map((message, index) => (
               <Fragment key={message.id}>
               {daySeparatorBefore(session.messages[index - 1]?.createdAt, message.createdAt, now) && (
