@@ -60,6 +60,8 @@ export interface AppDef {
   phase: AppPhase;
   name: TranslationKey;
   description: TranslationKey;
+  /** "Ne zaman kullanılır" — bilgi kutusunda gösterilir. */
+  infoWhen: TranslationKey;
   /** İlki ana yetenek; hepsi rolde kurulu olmalı. */
   skills: readonly string[];
   fields: readonly AppField[];
@@ -97,9 +99,9 @@ export const WRITE_TIERS: readonly SystemTier[] = ["DEV"];
 export const APP_OUTPUT_DIR = "uygulama-ciktilari";
 
 const F = {
-  notes: { id: "notlar", kind: "multiline", label: "apps.field.notes" },
+  notes: { id: "notlar", kind: "multiline", label: "apps.field.notes", hint: "apps.field.notesHint" },
   files: { id: "dosyalar", kind: "files", label: "apps.field.files", hint: "apps.field.filesHint" },
-  requirement: { id: "gereksinim", kind: "multiline", label: "apps.field.requirement", required: true }
+  requirement: { id: "gereksinim", kind: "multiline", label: "apps.field.requirement", hint: "apps.field.requirementHint", required: true }
 } as const satisfies Record<string, AppField>;
 
 export const APPS: readonly AppDef[] = [
@@ -108,8 +110,9 @@ export const APPS: readonly AppDef[] = [
     phase: "presales",
     name: "apps.app.discovery.name",
     description: "apps.app.discovery.desc",
+    infoWhen: "apps.app.discovery.when",
     skills: ["meeting-notes-organizer", "fast-scan-question-generator"],
-    fields: [{ id: "musteri", kind: "text", label: "apps.field.customer" }, F.notes, F.files],
+    fields: [{ id: "musteri", kind: "text", label: "apps.field.customer", hint: "apps.field.customerHint" }, F.notes, F.files],
     requireAny: ["notlar", "dosyalar"],
     system: "none",
     writesSap: false,
@@ -126,10 +129,11 @@ export const APPS: readonly AppDef[] = [
     phase: "prepare",
     name: "apps.app.cleanCore.name",
     description: "apps.app.cleanCore.desc",
+    infoWhen: "apps.app.cleanCore.when",
     skills: ["clean-core"],
     fields: [
       { id: "nesneler", kind: "object", label: "apps.field.objects", hint: "apps.field.objectsHint", required: true },
-      { id: "odak", kind: "multiline", label: "apps.field.focus" }
+      { id: "odak", kind: "multiline", label: "apps.field.focus", hint: "apps.field.focusHint" }
     ],
     system: "required",
     writesSap: false,
@@ -145,6 +149,7 @@ export const APPS: readonly AppDef[] = [
     phase: "explore",
     name: "apps.app.fitGap.name",
     description: "apps.app.fitGap.desc",
+    infoWhen: "apps.app.fitGap.when",
     skills: ["bbp-creator"],
     fields: [{ ...F.files, required: true }, F.notes],
     system: "none",
@@ -162,8 +167,9 @@ export const APPS: readonly AppDef[] = [
     phase: "explore",
     name: "apps.app.bbp.name",
     description: "apps.app.bbp.desc",
+    infoWhen: "apps.app.bbp.when",
     skills: ["bbp-creator"],
-    fields: [{ id: "kapsam", kind: "text", label: "apps.field.scope" }, F.notes, F.files],
+    fields: [{ id: "kapsam", kind: "text", label: "apps.field.scope", hint: "apps.field.scopeHint" }, F.notes, F.files],
     requireAny: ["notlar", "dosyalar"],
     system: "none",
     writesSap: false,
@@ -176,10 +182,11 @@ export const APPS: readonly AppDef[] = [
     phase: "explore",
     name: "apps.app.library.name",
     description: "apps.app.library.desc",
+    infoWhen: "apps.app.library.when",
     skills: ["library-match"],
     fields: [
-      { id: "yeni_liste", kind: "files", label: "apps.field.newList", required: true },
-      { id: "kutuphane", kind: "files", label: "apps.field.library", required: true }
+      { id: "yeni_liste", kind: "files", label: "apps.field.newList", hint: "apps.field.newListHint", required: true },
+      { id: "kutuphane", kind: "files", label: "apps.field.library", hint: "apps.field.libraryHint", required: true }
     ],
     system: "none",
     writesSap: false,
@@ -192,8 +199,9 @@ export const APPS: readonly AppDef[] = [
     phase: "explore",
     name: "apps.app.meetingNotes.name",
     description: "apps.app.meetingNotes.desc",
+    infoWhen: "apps.app.meetingNotes.when",
     skills: ["meeting-notes-organizer"],
-    fields: [F.files, F.notes, { id: "cikti_dili", kind: "text", label: "apps.field.outputLanguage" }],
+    fields: [F.files, F.notes, { id: "cikti_dili", kind: "text", label: "apps.field.outputLanguage", hint: "apps.field.outputLanguageHint" }],
     requireAny: ["notlar", "dosyalar"],
     system: "none",
     writesSap: false,
@@ -206,6 +214,7 @@ export const APPS: readonly AppDef[] = [
     phase: "explore",
     name: "apps.app.fiori.name",
     description: "apps.app.fiori.desc",
+    infoWhen: "apps.app.fiori.when",
     skills: ["fiori-mockup"],
     fields: [F.requirement, F.files],
     system: "none",
@@ -219,10 +228,11 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.cleanCoreEq.name",
     description: "apps.app.cleanCoreEq.desc",
+    infoWhen: "apps.app.cleanCoreEq.when",
     skills: ["clean-core"],
     fields: [
       { id: "soru", kind: "multiline", label: "apps.field.question", hint: "apps.field.questionHint", required: true },
-      { id: "surum", kind: "text", label: "apps.field.release" }
+      { id: "surum", kind: "text", label: "apps.field.release", hint: "apps.field.releaseHint" }
     ],
     system: "optional",
     writesSap: false,
@@ -238,6 +248,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.fs.name",
     description: "apps.app.fs.desc",
+    infoWhen: "apps.app.fs.when",
     skills: ["fs-generator"],
     fields: [{ ...F.requirement, required: false }, F.files],
     requireAny: ["gereksinim", "dosyalar"],
@@ -253,6 +264,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.ts.name",
     description: "apps.app.ts.desc",
+    infoWhen: "apps.app.ts.when",
     skills: ["ts-generator"],
     fields: [{ ...F.files, label: "apps.field.fsFile", required: true }, F.notes],
     system: "none",
@@ -266,6 +278,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.specReview.name",
     description: "apps.app.specReview.desc",
+    infoWhen: "apps.app.specReview.when",
     skills: ["spec-reviewer"],
     fields: [{ ...F.files, label: "apps.field.specFile", required: true }, F.notes],
     system: "none",
@@ -282,6 +295,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.rap.name",
     description: "apps.app.rap.desc",
+    infoWhen: "apps.app.rap.when",
     skills: ["sap-adt"],
     fields: [
       { id: "ad", kind: "text", label: "apps.field.rapName", hint: "apps.field.rapNameHint", required: true },
@@ -302,6 +316,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.screenMockup.name",
     description: "apps.app.screenMockup.desc",
+    infoWhen: "apps.app.screenMockup.when",
     skills: ["screen-mockup"],
     fields: [F.requirement, F.files],
     system: "none",
@@ -315,6 +330,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.techDoc.name",
     description: "apps.app.techDoc.desc",
+    infoWhen: "apps.app.techDoc.when",
     skills: ["as-built-doc"],
     fields: [{ id: "nesneler", kind: "object", label: "apps.field.objects", hint: "apps.field.objectsHint", required: true }],
     system: "required",
@@ -328,6 +344,7 @@ export const APPS: readonly AppDef[] = [
     phase: "deploy",
     name: "apps.app.testCases.name",
     description: "apps.app.testCases.desc",
+    infoWhen: "apps.app.testCases.when",
     skills: ["test-scenarios"],
     fields: [{ ...F.files, label: "apps.field.specFile" }, F.notes],
     requireAny: ["notlar", "dosyalar"],
@@ -344,6 +361,7 @@ export const APPS: readonly AppDef[] = [
     phase: "run",
     name: "apps.app.dump.name",
     description: "apps.app.dump.desc",
+    infoWhen: "apps.app.dump.when",
     skills: ["sap-incident"],
     fields: [{ id: "dump", kind: "multiline", label: "apps.field.dump", hint: "apps.field.dumpHint", required: true }],
     system: "required",
@@ -359,8 +377,9 @@ export const APPS: readonly AppDef[] = [
     phase: "run",
     name: "apps.app.rca.name",
     description: "apps.app.rca.desc",
+    infoWhen: "apps.app.rca.when",
     skills: ["sap-incident"],
-    fields: [{ id: "bilet", kind: "multiline", label: "apps.field.ticket", required: true }, F.files],
+    fields: [{ id: "bilet", kind: "multiline", label: "apps.field.ticket", hint: "apps.field.ticketHint", required: true }, F.files],
     system: "required",
     writesSap: false,
     outputs: ["md"],
@@ -375,6 +394,7 @@ export const APPS: readonly AppDef[] = [
     phase: "prepare",
     name: "apps.app.conversionScope.name",
     description: "apps.app.conversionScope.desc",
+    infoWhen: "apps.app.conversionScope.when",
     skills: ["conversion-scope"],
     fields: [{ ...F.files, required: true }, F.notes],
     system: "none",
@@ -390,6 +410,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.codeQuality.name",
     description: "apps.app.codeQuality.desc",
+    infoWhen: "apps.app.codeQuality.when",
     skills: ["abap-code-checker"],
     fields: [
       {
@@ -416,9 +437,10 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.crScope.name",
     description: "apps.app.crScope.desc",
+    infoWhen: "apps.app.crScope.when",
     skills: ["sap-cr-scope"],
     fields: [
-      { id: "talep", kind: "multiline", label: "apps.field.changeRequest", required: false },
+      { id: "talep", kind: "multiline", label: "apps.field.changeRequest", hint: "apps.field.changeRequestHint", required: false },
       { ...F.files, required: false }
     ],
     requireAny: ["talep", "dosyalar"],
@@ -435,6 +457,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.atcRemediation.name",
     description: "apps.app.atcRemediation.desc",
+    infoWhen: "apps.app.atcRemediation.when",
     skills: ["atc-remediation"],
     fields: [
       {
@@ -460,6 +483,7 @@ export const APPS: readonly AppDef[] = [
     phase: "realize",
     name: "apps.app.customizingChecklist.name",
     description: "apps.app.customizingChecklist.desc",
+    infoWhen: "apps.app.customizingChecklist.when",
     skills: ["office-docx"],
     fields: [F.files, F.notes],
     requireAny: ["notlar", "dosyalar"],
@@ -477,9 +501,10 @@ export const APPS: readonly AppDef[] = [
     phase: "deploy",
     name: "apps.app.crHandover.name",
     description: "apps.app.crHandover.desc",
+    infoWhen: "apps.app.crHandover.when",
     skills: ["sap-cr-handover"],
     fields: [
-      { id: "transport_no", kind: "text", label: "apps.field.transportNo", required: true },
+      { id: "transport_no", kind: "text", label: "apps.field.transportNo", hint: "apps.field.transportNoHint", required: true },
       F.notes
     ],
     system: "required",
@@ -496,9 +521,10 @@ export const APPS: readonly AppDef[] = [
     phase: "deploy",
     name: "apps.app.endUserDoc.name",
     description: "apps.app.endUserDoc.desc",
+    infoWhen: "apps.app.endUserDoc.when",
     skills: ["sap-enduser-doc"],
     fields: [
-      { id: "hedef", kind: "text", label: "apps.field.sapObjectOrUrl", required: true },
+      { id: "hedef", kind: "text", label: "apps.field.sapObjectOrUrl", hint: "apps.field.sapObjectOrUrlHint", required: true },
       F.notes
     ],
     system: "required",
@@ -514,10 +540,11 @@ export const APPS: readonly AppDef[] = [
     phase: "run",
     name: "apps.app.excelCompare.name",
     description: "apps.app.excelCompare.desc",
+    infoWhen: "apps.app.excelCompare.when",
     skills: ["office-excel-read", "office-excel-transform"],
     fields: [
-      { id: "dosya_bir", kind: "files", label: "apps.field.excelFile1", required: true },
-      { id: "dosya_iki", kind: "files", label: "apps.field.excelFile2", required: true },
+      { id: "dosya_bir", kind: "files", label: "apps.field.excelFile1", hint: "apps.field.excelFile1Hint", required: true },
+      { id: "dosya_iki", kind: "files", label: "apps.field.excelFile2", hint: "apps.field.excelFile2Hint", required: true },
       F.notes
     ],
     system: "none",
@@ -534,6 +561,7 @@ export const APPS: readonly AppDef[] = [
     phase: "run",
     name: "apps.app.weeklyReport.name",
     description: "apps.app.weeklyReport.desc",
+    infoWhen: "apps.app.weeklyReport.when",
     skills: ["office-docx"],
     fields: [F.files, F.notes],
     requireAny: ["notlar", "dosyalar"],

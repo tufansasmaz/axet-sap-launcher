@@ -69,7 +69,7 @@ describe("uygulama kataloğu", () => {
       ...RAP_STEPS.map((s) => s.label)
     ];
     for (const app of APPS) {
-      keys.push(app.name, app.description);
+      keys.push(app.name, app.description, app.infoWhen);
       for (const f of app.fields) {
         keys.push(f.label);
         if (f.hint) keys.push(f.hint);

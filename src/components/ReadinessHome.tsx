@@ -11,6 +11,7 @@ import { computeReadinessSteps, sortReadinessSteps, type ReadinessStep } from ".
 import { doctorIssueCount } from "../lib/doctorRows";
 import type { SettingsSectionId } from "./settings/settingsSections";
 import { btn } from "../ui/buttons";
+import { PageHeader } from "../ui/PageHeader";
 
 interface Props {
   projectDir: string | null;
@@ -106,21 +107,7 @@ export default function ReadinessHome({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Başlık şeridi SAP Launcher ekranıyla aynı deri (`bg-sidebar`, `py-2.5`,
-          alt kenarlık) — iki tam ekran arasında geçiş yaparken şeridin
-          yerinden oynamaması için. */}
-      <header className="flex items-center gap-3 border-b border-line bg-sidebar px-4 py-2.5">
-        <span
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-control"
-          style={{ color: "var(--navy-icon)" }}
-        >
-          <Stethoscope size={17} />
-        </span>
-        <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold text-slate-200">{t("readiness.title")}</h1>
-          <p className="truncate text-xs text-slate-500">{t("readiness.subtitle")}</p>
-        </div>
-      </header>
+      <PageHeader title={t("readiness.title")} description={t("readiness.subtitle")} />
 
       {/* DÜZEN (2026-10-19, kullanıcı: *"hazırlık ekranı göze batıyor,
           düzeni hiç iyi değil"*). "Daha fazla arayüz değil, daha güçlü

@@ -1147,6 +1147,10 @@ Haftalık durum raporu. Kartlar SAP Activate fazlarına göre gruplanır
   yeteneklerimizle (skill) çalışır; axet.flows'a bağlanmaz. Kartı aç, formu
   doldur, **Oluştur**'a bas. İlerleme (araç adımları) ekranda görünür,
   **Durdur** ile kesebilirsin. Ajan bir şey sorarsa soru kartı çıkar.
+- **Bilgi kutusu** — Her uygulamayı açınca geniş ekranda formun sağında,
+  dar ekranda formun üstünde kısa bir kılavuz çıkar: ne işe yarar, ne zaman
+  kullanılır, hangi girdiler gerekir, ne tür çıktı üretir ve SAP'ye dokunup
+  dokunmadığı. Çalıştırma başlayınca bilgi kutusu kapanır.
 - Çıktılar seçtiğin çalışma klasörüne (bağlı sistemin proje klasörü ya da
   varsayılan çalışma klasörü) `uygulama-ciktilari\<uygulama>\<tarih>` altına
   yazılır. Üretilen dosyalar listede; tıklayınca sağda açılır ve
