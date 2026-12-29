@@ -237,10 +237,13 @@ export class GenericReader {
     return scanTerminalError(lines.slice(0, -1).join("\n"));
   }
 
-  /** Tur 9: biten turun son hata satırı. */
+  /** Tur 9: biten turun son hata satırı. İşaretli biten turda tarama yok — temiz kapandı. */
   turnError(): string | null {
     const turn = this.turn();
-    return turn?.done ? scanTerminalError(this.turnText, "turn") : null;
+    // H2: işaretle biten tur (✻/◇ tur sonu işareti) temiz kapandı; cevap metnindeki
+    // "Connection error", "Request timed out" gibi ifadeler yanlış pozitife yol açar.
+    if (!turn?.done || this.turnMarked) return null;
+    return scanTerminalError(this.turnText, "turn");
   }
 
   private idleAfter(): number {

@@ -321,6 +321,43 @@ describe("H4: tur sonu yapisik — tus yankisi geri acmasin", () => {
   });
 });
 
+describe("H2: isaretli biten turda cevap metni hata taraMASIN", () => {
+  // Hata: scanErrors=true ile cevap metnindeki "Connection error" veya
+  // "Request timed out" gibi ifadeler turu hata yapiyordu (yanlis pozitif).
+  it("tur sonu isareti varsa cevaptaki hata benzeri metin hata sayilmaz", () => {
+    const { clock, reader } = setup("claude", undefined);
+    // scanErrors: true olmadan reader olusturulmaliyiz — GenericReader
+    // varsayilani scanErrors=false; test icin scanErrors=true ile kuralim
+    const scanReader = new GenericReader({ command: "claude", now: () => clock.ms, scanErrors: true });
+    scanReader.feedOutput("C:\\p>claude\r\n Claude Code v2 \r\n");
+    scanReader.submitLine("RFC hatasini duzelt");
+    clock.ms += 400;
+    // Cevap "Connection error" iceriyor ama bu tur hatalari anlatan bir cevap, hata degil
+    scanReader.feedOutput("● RFC sinifinda Connection error artik yakalanip handle ediliyor.\r\n");
+    scanReader.feedOutput("● Duzelttim: Request timed out durumunda retry yapiliyor.\r\n");
+    // Tur sonu isareti: temiz kapandi
+    scanReader.feedOutput("✻ Baked for 2s · done\r\n");
+    clock.ms += DONE_MARK_QUIET_MS;
+    const status = scanReader.status();
+    // Isaretli biten turda "error" olmamali
+    expect(status.state).not.toBe("error");
+    expect(status.state).toBe("idle");
+  });
+
+  it("isaretsiz biten turda (sessizlik) gercek hata tespiti hala calisiyor", () => {
+    const clock = { ms: 1_000_000 };
+    const scanReader = new GenericReader({ command: "codex", now: () => clock.ms, scanErrors: true });
+    scanReader.feedOutput("C:\\p>codex\r\n Codex \r\n");
+    scanReader.submitLine("test komutu");
+    clock.ms += 400;
+    scanReader.feedOutput("API Error: 500 {\"type\":\"error\"}\r\n");
+    clock.ms += IDLE_AFTER_MS;
+    const status = scanReader.status();
+    // Isaretlenmeden sessizlikle biten turda gercek hata bulunmali
+    expect(status.state).toBe("error");
+  });
+});
+
 describe("GenericReader — Tur 11: ekrandan son cevap (tahmini)", () => {
   it("tur bitince Claude ekranındaki son '●' bloğu cevap; bitmeden yok", () => {
     const { clock, reader } = setup("azure --continue");
