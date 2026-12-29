@@ -199,9 +199,19 @@ export function adtEnvForCwd(cwd: string, opts: { touch?: boolean } = {}): AdtEn
 
 const ADT_ENV_KEYS = ["ABAP_HTTP_TOKEN", "ABAP_HTTP_URL", "ABAP_HTTP_PORT"] as const;
 
+/**
+ * ADT adresini, portunu ve jetonunu ortamdan siler. Uygulamalar ekranının
+ * taslak turu bununla açılıyor: süreç hiçbir sistemin ADT sunucusuna (DEV'de
+ * onaylı yazma sunucusuna) ulaşamıyor (bkz. axetHeadless `sapAccess`).
+ */
+export function stripAdtEnv<T extends Record<string, string | undefined>>(env: T): T {
+  for (const k of ADT_ENV_KEYS) delete env[k];
+  return env;
+}
+
 /** Ortamı `cwd`'nin sistemine göre ayarlar: miras kalan değerler silinir, yalnız doğru sistem konur. */
 export function applyAdtEnv<T extends Record<string, string | undefined>>(env: T, cwd: string, opts: { touch?: boolean } = {}): T {
-  for (const k of ADT_ENV_KEYS) delete env[k];
+  stripAdtEnv(env);
   const adt = adtEnvForCwd(cwd, opts);
   if (adt) Object.assign(env, adt);
   return env;

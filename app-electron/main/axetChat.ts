@@ -114,9 +114,17 @@ export const AUTH_RETRY_MS = 15_000;
 /** Bir kullanıcı mesajında onay sonrası en çok kaç kez kendiliğinden sürdürülür (döngü sigortası). */
 const MAX_APPROVAL_ROUNDS = 5;
 
-function preamble(useConnectors: boolean, cwd: string): string {
+// Uygulamalar ekranının taslak turu (sendChatMessage `opts.sapAccess`): sürece
+// ADT adresi/jetonu zaten verilmiyor (axetHeadless `sapAccess`); bu cümle
+// ajanın "başka yoldan" denemesini önlemek için.
+const NO_SAP_HINT =
+  "Not: Bu turda SAP erişimi KAPALI (taslak aşaması). SAP/ADT araçlarını, ADT sunucusunu, .conn_adt dosyasını " +
+  "ya da toolkit betiklerini KULLANMA; SAP'ye hiçbir şey yazma veya okuma. Yalnız istenen dosyaları üret.";
+
+function preamble(useConnectors: boolean, cwd: string, noSap = false): string {
   return (
     buildContextPreamble(cwd) +
+    (noSap ? `${NO_SAP_HINT}\n\n` : "") +
     `${NO_UNASKED_WRITE_HINT}\n\n` +
     `${ASK_RULE}\n\n` +
     (useConnectors ? `${CONNECTOR_RETRY_REMINDER}\n\n${connectorGuidance()}` : "")
@@ -136,9 +144,10 @@ function seedPrompt(
   message: string,
   useConnectors: boolean,
   cwd: string,
-  toolsRan = false
+  toolsRan = false,
+  noSap = false
 ): string {
-  const pre = preamble(useConnectors, cwd) + (toolsRan ? TOOLS_ALREADY_RAN : "");
+  const pre = preamble(useConnectors, cwd, noSap) + (toolsRan ? TOOLS_ALREADY_RAN : "");
   if (history.length === 0) return `${pre}Kullanıcı mesajı: ${message}`;
   const transcript = history.map((m) => `${m.role === "user" ? "Kullanıcı" : "Sen"}: ${m.content}`).join("\n\n");
   return (
@@ -150,8 +159,8 @@ function seedPrompt(
 }
 
 /** Devam eden oturum: hafıza axet-code'da; yalnızca kurallar ve mesaj. */
-function resumePrompt(message: string, useConnectors: boolean, cwd: string): string {
-  return `${preamble(useConnectors, cwd)}Kullanıcı mesajı: ${message}`;
+function resumePrompt(message: string, useConnectors: boolean, cwd: string, noSap = false): string {
+  return `${preamble(useConnectors, cwd, noSap)}Kullanıcı mesajı: ${message}`;
 }
 
 interface ChatRun {
@@ -422,6 +431,11 @@ function userError(result: HeadlessTurnResult, retried: boolean, modelChosen = t
   return raw || mt("chat.emptyAnswerTui");
 }
 
+export interface SendChatOptions {
+  sapAccess?: "none" | "default";
+  useConnectors?: boolean;
+}
+
 export async function sendChatMessage(
   requestId: string,
   chatId: string,
@@ -433,10 +447,15 @@ export async function sendChatMessage(
   onActivity?: (activity: AxetChatActivity) => void,
   onProgress?: (progress: AxetChatProgress) => void,
   // Sohbetin seçtiği ajan (`--agent`); null = axet-code varsayılanı.
-  agentChoice: string | null = null
+  agentChoice: string | null = null,
+  // Uygulamalar ekranı (appsIpc.ts). `sapAccess: "none"` her alt tura
+  // taşınıyor ve ısıtılmış süreç alınmıyor; `useConnectors` verilirse
+  // bağlayıcı kararı politikadan değil buradan.
+  opts: SendChatOptions = {}
 ): Promise<AxetChatSendResult> {
   const resolvedCwd = cwd && cwd.trim() ? cwd : process.cwd();
   const agent = safeAgentName(agentChoice);
+  const noSap = opts.sapAccess === "none";
   const safe = <T>(fn: ((x: T) => void) | undefined) => (x: T) => {
     try {
       fn?.(x);
@@ -504,6 +523,7 @@ export async function sendChatMessage(
       resumeId,
       useConnectors,
       agent,
+      ...(noSap ? { sapAccess: "none" as const } : {}),
       ...(child ? { prewarmed: child } : {}),
       onSessionId: (id) => writeBinding(chatId, { sessionId: id, cwd: resolvedCwd }),
       onChunk: (piece) => {
@@ -586,7 +606,7 @@ export async function sendChatMessage(
         appLog("kopru.bag-dustu", { sohbet: chatId, sebep: unsafe, yer: "onay" });
         clearBinding(chatId);
         resumeId = null;
-        prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, totalTools > 0 || toolsUnknown);
+        prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, totalTools > 0 || toolsUnknown, noSap);
       } else {
         resumeId = sessionId;
         prompt = continuePrompt;
@@ -612,14 +632,15 @@ export async function sendChatMessage(
     }
     if (run.cancelled) return { ok: false, text: "", cancelled: true };
 
-    useConnectors = decideConnectors(history, message);
+    useConnectors = typeof opts.useConnectors === "boolean" ? opts.useConnectors : decideConnectors(history, message);
     started = Date.now();
     resumeId = resumableSession(chatId, resolvedCwd);
     startedResumed = resumeId !== null;
-    prompt = resumeId ? resumePrompt(message, useConnectors, resolvedCwd) : seedPrompt(history, message, useConnectors, resolvedCwd);
+    prompt = resumeId ? resumePrompt(message, useConnectors, resolvedCwd, noSap) : seedPrompt(history, message, useConnectors, resolvedCwd, false, noSap);
     // Anahtar tutarsa ısıtılmış süreç; tutmazsa havuz onu öldürüyor.
     try {
-      prewarmed = pool ? pool.take(prewarmKey(chatId, resolvedCwd, model, resumeId, useConnectors, agent)) : null;
+      // SAP erişimi kapalı turda ısıtılmış süreç alınmıyor: o tam ortamla açılmıştı.
+      prewarmed = pool && !noSap ? pool.take(prewarmKey(chatId, resolvedCwd, model, resumeId, useConnectors, agent)) : null;
     } catch {
       prewarmed = null;
     }
@@ -694,7 +715,7 @@ export async function sendChatMessage(
           appLog("kopru.bag-dustu", { sohbet: chatId, sebep: unsafe, yer: "cevap" });
           clearBinding(chatId);
           resumeId = null;
-          prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, totalTools > 0 || toolsUnknown);
+          prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, totalTools > 0 || toolsUnknown, noSap);
         } else {
           resumeId = result.sessionId;
           prompt = answerPrompt;
@@ -714,7 +735,7 @@ export async function sendChatMessage(
           restartedReason = "context";
           resumeId = null;
           clearBinding(chatId);
-          prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd);
+          prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, false, noSap);
           continue;
         }
       } else if (canAutoRetry && result.failure !== "blocked") {
@@ -730,7 +751,7 @@ export async function sendChatMessage(
         }
         if (run.cancelled) return { ok: false, text, cancelled: true, usedConnectors: useConnectors };
         resumeId = result.sessionId ?? resumeId;
-        if (!resumeId) prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd);
+        if (!resumeId) prompt = seedPrompt(seedHistory, seedMessage, useConnectors, resolvedCwd, false, noSap);
         // Mesajımız oturumda zaten saklıysa aynısı ikinci kez gitmesin: kısa
         // bir "son mesajıma cevap ver" yeterli. Saklı değilse mesaj aynen gider.
         else if (userMessageStored(resolvedCwd, resumeId, runSinceSec)) prompt = mt("chat.headlessRetryPrompt");
