@@ -2539,5 +2539,28 @@ export const en: Record<TranslationKey, string> = {
   "apps.card.open": "Open",
   "apps.rap.stepBar.draft": "Draft",
   "apps.rap.stepBar.review": "Review",
-  "apps.rap.stepBar.write": "Write"
+  "apps.rap.stepBar.write": "Write",
+  // --- Templates ---
+  "apps.template.panel": "Templates",
+  "apps.template.saveButton": "Save Template",
+  "apps.template.saveConfirm": "Save",
+  "apps.template.namePlaceholder": "E.g. Customer A – standard",
+  "apps.template.noTemplates": "No saved templates.",
+  "apps.template.apply": "Fill form",
+  "apps.template.edit": "Rename",
+  "apps.template.editTitle": "Rename template",
+  "apps.template.delete": "Delete",
+  "apps.template.deleteConfirm": "\"{name}\" will be deleted. This cannot be undone.",
+  "apps.template.export": "Export (JSON)",
+  "apps.template.import": "Import (JSON)",
+  "apps.template.importSuccess": "{count} template(s) added.",
+  "apps.template.importSkipped": " {skipped} skipped.",
+  "apps.template.importFailed": "Import failed: {error}",
+  "apps.template.exportFailed": "Export failed: {error}",
+  "apps.template.saved": "Template saved.",
+  "apps.template.empty": "Template name cannot be empty.",
+  "apps.template.palettePrefix": "Template",
+  // --- Palette groups ---
+  "palette.group.app": "Apps",
+  "palette.group.template": "Templates"
 };
