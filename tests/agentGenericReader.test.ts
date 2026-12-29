@@ -325,7 +325,7 @@ describe("H2: isaretli biten turda cevap metni hata taraMASIN", () => {
   // Hata: scanErrors=true ile cevap metnindeki "Connection error" veya
   // "Request timed out" gibi ifadeler turu hata yapiyordu (yanlis pozitif).
   it("tur sonu isareti varsa cevaptaki hata benzeri metin hata sayilmaz", () => {
-    const { clock, reader } = setup("claude", undefined);
+    const { clock } = setup("claude", undefined);
     // scanErrors: true olmadan reader olusturulmaliyiz — GenericReader
     // varsayilani scanErrors=false; test icin scanErrors=true ile kuralim
     const scanReader = new GenericReader({ command: "claude", now: () => clock.ms, scanErrors: true });

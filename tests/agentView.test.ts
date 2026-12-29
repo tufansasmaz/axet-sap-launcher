@@ -1,6 +1,6 @@
 // Ajan kartı, durum metni ve Kararlar listesi: saf yardımcılar (spec 2026-10-17 ajan-alani §4, §7).
 import { describe, expect, it } from "vitest";
-import { askingCount, cardStatus, decisionsOf, statusText, statusTone } from "../src/agents/agentView";
+import { askingCount, cardStatus, decisionsOf, displayState, statusText, statusTone } from "../src/agents/agentView";
 import { AGENT_ENGINE_MISSING, LEGACY_AXET_AGENT, type AgentQuestion, type AgentStatus } from "../app-electron/shared/agentTypes";
 import { LIST_ANSWER_ENABLED } from "../app-electron/shared/agentDecisions";
 import type { TerminalPane, TerminalWorkspace } from "../src/stores/terminalTypes";
@@ -134,5 +134,36 @@ describe("decisionsOf ve askingCount", () => {
   it("askingCount yalnız çalışan ajanların sorularını sayıyor", () => {
     const w = ws("w1", [pane("a"), pane("b"), pane("c")]);
     expect(askingCount(w, { a: asking(q("x", 1)), b: { state: "idle", source: "exact", lastActivity: 1 } })).toBe(1);
+  });
+});
+
+describe("H12: displayState — tutarlı durum eşlemesi", () => {
+  const run = (over: Partial<TerminalPane>) => pane("x", over);
+  const st = (state: AgentStatus["state"]): AgentStatus => ({ state, source: "exact", lastActivity: 0 });
+
+  it("başlatılmamış / kuyruktaki bölme → stopped", () => {
+    expect(displayState(run({ run: { state: "queued" } }), undefined)).toBe("stopped");
+    expect(displayState(run({ run: { state: "starting", token: 1 } }), undefined)).toBe("stopped");
+  });
+
+  it("çıkmış bölme → stopped; hata statüsü GÖRMEZDEN GELİNİR (H12)", () => {
+    const exited = run({ run: { state: "exited", ptyId: "t", code: 0 } });
+    expect(displayState(exited, st("error"))).toBe("stopped");
+    expect(displayState(exited, st("running"))).toBe("stopped");
+  });
+
+  it("failed / missingDir bölme → error", () => {
+    expect(displayState(run({ run: { state: "failed", message: "some" } }), undefined)).toBe("error");
+    expect(displayState(run({ run: { state: "missingDir" } }), undefined)).toBe("error");
+  });
+
+  it("çalışan bölme + durum → durum aynen yansır", () => {
+    expect(displayState(pane("x"), st("running"))).toBe("running");
+    expect(displayState(pane("x"), st("asking"))).toBe("asking");
+    expect(displayState(pane("x"), st("error"))).toBe("error");
+    expect(displayState(pane("x"), st("idle"))).toBe("idle");
+    expect(displayState(pane("x"), st("finished"))).toBe("idle");
+    expect(displayState(pane("x"), st("unknown"))).toBe("idle");
+    expect(displayState(pane("x"), undefined)).toBe("idle");
   });
 });
