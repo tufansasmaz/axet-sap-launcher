@@ -97,8 +97,8 @@ describe("Ajanlar > Dosyalar", () => {
   });
 
   it("agents:filesRoot koku config'ten okur, renderer yol veremez", () => {
-    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "index.ts"), "utf8");
-    const handler = index.slice(index.indexOf('ipcMain.handle("agents:filesRoot"'));
+    const index = readFileSync(path.join(__dirname, "..", "app-electron", "main", "ipc", "agentsIpc.ts"), "utf8");
+    const handler = index.slice(index.indexOf('ipc.handle("agents:filesRoot"'));
     const body = handler.slice(0, handler.indexOf("});"));
     expect(body).toContain("fromMain(event)");
     expect(body).toContain("grantUserRoot(cwd)");
