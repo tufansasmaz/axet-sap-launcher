@@ -70,7 +70,6 @@ function renderPanel(overrides: Partial<PanelProps> = {}) {
     lastConnectedAt: null,
     onCheck: vi.fn(),
     onConnect: vi.fn(),
-    onOpenSapLogon: vi.fn(),
     onEditManual: vi.fn(),
     onDeleteManual: vi.fn(),
     onSetTier: vi.fn(),
@@ -114,17 +113,6 @@ describe("SystemPanel — bugünkü davranış", () => {
     expect(props.onEditManual).toHaveBeenCalledWith(manual);
     fireEvent.click(screen.getByRole("button", { name: "Sil" }));
     expect(props.onDeleteManual).toHaveBeenCalledWith(manual);
-    await notesReady();
-  });
-
-  it("SAP Logon'da Aç host ve port varken görünüyor, bulut sistemde yok", async () => {
-    const { props } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /SAP Logon'da Aç/ }));
-    expect(props.onOpenSapLogon).toHaveBeenCalledWith(SERVICE_A);
-    await notesReady();
-    cleanup();
-    renderPanel({ selection: selectionOf({ ...SERVICE_A, type: "BTP/CLOUD" }) });
-    expect(screen.queryByRole("button", { name: /SAP Logon'da Aç/ })).toBeNull();
     await notesReady();
   });
 
