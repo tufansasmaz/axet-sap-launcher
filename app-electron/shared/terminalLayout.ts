@@ -16,8 +16,6 @@ import type {
   WorkspaceView
 } from "./types";
 import { AGENT_ROLE_MAX, LEGACY_AXET_AGENT, readAgentSpec, type AgentSpec } from "./agentTypes";
-import { isMemoryKey } from "./memoryLogic";
-import { readBrowserUrl } from "./browserLogic";
 import { normalizeLayout, type EdgeSide, type PaneHome } from "./terminalTree";
 
 export const MAX_TERMINAL_PANES = 9;
@@ -60,43 +58,12 @@ export function readWorkspaceSap(raw: unknown): SavedWorkspaceSap | null {
   return label ? { uuid: record.uuid, label } : null;
 }
 
-// Görev panosunun doğrulama komutları (spec 2026-10-18 gorev-panosu §2).
-// Kullanıcının kendi yazdığı metin; liderden ya da ajandan gelmez. 300'ü
-// aşan satır KIRPILMIYOR, atılıyor: kırpılmış komut başka bir komuttur.
-export const VERIFY_MAX_COMMANDS = 5;
-export const VERIFY_COMMAND_MAX = 300;
-
-export function readVerifyCommands(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const item of raw as unknown[]) {
-    if (out.length >= VERIFY_MAX_COMMANDS) break;
-    if (typeof item !== "string") continue;
-    const line = item.trim();
-    if (!line || line.length > VERIFY_COMMAND_MAX || /[\r\n\u0000]/.test(line)) continue;
-    out.push(line);
-  }
-  return out;
-}
-
-/** Kayıttaki görünüm (spec 2026-10-18 ofis-gorunumu §2). Bilinmeyen değer atılıyor:
- * alan yine açılır, varsayılan görünümde (Ofis; ajanlar-yeniden §2). İleri sürümün
- * yazdığı değer de böyle düşer. "panes" artık kayda giriyor: varsayılan o değil. */
+/** Kayıttaki görünüm. Bilinmeyen değer atılıyor; alan varsayılan görünümde açılır.
+ * Eski config'de kaldırılmış görünüm adı varsa da buraya düşer ve atlanır. */
 export function readWorkspaceView(raw: unknown): WorkspaceView | undefined {
-  return raw === "overview" || raw === "reports" || raw === "panes" || raw === "board" || raw === "office" || raw === "changes" || raw === "files" || raw === "browser" || raw === "memory" || raw === "tools" || raw === "manage"
+  return raw === "overview" || raw === "panes" || raw === "office" || raw === "files" || raw === "tools"
     ? raw
     : undefined;
-}
-
-/** Pano için alanın klasörü (kök, yoksa yedek) ve doğrulama komutları; alan yoksa null. */
-export function boardWorkspaceInfo(
-  workspaces: readonly SavedTerminalWorkspace[],
-  fallbackDir: string,
-  workspaceId: string
-): { cwd: string; verify: string[] } | null {
-  const workspace = workspaces.find((w) => w.id === workspaceId);
-  if (!workspace) return null;
-  return { cwd: workspace.root?.trim() || fallbackDir, verify: readVerifyCommands(workspace.verify) };
 }
 
 function isId(value: unknown): value is string {
@@ -136,15 +103,14 @@ function readHome(raw: unknown): PaneHome | null {
   return { siblingPaneId: home.siblingPaneId, side: home.side as EdgeSide };
 }
 
-/** Tur 13: kabuk bölmesinin rol/bellek kaydı; bozuksa null (rol boş ve bellek yoksa da). */
+/** Tur 13: kabuk bölmesinin rol kaydı; bozuksa null (rol boşsa da). */
 export function readShellAgent(raw: unknown): ShellAgentRecord | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   if (typeof record.role !== "string") return null;
   const role = record.role.replace(/\s+/g, " ").trim().slice(0, AGENT_ROLE_MAX).trim();
-  const memory = isMemoryKey(record.memory) ? record.memory : undefined;
-  if (!role && !memory) return null;
-  return { role, ...(memory ? { memory } : {}) };
+  if (!role) return null;
+  return { role };
 }
 
 function readPaneExtras(pane: Record<string, unknown>): Partial<SavedTerminalPane> {
@@ -220,12 +186,8 @@ export function normalizeTerminalWorkspaces(raw: unknown, nameFor: (n: number) =
     if (root) workspace.root = root;
     const sap = readWorkspaceSap(record.sap);
     if (sap) workspace.sap = sap;
-    const verify = readVerifyCommands(record.verify);
-    if (verify.length) workspace.verify = verify;
     const view = readWorkspaceView(record.view);
     if (view) workspace.view = view;
-    const browserUrl = readBrowserUrl(record.browserUrl);
-    if (browserUrl) workspace.browserUrl = browserUrl;
     // Eski kayıtta bu iki anahtar yok; olduğu gibi bırakılıyor (ağacı
     // indirgeyici `fromLegacy` ile kuruyor). `normalizeLayout` eksik bölmeyi
     // ekliyor, fazlasını atıyor: hiçbir bölme kaybolmuyor.

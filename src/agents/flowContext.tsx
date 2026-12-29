@@ -1,33 +1,26 @@
 // Akış olaylarının deposu (spec 2026-10-18 ajanlar-yeniden §2). Kenar çubuğu
 // (FlowSidebar) Sohbet sekmesinde sökülüyor; olaylar orada kaybolmasın diye
-// toplama App düzeyinde. Kaynaklar: ajan durumu, pano, Değişiklikler yayını ve
-// (Tur 4) ekip köprüsünün "A → B" mesajları.
+// toplama App düzeyinde. Kaynaklar: ajan durumu ve (Tur 4) ekip köprüsünün
+// "A → B" mesajları.
 // Tur 4: alan başına geçmiş ana süreçte kalıcı (flow:load/save/clear); alan ilk
 // görüldüğünde yükleniyor, değişince 1 sn sonra yazılıyor. Yükleme bitmeden
 // yazılmıyor (oturumun ilk olayları eski geçmişi ezmesin).
 // Tur 4: açılış seçim penceresindeki axet-code'a giden mesaj kuyrukta bekliyor;
 // pencere kapanınca KENDİLİĞİNDEN ve TEK KEZ gönderiliyor.
-// AgentStatusProvider ve BoardProvider'ın İÇİNDE çizilmeli.
+// AgentStatusProvider'ın İÇİNDE çizilmeli.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { AXET_SETUP_DETAIL, type AgentStatus } from "../../app-electron/shared/agentTypes";
 import type { AgentSendFailure } from "../../app-electron/shared/agentMessage";
-import type { Board } from "../../app-electron/shared/boardTypes";
-import type { ChangesState } from "../../app-electron/shared/changesTypes";
 import { isLeadAct, type LeadApprovalRequest, type WithRequestId } from "../../app-electron/shared/leadCommands";
 import { useTerminalStore } from "../stores/terminalStoreContext";
 import { useAgentStatuses } from "./agentStatusContext";
-import { useBoards } from "../board/boardContext";
 import { agentName } from "./agentLabels";
 import { isAgentPane } from "./agentView";
 import { pickNotices, type AgentNotice } from "./agentNotices";
 import { autoSetupDetail, paneOpenNotes } from "./flowText";
-import { captureCandidates, captureKey, planCapture, type CaptureInput } from "../../app-electron/shared/memoryCapture";
-import type { MemoryNote } from "../../app-electron/shared/memoryNotes";
 import {
   appendFlow,
-  boardEvents,
-  checkpointEvents,
   mergeHistory,
   statusEvents,
   toStored,
@@ -99,60 +92,13 @@ const SAVE_DEBOUNCE_MS = 1_000;
 /** Pencere kapandıktan sonra motorun sohbet ekranına oturması için kısa bekleme. */
 export const QUEUE_SEND_DELAY_MS = 800;
 
-/** Tur 10: alan başına saatte en çok otomatik not (ekleme + güncelleme). */
-export const CAPTURE_PER_HOUR = 20;
-const CAPTURE_WINDOW_MS = 60 * 60_000;
-
-/**
- * Tur 10 (madde 8): konuşmadan belleğe otomatik yakalama. Kaynak: kullanıcının Akış
- * mesajı ve kesin kaynaktaki biten işin son cevabı. Eklenen/güncellenen not Akış'ta
- * "Belleğe eklendi (geri al)" satırı olarak görünür. Geçmiş yüklenirken çalışmaz.
- */
-export async function captureToMemory(
-  workspaceId: string,
-  input: CaptureInput,
-  api: Partial<Pick<Window["api"], "notesList" | "notesAdd" | "notesUpdate">> | undefined,
-  allow: () => boolean
-): Promise<{ note: MemoryNote; updated: boolean }[]> {
-  const candidates = captureCandidates(input);
-  if (candidates.length === 0 || !api?.notesList || !api.notesAdd || !api.notesUpdate) return [];
-  let notes: MemoryNote[];
-  try {
-    notes = await api.notesList(workspaceId);
-  } catch {
-    return [];
-  }
-  const out: { note: MemoryNote; updated: boolean }[] = [];
-  for (const candidate of candidates) {
-    if (!allow()) break;
-    const plan = planCapture(notes, candidate);
-    if (plan.action === "skip") continue;
-    try {
-      const result =
-        plan.action === "update"
-          ? await api.notesUpdate(workspaceId, plan.id, { title: candidate.title, body: candidate.body ?? "", kind: candidate.kind as MemoryNote["kind"] })
-          : await api.notesAdd(workspaceId, candidate);
-      if (!result.ok) continue;
-      out.push({ note: result.note, updated: plan.action === "update" });
-      notes = [...notes.filter((n) => n.id !== result.note.id), result.note];
-    } catch {
-      // yazılamayan not atlanıyor
-    }
-  }
-  return out;
-}
-
-export function FlowProvider({ children, autoCapture = true }: { children: ReactNode; autoCapture?: boolean }) {
+export function FlowProvider({ children }: { children: ReactNode }) {
   const t = useT();
   const { state } = useTerminalStore();
   const { statuses } = useAgentStatuses();
-  const { boards } = useBoards();
   const [events, setEvents] = useState<FlowEvent[]>([]);
   const [queued, setQueued] = useState<QueuedSend[]>([]);
-  const since = useRef(Date.now());
   const prevStatuses = useRef<Record<string, AgentStatus>>({});
-  const prevBoards = useRef<Record<string, Board>>({});
-  const prevChanges = useRef<Record<string, ChangesState>>({});
   // Bölme → (alan, ad); olay anındaki ad kaydediliyor.
   const panes = useMemo(() => {
     const map = new Map<string, { workspaceId: string; name: string }>();
@@ -164,12 +110,6 @@ export function FlowProvider({ children, autoCapture = true }: { children: React
 
   // Tur 6: bağ kurulamama sebebi ajan başına bir kez; canlı soru/bitti/hata bildirime.
   const notedLinks = useRef(new Set<string>());
-  // Tur 10: otomatik yakalama (ayar kapalıysa yok); alan başına saatlik sınır, oturumda aynı cümle bir kez.
-  const autoCaptureRef = useRef(autoCapture);
-  autoCaptureRef.current = autoCapture;
-  const captureLog = useRef<Record<string, number[]>>({});
-  const capturedKeys = useRef(new Set<string>());
-  const captureRef = useRef<(e: FlowInput) => void>(() => {});
   const seenNotices = useRef(new Set<string>());
   const [notices, setNotices] = useState<AgentNotice[]>([]);
   const [unread, setUnread] = useState(0);
@@ -183,44 +123,9 @@ export function FlowProvider({ children, autoCapture = true }: { children: React
     });
     if (kept.length === 0) return;
     setEvents((list) => appendFlow(list, kept));
-    for (const e of kept) captureRef.current(e);
     const fresh = pickNotices(kept, seenNotices.current);
     if (fresh.length) setNotices((list) => [...list, ...fresh].slice(-20));
   }, []);
-  captureRef.current = (e: FlowInput) => {
-    if (!autoCaptureRef.current || e.kind === "memory") return;
-    const source = e.kind === "message" ? "user" : e.kind === "finished" && e.exact !== false && e.reply ? "agent" : null;
-    if (!source) return;
-    const text = source === "user" ? e.detail : (e.reply ?? "");
-    const key = captureKey(text).slice(0, 200);
-    if (!key || capturedKeys.current.has(key)) return;
-    capturedKeys.current.add(key);
-    const ws = e.workspaceId;
-    const allow = () => {
-      const now = Date.now();
-      const log = (captureLog.current[ws] ?? []).filter((at) => now - at < CAPTURE_WINDOW_MS);
-      captureLog.current[ws] = log;
-      if (log.length >= CAPTURE_PER_HOUR) return false;
-      log.push(now);
-      return true;
-    };
-    const api = typeof window !== "undefined" ? window.api : undefined;
-    void captureToMemory(ws, { source, text, name: e.name, ...(e.paneId ? { paneId: e.paneId } : {}) }, api, allow).then((saved) => {
-      if (saved.length === 0) return;
-      add(
-        saved.map(({ note, updated }) => ({
-          at: Date.now(),
-          workspaceId: ws,
-          kind: "memory" as const,
-          paneId: e.paneId,
-          name: e.name,
-          detail: note.title,
-          noteId: note.id,
-          ...(updated ? { updated: true } : {})
-        }))
-      );
-    });
-  };
   const dropNotices = useCallback((keys: readonly string[]) => setNotices((list) => list.filter((n) => !keys.includes(n.key))), []);
   const addUnread = useCallback((count: number) => setUnread((n) => n + count), []);
   const markRead = useCallback(() => setUnread(0), []);
@@ -237,22 +142,6 @@ export function FlowProvider({ children, autoCapture = true }: { children: React
     add(statusEvents(prevStatuses.current, statuses, panesRef.current, Date.now()));
     prevStatuses.current = statuses;
   }, [statuses, add]);
-
-  useEffect(() => {
-    const nameOf = (paneId: string | null) => (paneId ? panesRef.current.get(paneId)?.name ?? "" : "");
-    const now = Date.now();
-    add(Object.values(boards).flatMap((board) => boardEvents(prevBoards.current[board.workspaceId], board, nameOf, now)));
-    prevBoards.current = boards;
-  }, [boards, add]);
-
-  useEffect(() => {
-    const subscribe = typeof window !== "undefined" ? window.api?.onChangesChanged : undefined;
-    if (!subscribe) return;
-    return subscribe((next) => {
-      add(checkpointEvents(prevChanges.current[next.workspaceId], next, Date.now(), since.current));
-      prevChanges.current = { ...prevChanges.current, [next.workspaceId]: next };
-    });
-  }, [add]);
 
   // Ekip köprüsü: ajandan ajana mesaj/cevap.
   useEffect(() => {

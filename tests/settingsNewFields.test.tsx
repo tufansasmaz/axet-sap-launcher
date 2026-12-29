@@ -72,18 +72,6 @@ describe("Ayarlar — eklenen alanlar", () => {
     expect(screen.getByRole("switch", { name: "Masaüstü bildirimleri" })).toBeTruthy();
   });
 
-  it("ajan bellek özeti Ajanlar ve terminal'de, varsayılan açık, kapatılınca kaydediliyor", async () => {
-    const onSave = mount();
-    fireEvent.click(screen.getByRole("tab", { name: "Ajanlar ve terminal" }));
-    const toggle = screen.getByRole("switch", { name: "Ajan başlarken ekip belleği özeti" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(toggle);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Kaydet" }));
-    });
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ agentMemoryDigest: false }));
-  });
-
   it("Tur 8: axet-code açılış seçimi Ajanlar ve terminal'de; varsayılan açık, araç ve model kaydediliyor", async () => {
     const onSave = mount();
     fireEvent.click(screen.getByRole("tab", { name: "Ajanlar ve terminal" }));

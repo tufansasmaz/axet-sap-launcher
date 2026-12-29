@@ -335,7 +335,6 @@ export interface SavedTerminalPane {
 /** Tur 13: kabukta başlatılan ajanın bölme başına kalıcı kaydı. */
 export interface ShellAgentRecord {
   role: string;
-  memory?: string;
 }
 
 export interface SavedMinimizedPane {
@@ -349,9 +348,8 @@ export interface SavedWorkspaceSap {
   label: string;
 }
 
-/** Ajanlar ekranının görünümü (spec 2026-10-18 gorev-panosu §8, ofis-gorunumu §2, degisiklikler §5, tarayici §2). "panes" varsayılan; kayda yazılmaz. */
-/** "memory": kalıcı bellek görünümü (spec 2026-10-18 ajanlar-ux §5). "overview" (Pano) ve "tools" (Araçlar): Tur 3. */
-export type WorkspaceView = "overview" | "reports" | "panes" | "board" | "office" | "changes" | "files" | "browser" | "memory" | "tools" | "manage";
+/** Ajanlar ekranının görünümü. "panes" varsayılan; kayda yazılmaz. */
+export type WorkspaceView = "overview" | "panes" | "office" | "files" | "tools";
 
 export interface SavedTerminalWorkspace {
   id: string;
@@ -362,12 +360,8 @@ export interface SavedTerminalWorkspace {
   /** Yeni ajanların varsayılan klasörü (spec §3). */
   root?: string;
   sap?: SavedWorkspaceSap;
-  /** Görev panosunun doğrulama komutları; satır başına bir (spec 2026-10-18 gorev-panosu §2). */
-  verify?: string[];
-  /** Ajanlar ekranında son seçilen görünüm; yoksa bölmeler (spec 2026-10-18 gorev-panosu §8, ofis-gorunumu §2). */
+  /** Ajanlar ekranında son seçilen görünüm; yoksa bölmeler. */
   view?: WorkspaceView;
-  /** Tarayıcının son açılan adresi; yalnız http/https, ≤ 2048, kimlik bilgisi yok (spec 2026-10-18 tarayici §2). */
-  browserUrl?: string;
 }
 
 export type AppTheme = "dark" | "light";
@@ -503,9 +497,6 @@ export interface AppConfig {
   // bildirim (toast + Ajanlar rozeti). Masaüstü bildirimi ayrıca
   // chatNotifications ister. `undefined` → `true`.
   agentNotifications?: boolean;
-  // Tur 7: ajanın çıktısındaki yerel adres (localhost, 127.0.0.1, [::1]) ekibin
-  // Tarayıcı görünümünde otomatik açılır. `undefined` → `true`.
-  browserAutoOpen?: boolean;
   // "Yenilikler" penceresinin en son gösterildiği sürüm (İş 2 — 2026-10-17).
   // Boş dizgi: henüz hiç gösterilmedi ya da eski config'den yükseltme →
   // pencere gösterilmez, yalnız mevcut sürüm yazılır. Ayarlar formuna
@@ -516,11 +507,6 @@ export interface AppConfig {
   // Ajanlar ekranında o SAP bağlamına bağlı alanda axet-code ajan bölmesi.
   // "ask": bağlan düğmesi her seferinde menüyü açar. Eksik/bozuksa "chat".
   sapConnectOpen: SapConnectOpen;
-  // Ajan başlangıç satırına ekip belleği özeti eklensin mi (Tur 5,
-  // memoryNotifier.digest). Varsayılan açık; kapatınca yalnız bellek satırı.
-  agentMemoryDigest: boolean;
-  /** Tur 10: konuşmadan (Akış mesajı, biten iş) belleğe otomatik not (varsayılan açık). */
-  memoryAutoCapture: boolean;
   // Tur 7: Lider rolündeki ajan `ntt-team spawn` ile ekibine ajan açabilsin
   // (varsayılan açık); her açılış için Akış'ta onay kartı (varsayılan kapalı);
   // ekip başına lider açımı ajan sınırı (1..8, varsayılan 4).

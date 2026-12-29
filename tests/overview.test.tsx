@@ -13,10 +13,10 @@ import type { TerminalPane, TerminalWorkspace } from "../src/stores/terminalType
 import type { AgentStatus } from "../app-electron/shared/agentTypes";
 import type { FlowEvent } from "../src/agents/flowEvents";
 
-const pane = (id: string, title: string, run: TerminalPane["run"] = { state: "running", ptyId: `t-${id}` }, memory = false): TerminalPane => ({
+const pane = (id: string, title: string, run: TerminalPane["run"] = { state: "running", ptyId: `t-${id}` }): TerminalPane => ({
   id,
   kind: "agent",
-  agent: { engine: "axet-code", role: "", roleKind: "custom", ...(memory ? { memory: `m-${id}` } : {}) },
+  agent: { engine: "axet-code", role: "", roleKind: "custom" },
   cwd: "C:\\p",
   run,
   title
@@ -25,7 +25,7 @@ const pane = (id: string, title: string, run: TerminalPane["run"] = { state: "ru
 const ws = (over: Partial<TerminalWorkspace> = {}): TerminalWorkspace => ({
   id: "w1",
   name: "Satış",
-  panes: [pane("a", "Ayşe", undefined, true), pane("b", "Mehmet"), pane("c", "Ali", { state: "exited", code: 0 } as TerminalPane["run"]), { id: "s", kind: "cmd", cwd: "C:\\p", run: { state: "running", ptyId: "t-s" } } as TerminalPane],
+  panes: [pane("a", "Ayşe"), pane("b", "Mehmet"), pane("c", "Ali", { state: "exited", code: 0 } as TerminalPane["run"]), { id: "s", kind: "cmd", cwd: "C:\\p", run: { state: "running", ptyId: "t-s" } } as TerminalPane],
   focusedPaneId: null,
   maximizedPaneId: null,
   unread: false,
@@ -46,12 +46,10 @@ const events: FlowEvent[] = [
 ];
 
 describe("overviewOf", () => {
-  it("ajan sayıları, sorular, olaylar (yalnız bu ekip, yeniden eskiye), depo ve motorlar", () => {
+  it("ajan sayıları, sorular, olaylar (yalnız bu ekip, yeniden eskiye) ve motorlar", () => {
     const o = overviewOf({
       workspace: ws(),
       statuses,
-      board: null,
-      changes: { workspaceId: "w1", repo: "ok", checkpoints: [], expired: [] },
       events,
       engines: [
         { id: "axet-code", installed: true, blocked: false },
@@ -62,9 +60,7 @@ describe("overviewOf", () => {
     expect(o.agents).toEqual({ total: 3, running: 1, asking: 1, idle: 1, error: 0 });
     expect(o.questions).toBe(1);
     expect(o.events.map((e) => e.id)).toEqual([3, 1]);
-    expect(o.repo).toEqual({ root: "C:\\proje", status: "ok" });
     expect(o.engines).toEqual({ installed: 1, total: 2, known: true });
-    expect(o.tasks.open).toBe(0);
   });
 });
 
@@ -117,23 +113,11 @@ describe("OverviewView (grafikli pano)", () => {
   it("KPI kutuları değer + eğilim çizgisiyle; tıklanınca ilgili görünüm", async () => {
     await draw();
     const kpis = screen.getByRole("list", { name: "Göstergeler" });
-    expect(kpis.querySelectorAll("[data-sparkline]").length).toBe(8);
+    expect(kpis.querySelectorAll("[data-sparkline]").length).toBe(5);
     fireEvent.click(screen.getByRole("button", { name: /^Aktif ajan: 2 \/ 3\./}));
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "office");
-    fireEvent.click(screen.getByRole("button", { name: /^Açık görev: 0\./ }));
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "board");
-    fireEvent.click(screen.getByRole("button", { name: /^İnceleme bekleyen: 0\./ }));
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "changes");
-    for (const [target, name] of [
-      ["changes", "Depo"],
-      ["tools", "Motorlar"],
-      ["memory", "Bellek"],
-      ["board", "Görev ilerlemesi"]
-    ] as const) {
-      fireEvent.click(screen.getByRole("button", { name: `${name} — aç` }));
-      expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", target);
-    }
-    expect(screen.getByText("Git deposu değil")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Motorlar — aç" }));
+    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "tools");
     expect(screen.queryByText("Başka")).toBeNull();
   });
 
@@ -188,10 +172,9 @@ describe("OverviewView (grafikli pano)", () => {
     expect(commands.revealPane).toHaveBeenCalledWith("a");
   });
 
-  it("boş durumlar (en)", async () => {
+  it("İngilizce arayüz render oluyor", async () => {
     await draw("en");
-    expect(screen.getByText("No approved tasks.")).toBeTruthy();
-    expect(screen.getByText("No command verification yet.")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Indicators" })).toBeTruthy();
   });
 });
 

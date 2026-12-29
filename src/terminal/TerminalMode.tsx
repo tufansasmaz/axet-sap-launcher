@@ -1,4 +1,6 @@
-// Ajanlar ekranının orta alanı (spec 2026-10-17 ajan-alani §4; ajanlar-yeniden §2; ajanlar-ux §4): solda dikey görünüm rayı, yanında bölmeler (Terminal), Görevler, Ofis, Değişiklikler, Tarayıcı ya da Bellek. Sekmeler ve ekle düğmeleri üstteki AgentsScreen'de; ekle istekleri `addRequest` ile geliyor. Bütün alanlar HEP takılı: seçili olmayanlar ve öbür görünümlerdeyken bölmeler hidden.
+// Ajanlar ekranının orta alanı: solda dikey görünüm rayı, yanında bölmeler (Terminal),
+// Pano, Ofis, Dosyalar veya Araçlar. Sekmeler ve ekle düğmeleri üstteki AgentsScreen'de;
+// ekle istekleri `addRequest` ile geliyor. Bölmeler HEP takılı: öbür görünümlerde hidden.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useT } from "../i18n";
 import { useTerminalStore } from "../stores/terminalStoreContext";
@@ -18,19 +20,12 @@ import { useAgentStatuses } from "../agents/agentStatusContext";
 import { agentPanes } from "../agents/agentView";
 import AgentsEmptyState from "../agents/AgentsEmptyState";
 import AddAgentDialog from "../agents/AddAgentDialog";
-import BoardView from "../board/BoardView";
 import OfficeView from "../office/OfficeView";
-import ChangesView from "../changes/ChangesView";
 import FilesView from "../agents/FilesView";
-import { ChangesFocusProvider } from "../changes/changesFocus";
-import BrowserView from "../browser/BrowserView";
 import ViewRail from "../agents/ViewRail";
 import { useRailCounts } from "../agents/useRailCounts";
-import MemoryBrain from "../agents/brain/MemoryBrain";
 import OverviewView from "../agents/OverviewView";
-import ReportsView from "../agents/ReportsView";
 import ToolsView from "../agents/ToolsView";
-import ManageView from "../agents/ManageView";
 import type { WorkspaceView } from "../../app-electron/shared/types";
 
 type PaneSplit = { targetPaneId: string; dir: SplitDir };
@@ -48,21 +43,12 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
   // Alan başına son ölçülen bölme kutuları: düğme uzun kenardan bölsün diye (spec 2026-10-14 §3.2).
   const rects = useRef<Record<string, Record<string, Box>>>({});
 
-  // Tarayıcı (spec 2026-10-18 tarayici §2): bir alanda bir kez açılan sayfa
-  // oturum boyunca takılı kalıyor, öbür görünümlerde gizleniyor; geri/ileri
-  // geçmişi görünüm değişince kaybolmasın. Alan kapanınca sökülüyor.
   const splitFor = (w: TerminalWorkspace): PaneSplit | undefined => {
     const target = w.focusedPaneId;
     if (!target || !leafIds(layoutOf(w)).includes(target)) return undefined;
     const box = rects.current[w.id]?.[target];
     return { targetPaneId: target, dir: box && box.width > box.height ? "row" : "column" };
   };
-
-  const [browserOpened, setBrowserOpened] = useState<string[]>([]);
-  const browserActiveId = state.workspaces.find((w) => w.id === state.activeWorkspaceId && w.view === "browser")?.id ?? null;
-  useEffect(() => {
-    if (browserActiveId && !browserOpened.includes(browserActiveId)) setBrowserOpened((prev) => [...prev, browserActiveId]);
-  }, [browserActiveId, browserOpened]);
 
   // Üst şeritten gelen ekle isteği: odaktaki bölmeyi uzun kenarından bölüyor (eski TeamStrip düğmeleri gibi).
   const handledAdd = useRef(0);
@@ -83,8 +69,7 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
   const view: WorkspaceView = active ? workspaceViewOf(active) : "office";
 
   return (
-    <ChangesFocusProvider>
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       {/* "Son düzen" seçimi sol paneldeki Akış başında (FlowSidebar). */}
       <div className="flex min-h-0 flex-1">
         <div className="relative min-h-0 min-w-0 flex-1">
@@ -123,11 +108,6 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
               <MinimizedStrip workspace={w} />
             </div>
           ))}
-          {state.phase === "ready" && active && view === "board" && (
-            <div className="absolute inset-0">
-              <BoardView workspace={active} />
-            </div>
-          )}
           {state.phase === "ready" && active && view === "office" && (
             <div className="absolute inset-0">
               <OfficeView workspace={active} visible={state.visible} onAddAgent={() => setAgentDialog({})} />
@@ -138,24 +118,9 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
               <OverviewView key={active.id} workspace={active} />
             </div>
           )}
-          {state.phase === "ready" && active && view === "reports" && (
-            <div className="absolute inset-0">
-              <ReportsView key={active.id} workspace={active} />
-            </div>
-          )}
           {state.phase === "ready" && active && view === "tools" && (
             <div className="absolute inset-0">
               <ToolsView />
-            </div>
-          )}
-          {state.phase === "ready" && active && view === "manage" && (
-            <div className="absolute inset-0">
-              <ManageView />
-            </div>
-          )}
-          {state.phase === "ready" && active && view === "memory" && (
-            <div className="absolute inset-0">
-              <MemoryBrain key={active.id} workspace={active} />
             </div>
           )}
           {state.phase === "ready" && active && view === "files" && (
@@ -163,22 +128,6 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
               <FilesView key={active.id} workspace={active} visible={state.visible} />
             </div>
           )}
-          {state.phase === "ready" && active && view === "changes" && (
-            <div className="absolute inset-0">
-              <ChangesView key={active.id} workspace={active} />
-            </div>
-          )}
-          {state.phase === "ready" &&
-            state.workspaces
-              .filter((w) => w.id === browserActiveId || browserOpened.includes(w.id))
-              .map((w) => {
-                const shown = w.id === browserActiveId;
-                return (
-                  <div key={`browser-${w.id}`} data-browser={w.id} className={shown ? "absolute inset-0" : "hidden"}>
-                    <BrowserView workspace={w} visible={shown && state.visible} />
-                  </div>
-                );
-              })}
         </div>
       </div>
 
@@ -207,8 +156,7 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
         }}
         onCancel={() => setAgentDialog(null)}
       />
-      </div>
-    </ChangesFocusProvider>
+    </div>
   );
 }
 

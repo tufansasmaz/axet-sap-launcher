@@ -1,11 +1,8 @@
 // Pano grafiklerinin SAF hesapları (2026-10-19). Yeni arka uç verisi yok:
 // zaman serileri kalıcı Akış geçmişinden (2026-10-21: zaman tabanlı kayıt,
-// aralık diskten — useFlowHistory), görev dağılımı panodan, değişiklik özeti
-// Değişiklikler kaydından türetiliyor. Kayıt olay tavanına dayanırsa aralığın
-// başı boş kalabilir — ekran bunu "en eski olay" notuyla söylüyor, uydurmuyor.
+// aralık diskten — useFlowHistory) türetiliyor. Kayıt olay tavanına dayanırsa
+// aralığın başı boş kalabilir — ekran bunu "en eski olay" notuyla söylüyor.
 import type { AgentStatus } from "../../app-electron/shared/agentTypes";
-import { SUBTASK_STATES, type Board, type SubtaskState } from "../../app-electron/shared/boardTypes";
-import type { Checkpoint, FileChange } from "../../app-electron/shared/changesTypes";
 import type { TerminalPane } from "../stores/terminalTypes";
 import type { FlowEvent, FlowKind } from "./flowEvents";
 
@@ -196,90 +193,8 @@ export function occupancy(lanes: readonly Lane[], range: RangeSpec, states: Lane
   });
 }
 
-// ── Görevler ───────────────────────────────────────────────────────────────
-
 export function ratio(part: number, whole: number): number | null {
   return whole > 0 ? part / whole : null;
-}
-
-/** Onaylanmış görevlerin alt görev dağılımı (taslaklar plan, iş değil). */
-export function subtaskFunnel(board: Board | null | undefined): { state: SubtaskState; count: number }[] {
-  const counts = new Map<SubtaskState, number>(SUBTASK_STATES.map((s) => [s, 0]));
-  for (const task of board?.tasks ?? []) {
-    if (task.state === "draft") continue;
-    for (const s of task.subtasks) counts.set(s.state, (counts.get(s.state) ?? 0) + 1);
-  }
-  return SUBTASK_STATES.map((state) => ({ state, count: counts.get(state) ?? 0 }));
-}
-
-/** Komutlu kanıtların başarı oranı; elle onay ayrı sayılıyor (yeşil onay sayılmaz). */
-export function verifyRate(board: Board | null | undefined): { passed: number; failed: number; manual: number; rate: number | null } {
-  let passed = 0;
-  let failed = 0;
-  let manual = 0;
-  for (const task of board?.tasks ?? []) {
-    for (const s of task.subtasks) {
-      if (!s.proof) continue;
-      if (s.proof.kind === "manual") manual += 1;
-      else if (s.proof.ok) passed += 1;
-      else failed += 1;
-    }
-  }
-  return { passed, failed, manual, rate: ratio(passed, passed + failed) };
-}
-
-// ── Değişiklikler ──────────────────────────────────────────────────────────
-
-export interface ChangeSummary {
-  checkpoints: number;
-  files: number;
-  added: number;
-  deleted: number;
-  pending: number;
-  accepted: number;
-  reverted: number;
-  /** Aralığı henüz kapanmamış (istatistiği yok) kayıtlar. */
-  withoutStats: number;
-}
-
-export function changeSummary(checkpoints: readonly Checkpoint[], expired: readonly string[], from: number, to: number): ChangeSummary {
-  const gone = new Set(expired);
-  const out: ChangeSummary = { checkpoints: 0, files: 0, added: 0, deleted: 0, pending: 0, accepted: 0, reverted: 0, withoutStats: 0 };
-  for (const c of checkpoints) {
-    if (gone.has(c.id) || c.createdAt < from || c.createdAt >= to) continue;
-    out.checkpoints += 1;
-    out[c.reviewed] += 1;
-    if (!c.stats) {
-      out.withoutStats += 1;
-      continue;
-    }
-    out.files += c.stats.files;
-    out.added += c.stats.added;
-    out.deleted += c.stats.deleted;
-  }
-  return out;
-}
-
-export interface FileTotal {
-  path: string;
-  added: number;
-  deleted: number;
-  /** Kaç kayıtta değişti. */
-  times: number;
-}
-
-export function topFiles(lists: readonly (readonly FileChange[])[], limit: number): FileTotal[] {
-  const map = new Map<string, FileTotal>();
-  for (const list of lists) {
-    for (const f of list) {
-      const row = map.get(f.path) ?? { path: f.path, added: 0, deleted: 0, times: 0 };
-      row.added += f.added;
-      row.deleted += f.deleted;
-      row.times += 1;
-      map.set(f.path, row);
-    }
-  }
-  return [...map.values()].sort((a, b) => b.added + b.deleted - (a.added + a.deleted) || a.path.localeCompare(b.path)).slice(0, limit);
 }
 
 // ── Ajan tablosu ───────────────────────────────────────────────────────────
@@ -291,8 +206,6 @@ export interface AgentRow {
   lastAt: number | null;
   /** Aralıkta "işini bitirdi" olayları. */
   finished: number;
-  /** Panoda bu ajana atanmış, biten alt görevler (tüm zamanlar). */
-  subtasksDone: number;
   /** Aralıkta sorduğu sorular. */
   asked: number;
 }
@@ -301,7 +214,6 @@ export function agentRows(
   panes: readonly TerminalPane[],
   statuses: Record<string, AgentStatus>,
   events: readonly FlowEvent[],
-  board: Board | null | undefined,
   range: Pick<RangeSpec, "from" | "to">
 ): AgentRow[] {
   return panes.map((pane) => {
@@ -323,8 +235,6 @@ export function agentRows(
       if (e.kind === "finished") finished += 1;
       else if (e.kind === "asked") asked += 1;
     }
-    let subtasksDone = 0;
-    for (const task of board?.tasks ?? []) for (const s of task.subtasks) if (s.paneId === pane.id && s.state === "done") subtasksDone += 1;
-    return { pane, state, lastAt, finished, subtasksDone, asked };
+    return { pane, state, lastAt, finished, asked };
   });
 }

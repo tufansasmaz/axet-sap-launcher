@@ -133,15 +133,12 @@ function defaultConfig(): AppConfig {
     // öğrenir; kapatmak isteyenler Ayarlar'dan kapayabilir.
     chatNotifications: true,
     agentNotifications: true,
-    browserAutoOpen: true,
     // İlk kurulum: mevcut sürümü yaz — "zaten görüldü" anlamına geliyor.
     // Bu sayede fresh install'da yenilikler penceresi açılmaz.
     // Testlerde getVersion mevcut olmayabilir; "" ile güvenli başlangıç.
     whatsNewSeenVersion: typeof app.getVersion === "function" ? app.getVersion() : "",
     // Bugünkü davranış: bağlanınca Sohbet.
     sapConnectOpen: "chat",
-    agentMemoryDigest: true,
-    memoryAutoCapture: true,
     leadTeam: true,
     leadApproval: false,
     leadMaxAgents: LEAD_MAX_DEFAULT,
@@ -249,7 +246,6 @@ export function loadConfig(): AppConfig {
       // Göç: eski config'de alan yoksa → true (varsayılan açık).
       chatNotifications: parsed.chatNotifications === false ? false : fallback.chatNotifications,
       agentNotifications: parsed.agentNotifications === false ? false : fallback.agentNotifications,
-      browserAutoOpen: parsed.browserAutoOpen === false ? false : fallback.browserAutoOpen,
       // Alan eksikse veya string değilse → sentinel "0":
       // "yükseltme, henüz gösterilmedi" — shouldShowWhatsNew bunu yakalar.
       // Alan varsa (eski sürümlerde "" olabilir) doğrudan kullan; "" de
@@ -261,8 +257,6 @@ export function loadConfig(): AppConfig {
       sapConnectOpen: (VALID_SAP_CONNECT_OPEN as readonly string[]).includes(parsed.sapConnectOpen)
         ? parsed.sapConnectOpen
         : fallback.sapConnectOpen,
-      agentMemoryDigest: parsed.agentMemoryDigest === false ? false : fallback.agentMemoryDigest,
-      memoryAutoCapture: parsed.memoryAutoCapture === false ? false : fallback.memoryAutoCapture,
       leadTeam: parsed.leadTeam === false ? false : fallback.leadTeam,
       leadApproval: parsed.leadApproval === true,
       leadMaxAgents: normalizeLeadMax(parsed.leadMaxAgents),

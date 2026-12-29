@@ -196,14 +196,6 @@ describe("Akış — ekip ve olaylar", () => {
     expect(commands.revealPane).toHaveBeenCalledWith("a");
   });
 
-  it("bellek kapalı ajanda 'Belleği etkinleştir'; bitmiş ajanda 'Yeniden başlat'", () => {
-    const { commands } = setup([ws("w1", [pane("a", { run: { state: "exited", ptyId: "t", code: 0 } })])]);
-    fireEvent.click(screen.getByRole("button", { name: "Belleği etkinleştir" }));
-    expect(commands.enablePaneMemory).toHaveBeenCalledWith("a");
-    fireEvent.click(screen.getByRole("button", { name: "Yeniden başlat" }));
-    expect(commands.restartPane).toHaveBeenCalledWith("a");
-  });
-
   it("olaylar: yalnız seçili ekibinkiler, metinleriyle; boşsa 'Henüz olay yok'", () => {
     const ev = (id: number, workspaceId: string, kind: FlowEvent["kind"], detail = ""): FlowEvent => ({ id, at: 0, workspaceId, kind, paneId: "a", name: "Ayşe", detail });
     setup([ws("w1", [pane("a")]), ws("w2", [])], {}, {
@@ -377,23 +369,6 @@ describe("Akış — ajan satırı (eski ekip kartı)", () => {
     expect(commands.restartPane).toHaveBeenCalledWith("y");
   });
 
-  it("bellek kapalı: 'Belleği etkinleştir' komutu, pencere yok, bölme öne gelmiyor", () => {
-    const commands = setupRow([pane("x")]);
-    fireEvent.click(screen.getByRole("button", { name: "Belleği etkinleştir" }));
-    expect(commands.enablePaneMemory).toHaveBeenCalledWith("x");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(commands.revealPane).not.toHaveBeenCalled();
-  });
-
-  it("bellek açık: 'Belleği aç' bellek penceresini açıyor", async () => {
-    const memoryRead = vi.fn(async () => ({ ok: true, rel: ".ntt-studio/bellek/ayse.md", content: "# Ayşe", stamp: "a".repeat(64), notice: "sent" }));
-    (window as unknown as { api: Record<string, unknown> }).api.memoryRead = memoryRead;
-    setupRow([pane("x", { title: "Ayşe", agent: { engine: "claude", role: "Test", roleKind: "preset", memory: "ayse" } })]);
-    fireEvent.click(screen.getByRole("button", { name: "Belleği aç" }));
-    await flush();
-    expect(memoryRead).toHaveBeenCalledWith("w1", "x");
-    expect(screen.getByRole("dialog", { name: "Ayşe — kalıcı bellek" })).toBeTruthy();
-  });
 });
 
 describe("Akış — görünüm seçimi", () => {
@@ -416,17 +391,6 @@ describe("Akış — ajanın cevabı ve düzen", () => {
     expect(screen.queryByRole("button", { name: "Devamını göster" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Terminalde aç" }));
     expect(commands.revealPane).toHaveBeenCalledWith("a");
-  });
-
-  it("Tur 5: 'Belleğe ekle' cevabı ekip belleğine olgu notu olarak ekliyor, sonra 'Belleğe eklendi'", async () => {
-    const notesAdd = vi.fn(async (_w: string, input: { title: string }) => ({ ok: true, note: { id: "n-abcd1", ...input } }));
-    (window as unknown as { api: Record<string, unknown> }).api.notesAdd = notesAdd;
-    setup([ws("w1", [pane("a", { title: "Ayşe" })])], {}, { events: [fin(1, { exact: true, reply: "Fiyat kuruş olarak saklanır.\nAyrıntı" })] });
-    fireEvent.click(screen.getByRole("button", { name: "Belleğe ekle" }));
-    await flush();
-    expect(notesAdd).toHaveBeenCalledWith("w1", expect.objectContaining({ title: "Fiyat kuruş olarak saklanır.", kind: "olgu", owner: "", source: { type: "flow", name: "Ayşe", ref: "1" } }));
-    expect(screen.getByRole("status").textContent).toBe("Belleğe eklendi");
-    delete (window as unknown as { api: Record<string, unknown> }).api.notesAdd;
   });
 
   it("uzun cevap dört satıra kırpılı; 'Devamını göster' açıyor, 'Daha az göster' kapatıyor", () => {
@@ -468,14 +432,6 @@ describe("Akış — ajanın cevabı ve düzen", () => {
     expect(row.className).not.toContain("flex-col");
     expect(row.querySelector("[data-chip]")?.textContent).toContain("Çalışıyor");
     expect((row.querySelector("[data-engine-note]") ?? row.querySelector(".sr-only"))?.className).toContain("sr-only");
-  });
-
-  it("bellek düğmesi satırın üstüne gelince/odakta beliriyor (gizli ama erişilebilir)", () => {
-    setup([ws("w1", [pane("a")])]);
-    const memory = screen.getByRole("button", { name: "Belleği etkinleştir" });
-    expect(memory.className).toContain("opacity-0");
-    expect(memory.className).toContain("group-hover:opacity-100");
-    expect(memory.className).toContain("focus-visible:opacity-100");
   });
 
   it("ekip başlığı: ad, kaç ajan çalışıyor ve soru soruyor", () => {
@@ -532,11 +488,6 @@ describe("Akış — mesaj kutusu (Tur 3)", () => {
     expect(screen.getByRole("button", { name: "Gönder" }).textContent).toBe("");
   });
 
-  it("başlıktaki bellek düğmesi Bellek görünümünü açıyor", () => {
-    const { commands } = setup([ws("w1", [pane("a", { title: "Ayşe" })])]);
-    fireEvent.click(screen.getByRole("button", { name: "Kalıcı bellek" }));
-    expect(commands.setWorkspaceView).toHaveBeenCalledWith("w1", "memory");
-  });
 });
 
 // Tur 4: ajandan ajana kart, kuyruk kartı, açılış seçimindeki ajana mesaj, geçmişi temizle.

@@ -9,7 +9,6 @@
 // okunamayan dosya boş geçmiş, yazılamayan false.
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isBoardId } from "../shared/boardCommands";
 import {
   FLOW_HISTORY_MAX,
   FLOW_STORE_BYTES,
@@ -31,8 +30,10 @@ export const scrubFlowText = (text: string): string => {
   }
 };
 
+const VALID_WS_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
+
 function fileOf(dir: string, workspaceId: unknown): string | null {
-  return isBoardId(workspaceId) ? path.join(dir, `${workspaceId}.json`) : null;
+  return typeof workspaceId === "string" && VALID_WS_ID.test(workspaceId) ? path.join(dir, `${workspaceId}.json`) : null;
 }
 
 function readText(file: string): string | null {

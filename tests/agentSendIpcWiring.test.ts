@@ -23,6 +23,5 @@ describe("agents:send", () => {
   it("istem Görev Panosu'nun yolundan; alan yalnız config'ten; ajan izleyiciden", () => {
     expect(main).toMatch(/createAgentSender\(\{[\s\S]{0,600}sendPrompt: \(paneId, text, onSettled\) => agentMonitor\.sendPrompt\(paneId, text, onSettled\)/);
     expect(main).toMatch(/createAgentSender\(\{\s*workspace: \(id\) => loadConfig\(\)\.terminalWorkspaces\.some\(\(w\) => w\.id === id\)/);
-    expect(main).toMatch(/createAgentSender\(\{[\s\S]{0,300}a\.reg\.paneId === paneId && a\.reg\.workspaceId === workspaceId/);
   });
 });

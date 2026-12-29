@@ -1,11 +1,8 @@
 // Pano — ekibin kontrol paneli (Tur 3; grafikli sürüm 2026-10-19). Yalnız
-// mevcut kaynaklar: ajan durumları, görev panosu, Değişiklikler kaydı, kalıcı
-// Akış geçmişi (overview.ts + dashboard.ts). Üstte eğilim çizgili göstergeler,
-// altında etkinlik yoğunluğu, ajan durum şeridi, görev ilerlemesi, ajan
-// karşılaştırması, değişiklikler, sağlık ve son olaylar. Her kartın bir
-// tablo/metin karşılığı var; tıklanınca ilgili görünüme gidiyor. Grafik
-// renkleri --viz-* (dataviz doğrulamalı), durumlar --status-*; lime yalnız
-// seçimde (aralık seçici).
+// mevcut kaynaklar: ajan durumları, kalıcı Akış geçmişi (overview.ts +
+// dashboard.ts). Üstte eğilim çizgili göstergeler, altında etkinlik yoğunluğu,
+// ajan durum şeridi, ajan karşılaştırması ve son olaylar. Grafik renkleri
+// --viz-* (dataviz doğrulamalı), durumlar --status-*; lime yalnız seçimde.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { useLanguage, useT, type TranslateFn } from "../i18n";
@@ -13,28 +10,20 @@ import type { TranslationKey } from "../i18n/tr";
 import { useTerminalStore } from "../stores/terminalStoreContext";
 import type { TerminalWorkspace } from "../stores/terminalTypes";
 import type { WorkspaceView } from "../../app-electron/shared/types";
-import type { FileChange } from "../../app-electron/shared/changesTypes";
-import { useBoards } from "../board/boardContext";
-import { SUBTASK_STATE_KEY } from "../board/boardDisplay";
 import { ENGINE_LABEL, agentName } from "./agentLabels";
 import { useAgentStatuses } from "./agentStatusContext";
 import { agentPanes, TONE_DOT } from "./agentView";
-import { BarList, Legend, LaneChart, Sparkline, StackedColumns, type Column, type Series } from "./charts";
+import { Legend, LaneChart, Sparkline, StackedColumns, type Column, type Series } from "./charts";
 import {
   EVENT_GROUPS,
   RANGE_KEYS,
   agentRows,
-  changeSummary,
   eventHistogram,
   groupOf,
   occupancy,
   rangeSpec,
-  seriesPerBucket,
   startOfToday,
-  subtaskFunnel,
   timelines,
-  topFiles,
-  verifyRate,
   type EventGroup,
   type LaneState,
   type RangeKey,
@@ -45,8 +34,15 @@ import { FLOW_STORE_MAX } from "../../app-electron/shared/flowHistory";
 import { useFlowHistory } from "./useFlowHistory";
 import { flowBody } from "./flowText";
 import { overviewOf } from "./overview";
-import { REPO_WARNING } from "./RepoChip";
-import { useWorkspaceChanges } from "./useRailCounts";
+
+function useNow(stepMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), stepMs);
+    return () => clearInterval(timer);
+  }, [stepMs]);
+  return now;
+}
 
 const RANGE_LABEL: Record<RangeKey, TranslationKey> = { "1h": "dash.range1h", "24h": "dash.range24h", "7d": "dash.range7d" };
 const GROUP_LABEL: Record<EventGroup, TranslationKey> = {
@@ -83,23 +79,7 @@ const ROW_STATE: Record<"running" | "asking" | "error" | "idle" | "stopped", Tra
   idle: "agents.stateIdle",
   stopped: "dash.stateStopped"
 };
-const FUNNEL_COLOR: Partial<Record<string, string>> = {
-  done: "var(--status-success-text)",
-  failed: "var(--status-danger-solid)",
-  asking: "var(--status-warning-text)"
-};
-/** Değişiklik özetinde dosya listesi için en çok bu kadar kayıt okunuyor. */
-const TOP_FILE_RECORDS = 8;
 const RECENT_EVENTS = 8;
-
-function useNow(stepMs = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), stepMs);
-    return () => clearInterval(timer);
-  }, [stepMs]);
-  return now;
-}
 
 function formatters(language: string, range: RangeSpec) {
   const hm = (at: number) => new Date(at).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
@@ -193,7 +173,6 @@ function KpiTile({ kpi, workspaceId, t }: { kpi: Kpi; workspaceId: string; t: Tr
   const sum = kpi.spark.reduce((a, b) => a + b, 0);
   const trend = t("dash.trend", { what: t(kpi.what), sum, last: kpi.spark.at(-1) ?? 0, max: Math.max(0, ...kpi.spark) });
   const value = kpi.of !== undefined ? `${kpi.value} ${t("dash.kpiOf", { total: kpi.of })}` : String(kpi.value);
-  const view = t(`overview.${kpi.target === "board" ? "tasks" : kpi.target === "changes" ? "changes" : "team"}` as TranslationKey);
   const alert = kpi.tone && kpi.value > 0;
   return (
     <li className="min-w-0">
@@ -201,7 +180,7 @@ function KpiTile({ kpi, workspaceId, t }: { kpi: Kpi; workspaceId: string; t: Tr
         type="button"
         data-kpi={kpi.key}
         title={t(kpi.what)}
-        aria-label={t("dash.kpiAria", { label: t(kpi.label), value, trend, view })}
+        aria-label={t("dash.kpiAria", { label: t(kpi.label), value, trend, view: "" })}
         onClick={() => commands.setWorkspaceView(workspaceId, kpi.target)}
         className="flex h-full w-full min-w-0 flex-col gap-1 rounded-lg border border-line bg-card p-3 text-left transition-colors hover:border-line-strong hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
       >
@@ -226,16 +205,13 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
   const language = useLanguage();
   const { commands } = useTerminalStore();
   const { statuses, engines } = useAgentStatuses();
-  const { boards } = useBoards();
   const { events: allEvents } = useFlow();
-  const changes = useWorkspaceChanges(workspace.id, workspace.root ?? "");
   const now = useNow();
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
   const [tables, setTables] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setTables((prev) => ({ ...prev, [key]: !prev[key] }));
 
-  const board = boards[workspace.id];
-  const o = overviewOf({ workspace, statuses, board, changes, events: allEvents, engines });
+  const o = overviewOf({ workspace, statuses, events: allEvents, engines });
   const range = useMemo(() => rangeSpec(rangeKey, now), [rangeKey, now]);
   // 2026-10-21: bellekteki liste 500'de; aralığın eski kısmı kalıcı kayıttan.
   const history = useFlowHistory(workspace.id, range.from);
@@ -243,18 +219,10 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
   const fmt = formatters(language, range);
   const rangeName = t(RANGE_LABEL[rangeKey]);
   const panes = agentPanes(workspace);
-  const memoryOn = panes.filter((p) => p.agent?.memory).length;
-  const repoWarning = o.repo.root ? REPO_WARNING[o.repo.status] : undefined;
 
   const histogram = useMemo(() => eventHistogram(events, range), [events, range]);
   const lanes = useMemo(() => timelines(events, range, now), [events, range, now]);
-  const checkpoints = changes?.checkpoints ?? [];
-  const expired = changes?.expired ?? [];
-  const summary = changeSummary(checkpoints, expired, range.from, range.to);
-  const funnel = subtaskFunnel(board);
-  const funnelTotal = funnel.reduce((s, f) => s + f.count, 0);
-  const verify = verifyRate(board);
-  const rows = agentRows(panes, statuses, events, board, range);
+  const rows = agentRows(panes, statuses, events, range);
   const today = events.filter((e) => e.at >= startOfToday(now)).length;
   const oldest = history.oldest;
   const capped = history.full && oldest !== undefined && oldest > range.from;
@@ -264,19 +232,6 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
     { key: "running", label: "dash.kpiRunning", value: o.agents.running, spark: occupancy(lanes, range, "running"), what: "dash.sparkRunning", target: "office" },
     { key: "asking", label: "dash.kpiAsking", value: o.questions, spark: occupancy(lanes, range, "asking"), what: "dash.sparkAsking", target: "office", tone: "warning" },
     { key: "error", label: "dash.kpiError", value: o.agents.error, spark: occupancy(lanes, range, "error"), what: "dash.sparkError", target: "office", tone: "danger" },
-    { key: "open", label: "dash.kpiOpen", value: o.tasks.open, spark: seriesPerBucket(events, range, (e) => e.kind === "assigned"), what: "dash.sparkOpen", target: "board" },
-    { key: "done", label: "dash.kpiDone", value: o.tasks.done, spark: seriesPerBucket(events, range, (e) => e.kind === "verified"), what: "dash.sparkDone", target: "board" },
-    {
-      key: "review",
-      label: "dash.kpiReview",
-      value: o.changes.pending,
-      spark: seriesPerBucket(
-        checkpoints.map((c) => ({ at: c.createdAt })),
-        range
-      ),
-      what: "dash.sparkReview",
-      target: "changes"
-    },
     { key: "today", label: "dash.kpiToday", value: today, spark: histogram.map((b) => b.total), what: "dash.sparkToday", target: "office" }
   ];
 
@@ -289,35 +244,9 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
   const laneRows = lanes.map((lane) => ({
     key: lane.key,
     name: lane.name,
-    segments: lane.segments.map((s) => ({ ...s, label: t("dash.laneSegment", { name: lane.name, state: t(LANE_LABEL[s.state]), from: fmt.hm(s.start), to: fmt.hm(s.end) }) }))
+    segments: lane.segments.map((s) => ({ ...s, label: t("dash.laneSegment", { name: lane.name, state: t(LANE_LABEL[s.state as LaneState]), from: fmt.hm(s.start), to: fmt.hm(s.end) }) }))
   }));
   const paneIds = new Set(panes.map((p) => p.id));
-
-  // En çok değişen dosyalar: aralıktaki son kayıtların dosya listeleri (ana süreçten, bir kez).
-  const recordIds = checkpoints
-    .filter((c) => !expired.includes(c.id) && c.createdAt >= range.from && c.createdAt < range.to)
-    .slice(-TOP_FILE_RECORDS)
-    .map((c) => c.id);
-  const recordKey = changes?.repo === "ok" ? recordIds.join(",") : "";
-  const [fileLists, setFileLists] = useState<FileChange[][]>([]);
-  useEffect(() => {
-    const ids = recordKey ? recordKey.split(",") : [];
-    const api = window.api as Partial<typeof window.api> | undefined;
-    if (ids.length === 0 || typeof api?.changesRange !== "function") {
-      setFileLists([]);
-      return;
-    }
-    let alive = true;
-    Promise.all(ids.map((id) => api.changesRange!(workspace.id, id).catch(() => null))).then((results) => {
-      if (!alive) return;
-      setFileLists(results.flatMap((r) => (r && r.ok ? [r.files] : [])));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [recordKey, workspace.id]);
-  const top = topFiles(fileLists, 6);
-  const topMax = Math.max(1, ...top.map((f) => f.added + f.deleted));
 
   const recent = events.slice(-RECENT_EVENTS).reverse();
 
@@ -347,7 +276,7 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
           </div>
         </header>
 
-        <ul aria-label={t("dash.kpis")} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <ul aria-label={t("dash.kpis")} className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {kpis.map((kpi) => (
             <KpiTile key={kpi.key} kpi={kpi} workspaceId={workspace.id} t={t} />
           ))}
@@ -403,16 +332,11 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
           </Card>
 
           <Card title={t("dash.health")} workspaceId={workspace.id}>
-            <HealthRow name={t("overview.repo")} target="changes" workspaceId={workspace.id}>
-              {o.repo.root ? (
-                <>
-                  <span title={o.repo.root} className="block truncate font-mono text-2xs text-slate-300">
-                    {o.repo.root}
-                  </span>
-                  <span className={`text-2xs ${repoWarning ? "text-[var(--status-warning-text)]" : "text-slate-500"}`}>
-                    {repoWarning ? t(repoWarning) : o.repo.status === "ok" ? t("overview.repoOk") : t("overview.repoUnknown")}
-                  </span>
-                </>
+            <HealthRow name={t("overview.repo")} workspaceId={workspace.id}>
+              {workspace.root ? (
+                <span title={workspace.root} className="block truncate font-mono text-2xs text-slate-300">
+                  {workspace.root}
+                </span>
               ) : (
                 <span className="text-2xs text-slate-400">{t("overview.repoNone")}</span>
               )}
@@ -420,11 +344,6 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
             <HealthRow name={t("overview.engines")} target="tools" workspaceId={workspace.id}>
               <span className="text-2xs text-slate-400">
                 {o.engines.known ? `${o.engines.installed}/${o.engines.total} ${t("overview.enginesInstalled")}` : t("overview.enginesUnknown")}
-              </span>
-            </HealthRow>
-            <HealthRow name={t("overview.memory")} target="memory" workspaceId={workspace.id}>
-              <span className="text-2xs text-slate-400">
-                {memoryOn}/{o.agents.total} {t("overview.memoryOn")}
               </span>
             </HealthRow>
             <HealthRow name={t("dash.history")} workspaceId={workspace.id}>
@@ -495,50 +414,12 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
             )}
           </Card>
 
-          <Card title={t("dash.tasks")} workspaceId={workspace.id} target="board">
-            {funnelTotal === 0 ? (
-              <Empty>{t("dash.tasksEmpty")}</Empty>
-            ) : (
-              <>
-                <p className="text-2xs text-slate-400">{t("dash.funnelSummary", { total: funnelTotal, done: funnel.find((f) => f.state === "done")?.count ?? 0 })}</p>
-                <BarList
-                  label={t("dash.tasks")}
-                  rows={funnel.map((f) => ({ key: f.state, label: t(SUBTASK_STATE_KEY[f.state]), count: f.count, color: FUNNEL_COLOR[f.state] ?? "var(--viz-1)" }))}
-                />
-              </>
-            )}
-            <div className="mt-1 border-t border-line pt-2">
-              <span className="text-2xs text-slate-400">{t("dash.verify")}</span>
-              {verify.rate === null ? (
-                <p className="text-2xs text-slate-500">{t("dash.verifyNone")}</p>
-              ) : (
-                <>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-medium text-slate-100">{Math.round(verify.rate * 100)}%</span>
-                    <span className="text-2xs text-slate-500">{t("dash.verifyDetail", { passed: verify.passed, failed: verify.failed, manual: verify.manual })}</span>
-                  </div>
-                  <div
-                    role="meter"
-                    aria-label={t("dash.verify")}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(verify.rate * 100)}
-                    className="flex h-2 gap-0.5 overflow-hidden rounded-full"
-                  >
-                    {verify.passed > 0 && <span className="rounded-full bg-[var(--status-success-text)]" style={{ flex: verify.passed }} />}
-                    {verify.failed > 0 && <span className="rounded-full bg-[var(--status-danger-solid)]" style={{ flex: verify.failed }} />}
-                  </div>
-                </>
-              )}
-            </div>
-          </Card>
-
           <Card title={t("dash.agents")} workspaceId={workspace.id} target="office" className="lg:col-span-3">
             {rows.length === 0 ? (
               <Empty>{t("dash.agentsEmpty")}</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table aria-label={t("dash.agents")} className="w-full min-w-[560px] text-2xs">
+                <table aria-label={t("dash.agents")} className="w-full min-w-[480px] text-2xs">
                   <thead>
                     <tr>
                       <th className={TH}>{t("dash.colAgent")}</th>
@@ -578,9 +459,7 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
                             </span>
                           </td>
                           <td className={`${TD} tabular-nums`}>{row.lastAt ? fmt.when(row.lastAt) : "—"}</td>
-                          <td className={NUM}>
-                            {row.finished} · {row.subtasksDone}
-                          </td>
+                          <td className={NUM}>{row.finished}</td>
                           <td className={NUM}>{row.asked}</td>
                         </tr>
                       );
@@ -588,58 +467,6 @@ export default function OverviewView({ workspace }: { workspace: TerminalWorkspa
                   </tbody>
                 </table>
               </div>
-            )}
-          </Card>
-
-          <Card title={t("dash.changes")} workspaceId={workspace.id} target="changes" className="lg:col-span-2">
-            {summary.checkpoints === 0 ? (
-              <Empty>{t("dash.changesEmpty")}</Empty>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  <span className="text-sm text-slate-100">{t("dash.changesSummary", { checkpoints: summary.checkpoints, files: summary.files })}</span>
-                  <span className="font-mono text-xs tabular-nums">
-                    <span className="text-[var(--status-success-text)]">+{summary.added}</span>{" "}
-                    <span className="text-[var(--status-danger-text)]">-{summary.deleted}</span>
-                  </span>
-                  <span className="text-2xs text-slate-400">
-                    {summary.pending} {t("dash.reviewPending")} · {summary.accepted} {t("dash.reviewAccepted")} · {summary.reverted} {t("dash.reviewReverted")}
-                  </span>
-                </div>
-                {summary.withoutStats > 0 && <p className="text-2xs text-slate-500">{t("dash.withoutStats", { count: summary.withoutStats })}</p>}
-                <span className="mt-1 text-2xs text-slate-400">{t("dash.topFiles")}</span>
-                {top.length === 0 ? (
-                  <p className="text-2xs text-slate-500">{t("dash.topFilesNone")}</p>
-                ) : (
-                  <table aria-label={t("dash.topFiles")} className="w-full text-2xs">
-                    <thead className="sr-only">
-                      <tr>
-                        <th>{t("dash.colFile")}</th>
-                        <th>{t("dash.colAdded")}</th>
-                        <th>{t("dash.colDeleted")}</th>
-                        <th>{t("dash.colTimes")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {top.map((f) => (
-                        <tr key={f.path}>
-                          <td className="max-w-0 truncate py-0.5 pr-2 font-mono text-slate-300" title={f.path}>
-                            {f.path}
-                          </td>
-                          <td className="w-24 py-0.5" aria-hidden="true">
-                            <span className="flex h-1.5 gap-0.5">
-                              {f.added > 0 && <span className="rounded-full bg-[var(--status-success-text)]" style={{ width: `${(f.added / topMax) * 100}%` }} />}
-                              {f.deleted > 0 && <span className="rounded-full bg-[var(--status-danger-solid)]" style={{ width: `${(f.deleted / topMax) * 100}%` }} />}
-                            </span>
-                          </td>
-                          <td className="w-12 py-0.5 text-right font-mono tabular-nums text-[var(--status-success-text)]">+{f.added}</td>
-                          <td className="w-12 py-0.5 text-right font-mono tabular-nums text-[var(--status-danger-text)]">-{f.deleted}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </>
             )}
           </Card>
 

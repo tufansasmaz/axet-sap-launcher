@@ -1,22 +1,7 @@
 import type { AxetUpdateInfo } from "../app-electron/shared/types";
 import type { AdtCapabilities } from "../app-electron/shared/adtCapabilities";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../app-electron/shared/agentTypes";
-import type { Board } from "../app-electron/shared/boardTypes";
-import type { BoardCommand, BoardCommandResult } from "../app-electron/shared/boardCommands";
-import type {
-  ChangesCommandResult,
-  ChangesState,
-  DiffResult,
-  PrepareRevertResult,
-  RangeResult,
-  RevertResult,
-  SnapshotResult
-} from "../app-electron/shared/changesTypes";
-import type { BrowserSendResult, BrowserShortcut } from "../app-electron/shared/browserLogic";
 import type { AgentSendResult } from "../app-electron/shared/agentMessage";
-import type { MemoryReadResult, MemoryWriteResult } from "../app-electron/shared/memoryLogic";
-import type { MemoryNote, NoteInput, NotePatch, NoteResult } from "../app-electron/shared/memoryNotes";
-import type { MemoryRules } from "../app-electron/shared/memoryRules";
 import type {
   ActiveContext,
   ActiveGuiContext,
@@ -182,36 +167,12 @@ export interface AxetApi {
   agentRetryCancel: (paneId: string) => Promise<boolean>;
   agentSnapshot: () => Promise<AgentStatusEvent[]>;
   onAgentStatus: (callback: (event: AgentStatusEvent) => void) => () => void;
-  boardGet: (workspaceId: string) => Promise<Board | null>;
-  boardCommand: (workspaceId: string, command: BoardCommand) => Promise<BoardCommandResult>;
-  boardDropWorkspace: (workspaceId: string) => Promise<void>;
-  onBoardChanged: (callback: (board: Board) => void) => () => void;
-  onBoardOpen: (callback: (workspaceId: string) => void) => () => void;
-  changesState: (workspaceId: string) => Promise<ChangesState | null>;
-  changesLive: (workspaceId: string) => Promise<RangeResult>;
-  changesRange: (workspaceId: string, checkpointId: string) => Promise<RangeResult>;
-  changesDiff: (workspaceId: string, checkpointId: string, path: string) => Promise<DiffResult>;
-  changesCheckpoint: (workspaceId: string) => Promise<SnapshotResult>;
-  changesAccept: (workspaceId: string, checkpointId: string) => Promise<ChangesCommandResult>;
-  changesPrepareRevert: (workspaceId: string, checkpointId: string) => Promise<PrepareRevertResult>;
-  changesRevert: (workspaceId: string, checkpointId: string, paths: string[]) => Promise<RevertResult>;
-  changesInitRepo: (workspaceId: string) => Promise<ChangesCommandResult>;
   changesOpenRoot: (workspaceId: string) => Promise<boolean>;
   agentsFilesRoot: (workspaceId: string) => Promise<string | null>;
-  onChangesChanged: (callback: (state: ChangesState) => void) => () => void;
   flowLoad: (workspaceId: string) => Promise<StoredFlowEvent[]>;
   flowSave: (workspaceId: string, events: StoredFlowEvent[]) => Promise<boolean>;
-  /** 2026-10-21: Pano/Raporlar için kalıcı kayıttan aralık. */
-  flowRange?: (workspaceId: string, from: number, to?: number) => Promise<FlowRange>;
+  flowRange: (workspaceId: string, from: number, to?: number) => Promise<FlowRange>;
   flowClear: (workspaceId: string) => Promise<boolean>;
-  notesList: (workspaceId: string) => Promise<MemoryNote[]>;
-  notesAdd: (workspaceId: string, input: NoteInput) => Promise<NoteResult>;
-  notesUpdate: (workspaceId: string, id: string, patch: NotePatch, expectedUpdated?: number) => Promise<NoteResult>;
-  notesRemove: (workspaceId: string, id: string) => Promise<boolean>;
-  /** Tur 13: Kimlik ve kurallar. */
-  rulesGet?: (workspaceId: string) => Promise<MemoryRules>;
-  rulesSet?: (workspaceId: string, rules: MemoryRules) => Promise<"ok" | "invalid" | "tooLarge" | "writeFailed">;
-  onNotesChanged: (callback: (workspaceId: string) => void) => () => void;
   onAgentAutoSetup: (callback: (event: AgentAutoSetupEvent) => void) => () => void;
   onShellAgentLaunch: (callback: (event: ShellAgentLaunchEvent) => void) => () => void;
   onTeamRelay: (callback: (event: TeamRelayMessage) => void) => () => void;
@@ -219,13 +180,6 @@ export interface AxetApi {
   onTeamClose: (callback: (req: WithRequestId<LeadCloseRequest>) => void) => () => void;
   onTeamApproval: (callback: (req: WithRequestId<LeadApprovalRequest>) => void) => () => void;
   teamReply: (requestId: string, value: unknown) => Promise<void>;
-  browserSend: (workspaceId: string, paneId: string, webContentsId: number, withScreenshot: boolean) => Promise<BrowserSendResult>;
-  onBrowserDownloadBlocked: (callback: (webContentsId: number | null) => void) => () => void;
-  onBrowserShortcut: (callback: (webContentsId: number, action: BrowserShortcut) => void) => () => void;
-  memoryRead: (workspaceId: string, paneId: string) => Promise<MemoryReadResult>;
-  memoryWrite: (workspaceId: string, paneId: string, content: string, stamp: string) => Promise<MemoryWriteResult>;
-  memoryReveal: (workspaceId: string, paneId: string) => Promise<boolean>;
-  memoryRenotify: (workspaceId: string, paneId: string) => Promise<boolean>;
   onAgentOpen: (callback: (paneId: string) => void) => () => void;
   onTerminalData: (callback: (id: string, data: string) => void) => () => void;
   onTerminalExit: (callback: (id: string, exitCode: number) => void) => () => void;
@@ -352,8 +306,6 @@ export interface AxetApi {
   flowsSendTestRequest: (payload: FlowTestRequestPayload) => Promise<FlowTestRequestResult>;
   flowsSaveJson: (jsonText: string) => Promise<FlowJsonFileResult>;
   flowsOpenJson: () => Promise<FlowJsonFileResult>;
-  /** Raporlar ekranı: Markdown metnini kaydet diyaloğuyla yazar. */
-  reportsSaveMarkdown: (text: string, suggestedName: string) => Promise<FlowJsonFileResult>;
   flowsExportDebugLog: (jsonText: string) => Promise<FlowJsonFileResult>;
   onFlowsRuntimeDebug: (callback: (entry: FlowJsonValue) => void) => () => void;
   onFlowsRuntimeStatus: (callback: (status: FlowJsonValue) => void) => () => void;

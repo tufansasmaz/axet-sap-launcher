@@ -14,8 +14,6 @@ export interface NewAgentInput {
   name: string;
   color?: TerminalPaneColor;
   cwd: string;
-  /** Kalıcı bellek (spec 2026-10-18 ajan-bellegi §4); anahtar indirgeyicide. */
-  memory?: boolean;
 }
 
 export interface TerminalCommands {
@@ -48,16 +46,10 @@ export interface TerminalCommands {
   setPaneColor: (paneId: string, color: TerminalPaneColor) => void;
   /** `null` varsayılana döndürür. */
   setPaneFontSize: (paneId: string, fontSize: number | null) => void;
-  /** Görev panosunun doğrulama komutları (spec 2026-10-18 gorev-panosu §2). */
-  setWorkspaceVerify: (id: string, verify: string[]) => void;
   /** Ajanlar ekranında Bölmeler | Pano | Ofis (spec 2026-10-18 gorev-panosu §8, ofis-gorunumu §2). */
   setWorkspaceView: (id: string, view: WorkspaceView) => void;
-  /** Tarayıcının son adresi (spec 2026-10-18 tarayici §2); geçersizse yok sayılır. */
-  setWorkspaceBrowserUrl: (id: string, url: string) => void;
-  /** Ajanın kalıcı belleğini açar (spec 2026-10-18 ajan-bellegi §4); anahtar addan türetilir. */
-  enablePaneMemory: (paneId: string) => void;
-  /** Tur 13: kabuk bölmesine rol ve bellek (bölme kabuk kalır; kayıt kalıcı). */
-  setShellAgent: (paneId: string, role: string, memory: boolean) => void;
+  /** Tur 13: kabuk bölmesine rol (bölme kabuk kalır; kayıt kalıcı). */
+  setShellAgent: (paneId: string, role: string) => void;
   /** Tur 13: ajan bölmesinin rol etiketi (yeniden başlatma gerekiyorsa çağıran restartPane der). */
   setPaneRole: (paneId: string, role: string) => void;
   /** Tur 13: bölmeyi başka ekibe taşı (süreç korunur); yapılamadıysa false. */

@@ -71,9 +71,9 @@ describe("addProjectPane + sap", () => {
     expect(state.activeWorkspaceId).toBe("s");
   });
 
-  it("alan Pano/Ofis görünümündeyse bölmelere çevriliyor (yeni bölme görünsün)", () => {
+  it("alan Ofis görünümündeyse bölmelere çevriliyor (yeni bölme görünsün)", () => {
     let state = terminalReducer(ready(), sapPane("a", "s"));
-    state = terminalReducer(state, { type: "setWorkspaceView", id: "w1", view: "board" });
+    state = terminalReducer(state, { type: "setWorkspaceView", id: "w1", view: "office" });
     state = terminalReducer(state, sapPane("b", "s2"));
     expect(state.workspaces[0].view).toBe("panes");
   });

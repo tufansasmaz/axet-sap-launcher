@@ -85,9 +85,7 @@ function signature(workspaces: AppConfig["terminalWorkspaces"], activeId: string
         minimized,
         root: w.root ?? null,
         sap: w.sap ?? null,
-        verify: w.verify ?? [],
-        view: w.view ?? null,
-        browserUrl: w.browserUrl ?? null
+        view: w.view ?? null
       };
     }),
     activeId
@@ -489,13 +487,6 @@ export function TerminalStoreProvider({
       renameWorkspace: (id, name) => dispatch({ type: "renameWorkspace", id, name }),
       closeWorkspace: (id) => {
         panesOf(stateRef.current, id).forEach(release);
-        // Kullanıcının açık kapatması: panosu da silinir (onay penceresi görev
-        // sayısını söylüyor). "Boş başla" bu yoldan geçmez, pano silmez.
-        try {
-          void window.api.boardDropWorkspace(id).catch(() => {});
-        } catch {
-          // kanal yoksa pano diskte öksüz kalır
-        }
         dispatch({ type: "closeWorkspace", id, freshId: crypto.randomUUID(), nameFor: nameForRef.current });
       },
       addPane: (kind, cwd, split) => {
@@ -519,7 +510,6 @@ export function TerminalStoreProvider({
           agent: input.spec,
           title: input.name,
           color: input.color,
-          memory: input.memory === true
         });
       },
       addAgentAt: (workspaceId, paneId, input) => {
@@ -529,7 +519,7 @@ export function TerminalStoreProvider({
         if (current.phase !== "ready" || !workspace || workspace.panes.length >= MAX_TERMINAL_PANES || !input.cwd.trim()) return false;
         if (findPane(current, paneId)) return false;
         freshAgents.current.add(paneId);
-        dispatch({ type: "addPane", workspaceId, paneId, kind: "agent", cwd: input.cwd, agent: input.spec, title: input.name, color: input.color, memory: input.memory === true });
+        dispatch({ type: "addPane", workspaceId, paneId, kind: "agent", cwd: input.cwd, agent: input.spec, title: input.name, color: input.color });
         return true;
       },
       revealPane: (paneId) => {
@@ -543,11 +533,8 @@ export function TerminalStoreProvider({
         else dispatch({ type: "focusPane", paneId });
       },
       setWorkspaceRoot: (id, root, sap) => dispatch({ type: "setWorkspaceRoot", id, root, sap }),
-      setWorkspaceVerify: (id, verify) => dispatch({ type: "setWorkspaceVerify", id, verify }),
       setWorkspaceView: (id, view) => dispatch({ type: "setWorkspaceView", id, view }),
-      setWorkspaceBrowserUrl: (id, url) => dispatch({ type: "setWorkspaceBrowserUrl", id, url }),
-      enablePaneMemory: (paneId) => dispatch({ type: "enablePaneMemory", paneId }),
-      setShellAgent: (paneId, role, memory) => dispatch({ type: "setShellAgent", paneId, role, memory }),
+      setShellAgent: (paneId, role) => dispatch({ type: "setShellAgent", paneId, role }),
       setPaneRole: (paneId, role) => dispatch({ type: "setPaneRole", paneId, role }),
       movePaneToWorkspace: (paneId, workspaceId) => {
         const before = stateRef.current;

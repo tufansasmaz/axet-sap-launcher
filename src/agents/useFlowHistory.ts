@@ -29,7 +29,7 @@ export function useFlowHistory(workspaceId: string, from: number): FlowHistoryVi
     if (!read) return;
     let alive = true;
     read(workspaceId, from).then(
-      (r) => {
+      (r: FlowRange) => {
         if (alive && r && Array.isArray(r.events)) setRange(r);
       },
       () => {}

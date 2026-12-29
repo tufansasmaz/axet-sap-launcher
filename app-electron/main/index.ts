@@ -41,21 +41,7 @@ import { agentNotificationFor, type AgentNotificationKind } from "./agentNotific
 import { createEngineGate, type GateAgent } from "./agentGate";
 import { createAgentReader, liveAxetDbPort } from "./agentReaders";
 import { createSessionRegistry } from "./agentAxetReader";
-import { TERMINAL_MISSING_DIR, boardWorkspaceInfo, teamAgentPanes } from "../shared/terminalLayout";
-import { isBoardId, readBoardCommand } from "../shared/boardCommands";
-import { createBoardManager } from "./boardManager";
-import { boardNotificationFor, type BoardNotificationKind } from "./boardNotification";
-import { deleteBoardFile, listBoardIds, readBoardFile, writeBoardFile } from "./boardStore";
-import { runLead } from "./boardLead";
-import { runVerification } from "./boardVerify";
-import { boardsDir, liveLeadDeps, liveVerifyDeps } from "./boardLive";
-import { createChangesManager } from "./changesManager";
-import { deleteCheckpointFiles, privateIndexFile, readCheckpointFile, restoreIndexFile, writeCheckpointFile } from "./changesStore";
-import { checkpointsDir, liveChangesPorts } from "./changesLive";
-import { isSafeRelPath, readRevertPaths } from "../shared/changesLogic";
-import { browserWorkspace } from "../shared/browserLogic";
-import { configureBrowserSession, isBrowserGuestContents, type BrowserSessionLike } from "./browserGuard";
-import { createBrowserSender } from "./browserSend";
+import { TERMINAL_MISSING_DIR, teamAgentPanes } from "../shared/terminalLayout";
 import { createAgentSender } from "./agentSend";
 import { createTeamBridge, startTeamBridgeServer, TEAM_CMD, TEAM_HINT, TEAM_PS1, TEAM_SH } from "./teamBridge";
 import { createTeamLead, type LeadApprovalRequest, type LeadSpawnRequest } from "./teamLead";
@@ -64,16 +50,6 @@ import { agentHintFor, isLeadRole, newLeadTaskId } from "../shared/leadCommands"
 import { clearFlowHistory, loadFlowHistory, readFlowRange, saveFlowHistory } from "./flowHistoryStore";
 import { AXET_SETUP_DETAIL, isAgentEngineId } from "../shared/agentTypes";
 import { axetAutoSetupPrefs, type AgentAutoSetupEvent } from "../shared/axetSetupPrefs";
-import { removeBrowserScreenshot, writeBrowserScreenshot } from "./browserFiles";
-import { ensureMemoryFile, memoryAbsPath, readMemoryFile, writeMemoryFile } from "./memoryFiles";
-import { createMemoryNotifier } from "./memoryNotifier";
-import { createNotesStore } from "./memoryNotesStore";
-import { DIGEST_MAX, GENERAL_MEMORY_ID, memoryDigest } from "../shared/memoryNotes";
-import { rulesDigest } from "../shared/memoryRules";
-import { createRulesStore } from "./memoryRulesStore";
-import { createMemoryService } from "./memoryService";
-import { browserSession, liveBrowserGuest } from "./browserLive";
-import type { ChangesFailure } from "../shared/changesTypes";
 import { stopAllRfcBridges, stopRfcBridge } from "./rfcBridgeManager";
 import { setAdtActivityListener, stopAllReadonlyServers, stopReadonlyServer } from "./adtReadonlyServerManager";
 import { closeWriteSession, hasPendingApproval, stopApprovalServer } from "./sapWrite/server";
@@ -396,35 +372,6 @@ function showAgentNotification(paneId: string, agentName: string, kind: AgentNot
   }
 }
 
-// Görev panosu bildirimi (spec 2026-10-18 gorev-panosu §8). Aynı ayar
-// (`chatNotifications`) ve yaşam döngüsü; tıklayınca o alanın panosu açılıyor.
-function showBoardNotification(workspaceId: string, taskTitle: string, kind: BoardNotificationKind): void {
-  try {
-    if (!Notification.isSupported()) return;
-    const cfg = loadConfig();
-    const isFocusedAndVisible = (mainWindow?.isFocused() ?? false) && !(mainWindow?.isMinimized() ?? true);
-    const lang = cfg.language === "en" ? "en" : "tr";
-    const payload = boardNotificationFor(kind, isFocusedAndVisible, cfg.chatNotifications !== false, taskTitle, lang);
-    if (!payload) return;
-    const n = new Notification({ title: payload.title, body: payload.body, silent: false, icon: resolveIconPath() });
-    _liveNotifications.add(n);
-    const cleanup = () => _liveNotifications.delete(n);
-    n.on("close", cleanup);
-    n.on("failed", cleanup);
-    n.on("click", () => {
-      cleanup();
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      mainWindow.show();
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-      mainWindow.webContents.send("board:open", workspaceId);
-    });
-    n.show();
-  } catch {
-    // Ana süreçte yakalanmamış istisna bırakılmamalı.
-  }
-}
-
 // Ajan izleyicisi (spec 2026-10-17 ajan-alani §6). Modül düzeyinde tek örnek;
 // zamanlayıcı registerIpc'de kuruluyor, kapanışta duruyor.
 const agentSessions = createSessionRegistry();
@@ -447,8 +394,6 @@ const agentMonitor = createAgentMonitor({
     }),
   emit: (event) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("agents:status", event);
-    // Görev panosu her durum olayında da dağıtıyor (spec 2026-10-18 gorev-panosu §5).
-    queueBoardTick();
   },
   notify: (kind, reg, error) => showAgentNotification(reg.paneId, reg.name, kind, error),
   // Tur 9: hata zinciri — ayar, lider görevinin satırı, kapı, 429, lidere bilgi.
@@ -466,8 +411,6 @@ const agentMonitor = createAgentMonitor({
   write: (ptyId, data) => writeTerminal(ptyId, data),
   backlog: (ptyId) => getTerminalBuffer(ptyId).slice(-4_000),
   log: (tag, fields) => appLog(tag, fields),
-  // Değişiklikler (spec 2026-10-18 degisiklikler §4.2): istem öncesi görüntü; senkron döner.
-  onPromptLine: (reg, line) => changesManager.onPromptLine(reg, line),
   // Tur 8: açılış penceresinin otomatik seçimi (Ayarlar → Ajanlar ve terminal); kapalıyken null.
   axetAutoSetup: () => axetAutoSetupPrefs(loadConfig()),
   onAutoSetup: (reg, outcome) => {
@@ -485,106 +428,17 @@ function stopAgentMonitor(): void {
   agentMonitor.dispose();
 }
 
-// Görev panosu yöneticisi (spec 2026-10-18 gorev-panosu). Doğrulama komutu ve
-// klasör YALNIZ config.json'daki alan kaydından okunuyor (boardWorkspaceInfo).
-const boardManager = createBoardManager({
-  now: () => Date.now(),
-  newId: () => randomUUID(),
-  store: {
-    read: (id) => readBoardFile(boardsDir(), id, Date.now()),
-    write: (id, tasks) => writeBoardFile(boardsDir(), id, tasks),
-    remove: (id) => deleteBoardFile(boardsDir(), id),
-    list: () => listBoardIds(boardsDir())
-  },
-  agents: () => agentMonitor.agents(),
-  sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
-  workspace: (id) => {
-    const cfg = loadConfig();
-    return boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, id);
-  },
-  startLead: (cwd, prompt) => runLead(cwd, prompt, liveLeadDeps()),
-  startVerify: (commands, cwd) => runVerification(commands, cwd, liveVerifyDeps()),
-  emit: (board) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("board:changed", board);
-  },
-  notify: (kind, workspaceId, title) => showBoardNotification(workspaceId, title, kind),
-  log: (tag, fields) => appLog(tag, fields),
-  // Tur 9: kendiliğinden dağıtım da eşzamanlılık / 429 kapısından geçer.
-  gate: (paneId, alsoRunning) => {
-    const agent = agentMonitor.agents().find((a) => a.reg.paneId === paneId);
-    return agent ? engineGate.check(paneId, agent.reg.engine, gateAgents(alsoRunning), { lead: isLeadRole(agent.reg.role) }) : "ok";
-  },
-  // Değişiklikler (spec 2026-10-18 degisiklikler §4.1): dağıtım görüntüsü; senkron döner.
-  onDispatched: (workspaceId, paneId, subtaskId, title) => changesManager.onDispatched(workspaceId, paneId, subtaskId, title)
-});
-
-// Değişiklikler yöneticisi (spec 2026-10-18 degisiklikler). Klasör YALNIZ
-// config.json'daki alan kaydından (boardWorkspaceInfo); dosya yolu yalnız
-// kaydın aralığından (yönetici denetliyor). Kancalar bu nesneyi geç çağırıyor.
-const changesManager = createChangesManager({
-  now: () => Date.now(),
-  newId: () => randomUUID(),
-  store: {
-    read: (id) => readCheckpointFile(checkpointsDir(), id, Date.now()),
-    write: (id, list) => writeCheckpointFile(checkpointsDir(), id, list),
-    remove: (id) => deleteCheckpointFiles(checkpointsDir(), id),
-    indexFile: (id) => privateIndexFile(checkpointsDir(), id),
-    restoreIndexFile: (id) => restoreIndexFile(checkpointsDir(), id)
-  },
-  ...liveChangesPorts(),
-  workspace: (id) => {
-    const cfg = loadConfig();
-    const info = boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, id);
-    return info ? { cwd: info.cwd } : null;
-  },
-  agents: () => agentMonitor.agents(),
-  emit: (state) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("changes:changed", state);
-  },
-  log: (tag, fields) => appLog(tag, fields)
-});
-
-// Yerleşik tarayıcının "Ajana gönder"i (spec 2026-10-18 tarayici §3). Alanın
-// kökü YALNIZ config'teki kayıttan; sayfa yalnız ana pencereye bağlı, bizim
-// bölümdeki webview'dan (liveBrowserGuest → isOurBrowserGuest); istem Görev
-// Panosu'nun yolundan (agentMonitor.sendPrompt), Enter sonucu beklenerek.
-const browserSender = createBrowserSender({
-  workspace: (id) => browserWorkspace(loadConfig().terminalWorkspaces, id),
-  agent: (workspaceId, paneId) => {
-    const found = agentMonitor.agents().find((a) => a.reg.paneId === paneId && a.reg.workspaceId === workspaceId);
-    return found ? { status: found.status, inputIdle: found.inputIdle, engineReady: found.engineReady } : null;
-  },
-  guest: (id) => liveBrowserGuest(id, mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
-  writeScreenshot: writeBrowserScreenshot,
-  removeScreenshot: removeBrowserScreenshot,
-  sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
-  now: () => Date.now(),
-  log: (tag, fields) => appLog(tag, fields)
-});
 
 // Akış'taki mesaj kutusu (spec 2026-10-18 ajanlar-yeniden §2): alan YALNIZ
 // config'teki kayıttan, ajan izleyiciden; istem Görev Panosu'nun yolundan.
 const agentSender = createAgentSender({
   workspace: (id) => loadConfig().terminalWorkspaces.some((w) => w.id === id),
-  agent: (workspaceId, paneId) => {
-    const found = agentMonitor.agents().find((a) => a.reg.paneId === paneId && a.reg.workspaceId === workspaceId);
-    return found ? { status: found.status, inputIdle: found.inputIdle, engineReady: found.engineReady } : null;
-  },
   sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
   log: (tag, fields) => appLog(tag, fields)
 });
 
 // Akış geçmişi (Tur 4): userData/flow-history/<alan>.json, son 500 olay, gizli süzgeçli.
 const flowHistoryDir = () => path.join(app.getPath("userData"), "flow-history");
-
-// Bellek notları — ikinci beyin (Tur 5): userData/memory-notes/<ekip>.json,
-// atomik yazım, gizli süzgeçli. Ekip kapanınca silinmiyor.
-const notesStore = createNotesStore(() => path.join(app.getPath("userData"), "memory-notes"));
-// Tur 13: "Kimlik ve kurallar" (ekip ve ajan kuralları): userData/memory-rules/<ekip>.json.
-const rulesStore = createRulesStore(() => path.join(app.getPath("userData"), "memory-rules"));
-function notifyNotesChanged(workspaceId: string): void {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("notes:changed", workspaceId);
-}
 
 // Ekip köprüsü (Tur 4, teamBridge.ts): ajan `ntt-team list|ask|feed` ile
 // ekibini görür ve ekip arkadaşına sorar. Yalnız 127.0.0.1, rastgele port,
@@ -693,17 +547,6 @@ const teamBridge = createTeamBridge({
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log: (tag, fields) => appLog(tag, fields),
-  memory: (workspaceId) => ({
-    list: () => notesStore.list(workspaceId),
-    add: (input) => notesStore.add(workspaceId, input),
-    update: (id, patch) => notesStore.update(workspaceId, id, patch),
-    // Tur 13: ekipler arası ortak Genel bellek (memory-notes/genel.json).
-    general: {
-      list: () => notesStore.list(GENERAL_MEMORY_ID),
-      add: (input) => notesStore.add(GENERAL_MEMORY_ID, input)
-    }
-  }),
-  memoryChanged: notifyNotesChanged,
   lead: (caller, args) => teamLead.handle(caller, args)
 });
 // SAP yazma onayının sahibi olabilecek Ajanlar bölmeleri (bkz. sapWrite/approvalEvents.ts
@@ -770,81 +613,6 @@ async function startTeamBridge(): Promise<void> {
   appLog("ekip.kopru", { sonuc: teamServer ? "acik" : "acilamadi" });
 }
 
-// Ajan başına kalıcı bellek (spec 2026-10-18 ajan-bellegi). Anahtar ve kök
-// YALNIZ config'teki kayıttan (memoryTarget); bildirim Görev Panosu'nun
-// yolundan (agentMonitor.sendPrompt), pano turundan ÖNCE (tickMemoryNotifier).
-const memoryNotifier = createMemoryNotifier({
-  now: () => Date.now(),
-  agents: () => agentMonitor.agents(),
-  workspaces: () => loadConfig().terminalWorkspaces,
-  ensureFile: ensureMemoryFile,
-  sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
-  log: (tag, fields) => appLog(tag, fields),
-  // Tur 5: yeni oturumda ekip belleği özeti (başlıklar, ≤700 karakter).
-  // Ayarlar > Ajanlar'dan kapatılabiliyor (agentMemoryDigest, 2026-10-19):
-  // boş dize → satır eskisi gibi yalnız bellek yolu.
-  // Tur 13: kullanıcının "Kimlik ve kurallar"ı önde (özet ayarı kapalıyken de gider).
-  digest: (workspaceId, paneId) =>
-    [rulesDigest(rulesStore.get(workspaceId), paneId), loadConfig().agentMemoryDigest === false ? "" : memoryDigest(notesStore.list(workspaceId), paneId, DIGEST_MAX, notesStore.list(GENERAL_MEMORY_ID))]
-      .filter(Boolean)
-      .join(" ")
-});
-
-const memoryService = createMemoryService({
-  workspaces: () => loadConfig().terminalWorkspaces,
-  ensure: ensureMemoryFile,
-  read: readMemoryFile,
-  write: writeMemoryFile,
-  absPath: memoryAbsPath,
-  reveal: (file) => shell.showItemInFolder(file),
-  notice: (paneId) => memoryNotifier.notice(paneId),
-  renotify: (paneId) => memoryNotifier.renotify(paneId),
-  log: (tag, fields) => appLog(tag, fields)
-});
-
-/** Bellek satırı pano turundan ÖNCE (spec §3): ikisi de bekliyorsa bellek gider, pano "busy" alıp sonraki tura kalır. */
-function tickMemoryNotifier(): void {
-  try {
-    memoryNotifier.tick();
-  } catch {
-    // bellek bildirimi hatası panoyu durdurmaz
-  }
-}
-
-/** Bellek IPC'si yalnız ana pencereden (spec §6). */
-function memoryFromMain(sender: unknown): boolean {
-  return !!mainWindow && !mainWindow.isDestroyed() && sender === mainWindow.webContents;
-}
-
-let boardTimer: NodeJS.Timeout | null = null;
-let boardTickQueued = false;
-
-/** İzleyicinin durum olayından: aynı turdaki olaylar tek pano turunda toplanıyor; izleyicinin döngüsüne girilmiyor. */
-function queueBoardTick(): void {
-  if (boardTickQueued) return;
-  boardTickQueued = true;
-  setImmediate(() => {
-    boardTickQueued = false;
-    tickMemoryNotifier();
-    try {
-      boardManager.tick();
-    } catch {
-      // pano hatası izleyiciyi düşürmesin
-    }
-  });
-}
-
-function stopBoardManager(): void {
-  if (boardTimer) clearInterval(boardTimer);
-  boardTimer = null;
-  boardManager.dispose();
-  memoryNotifier.dispose();
-  try {
-    changesManager.dispose();
-  } catch {
-    // kapanışta yönetici hatası önemsiz
-  }
-}
 
 // Kullanıcı onayı bekleyen TLS sertifikaları: `host:port` → bağlanırken
 // ölçülen SHA-256 parmak izi (bkz. "system:connect" ve "certs:approve").
@@ -1872,9 +1640,6 @@ ${result.message}`;
           teamHint: TEAM_HINT
         });
         if (hint && text.length + hint.length <= 2000) line = `${text}${hint}`;
-        // Tur 13: ilk mesajda (lider rehberiyle birlikte) kullanıcının kuralları; bellek kapalı ajana da gitsin.
-        const rules = !teamHinted.has(key) && typeof workspaceId === "string" ? rulesDigest(rulesStore.get(workspaceId), key) : "";
-        if (rules && typeof line === "string" && line.length + rules.length + 3 <= 2000) line = `${line} (${rules})`;
       }
       const result = await agentSender.send(workspaceId, paneId, line);
       if (result.ok && line !== text) teamHinted.add(key);
@@ -1902,250 +1667,32 @@ ${result.message}`;
   );
   ipcMain.handle("flow:clear", (event, workspaceId: unknown) => (fromMain(event) ? clearFlowHistory(flowHistoryDir(), workspaceId) : false));
 
-  // Bellek notları (Tur 5): yalnız ana pencereden.
-  ipcMain.handle("notes:list", (event, workspaceId: unknown) => (fromMain(event) ? notesStore.list(workspaceId) : []));
-  ipcMain.handle("notes:add", (event, workspaceId: unknown, input: unknown) => {
-    if (!fromMain(event)) return { ok: false, reason: "invalid" };
-    const result = notesStore.add(workspaceId, input as Parameters<typeof notesStore.add>[1]);
-    // Tur 10: otomatik yakalama Akış'tan ekliyor; açık Bellek görünümü tazelensin.
-    if (result.ok && typeof workspaceId === "string") notifyNotesChanged(workspaceId);
-    return result;
-  });
-  ipcMain.handle("notes:update", (event, workspaceId: unknown, id: unknown, patch: unknown, expectedUpdated: unknown) => {
-    if (!fromMain(event)) return { ok: false, reason: "invalid" };
-    const result = notesStore.update(workspaceId, id, patch as Parameters<typeof notesStore.update>[2], typeof expectedUpdated === "number" ? expectedUpdated : undefined);
-    if (result.ok && typeof workspaceId === "string") notifyNotesChanged(workspaceId);
-    return result;
-  });
-  ipcMain.handle("notes:remove", (event, workspaceId: unknown, id: unknown) => {
-    if (!fromMain(event)) return false;
-    const removed = notesStore.remove(workspaceId, id);
-    if (removed && typeof workspaceId === "string") notifyNotesChanged(workspaceId);
-    return removed;
-  });
-
-  // Tur 13: Kimlik ve kurallar (yalnız ana pencereden; gizli süzgeçli, atomik).
-  ipcMain.handle("rules:get", (event, workspaceId: unknown) => (fromMain(event) ? rulesStore.get(workspaceId) : { team: "", agents: {} }));
-  ipcMain.handle("rules:set", (event, workspaceId: unknown, rules: unknown) => (fromMain(event) ? rulesStore.set(workspaceId, rules) : "invalid"));
-
-  ipcMain.handle("board:get", (_event, workspaceId: unknown) => {
-    if (typeof workspaceId !== "string") return null;
-    const cfg = loadConfig();
-    if (!boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, workspaceId)) return null;
-    return boardManager.get(workspaceId);
-  });
-
-  // Kullanıcı alanı kapattı (spec 2026-10-18 gorev-panosu §7): yalnız o alanın panosu.
-  ipcMain.handle("board:dropWorkspace", (_event, workspaceId: unknown) => {
-    if (!isBoardId(workspaceId)) return;
-    try {
-      boardManager.drop(workspaceId);
-    } catch {
-      // silinemeyen pano diskte öksüz kalır; veri kaybından iyidir
-    }
-    // Akış geçmişi de (Tur 4).
-    clearFlowHistory(flowHistoryDir(), workspaceId);
-    // Değişiklik kayıtları da (spec sapma 14); ağaç nesneleri depoda kalır.
-    try {
-      changesManager.drop(workspaceId);
-    } catch {
-      // silinemeyen kayıt dosyası öksüz kalır; veri kaybından iyidir
-    }
-  });
-
-  ipcMain.handle("board:command", (_event, workspaceId: unknown, raw: unknown) => {
-    const command = readBoardCommand(raw);
-    if (typeof workspaceId !== "string" || !command) return { ok: false, reason: "invalid" };
-    const cfg = loadConfig();
-    if (!boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, workspaceId)) return { ok: false, reason: "noBoard" };
-    try {
-      return boardManager.command(workspaceId, command);
-    } catch {
-      return { ok: false, reason: "writeFailed" };
-    }
-  });
-
-  // Değişiklikler (spec 2026-10-18 degisiklikler §5–§7). Alan yalnız config'teki
-  // kayıtlı alan; kayıt kimliği deseni; dosya yolu güvenli VE yöneticide o
-  // kaydın o anki aralığında. Renderer serbest yol gönderemez.
-  const changesWorkspace = (workspaceId: unknown): string | null => {
-    if (!isBoardId(workspaceId)) return null;
-    const cfg = loadConfig();
-    return boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, workspaceId) ? workspaceId : null;
-  };
-  const changesFail = (reason: ChangesFailure) => ({ ok: false as const, reason });
-  const noRevert = (reason: ChangesFailure) => ({ ok: false, reason, restored: [], trashed: [], skipped: [] });
-
-  ipcMain.handle("changes:state", async (_event, workspaceId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return null;
-    try {
-      return await changesManager.state(ws);
-    } catch {
-      return null;
-    }
-  });
-
-  ipcMain.handle("changes:live", async (_event, workspaceId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    try {
-      return await changesManager.live(ws);
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  ipcMain.handle("changes:range", async (_event, workspaceId: unknown, checkpointId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    if (!isBoardId(checkpointId)) return changesFail("invalid");
-    try {
-      return await changesManager.range(ws, checkpointId);
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  ipcMain.handle("changes:diff", async (_event, workspaceId: unknown, checkpointId: unknown, filePath: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    if (!isBoardId(checkpointId) || !isSafeRelPath(filePath)) return changesFail("invalid");
-    try {
-      return await changesManager.fileDiff(ws, checkpointId, filePath);
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  ipcMain.handle("changes:checkpoint", async (_event, workspaceId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    try {
-      return await changesManager.snapshot(ws, "manual", { paneId: null, agentName: null, subtaskId: null, label: "" });
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  ipcMain.handle("changes:accept", (_event, workspaceId: unknown, checkpointId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    if (!isBoardId(checkpointId)) return changesFail("invalid");
-    try {
-      return changesManager.accept(ws, checkpointId);
-    } catch {
-      return changesFail("writeFailed");
-    }
-  });
-
-  ipcMain.handle("changes:prepareRevert", async (_event, workspaceId: unknown, checkpointId: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    if (!isBoardId(checkpointId)) return changesFail("invalid");
-    try {
-      return await changesManager.prepareRevert(ws, checkpointId);
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  ipcMain.handle("changes:revert", async (_event, workspaceId: unknown, checkpointId: unknown, paths: unknown) => {
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return noRevert("noWorkspace");
-    const list = readRevertPaths(paths);
-    if (!isBoardId(checkpointId) || !list) return noRevert("invalid");
-    try {
-      return await changesManager.revert(ws, checkpointId, list);
-    } catch {
-      return noRevert("git");
-    }
-  });
-
-  // Proje klasörü çipi: yalnız ana pencereden; klasör yalnız config'teki kayıtlı
-  // alandan (renderer yol göndermiyor). initRepo yöneticide: zaten depoysa dokunmuyor.
-  ipcMain.handle("changes:initRepo", async (event, workspaceId: unknown) => {
-    if (!fromMain(event)) return changesFail("invalid");
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return changesFail("noWorkspace");
-    try {
-      return await changesManager.initRepo(ws);
-    } catch {
-      return changesFail("git");
-    }
-  });
-
-  // Ajanlar > Dosyalar (kararlilik-2 R7): ekibin proje klasörü. Klasör YALNIZ
-  // config'teki alan kaydından okunuyor (changes:openRoot ile aynı yol);
-  // renderer yol veremiyor. Okuma izni o köke veriliyor ki gezgin/önizleme
-  // (fs:* kanalları, isPathAllowed) proje klasörü dışındaki ekip köklerini de
-  // açabilsin — kullanıcının kendi tanımladığı alan klasörü.
+  // Ajanlar > Dosyalar: alan kökü. Alan kaydındaki root alanından okunur;
+  // yoksa null (Dosyalar ekranı "Kök klasör ayarlanmamış" gösterir).
   ipcMain.handle("agents:filesRoot", (event, workspaceId: unknown): string | null => {
     if (!fromMain(event)) return null;
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return null;
+    if (typeof workspaceId !== "string") return null;
     const cfg = loadConfig();
-    const info = boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, ws);
-    if (!info?.cwd?.trim()) return null;
-    return grantUserRoot(info.cwd);
+    const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
+    const cwd = ws?.root?.trim() || "";
+    if (!cwd) return null;
+    return grantUserRoot(cwd);
   });
 
+  // Ajanlar > Dosyalar: alan kökünü Gezgin'de aç.
   ipcMain.handle("changes:openRoot", async (event, workspaceId: unknown) => {
     if (!fromMain(event)) return false;
-    const ws = changesWorkspace(workspaceId);
-    if (!ws) return false;
+    if (typeof workspaceId !== "string") return false;
     const cfg = loadConfig();
-    const info = boardWorkspaceInfo(cfg.terminalWorkspaces, cfg.axetWorkspaceDir, ws);
-    if (!info) return false;
+    const ws = cfg.terminalWorkspaces.find((w) => w.id === workspaceId);
+    const cwd = ws?.root?.trim() || "";
+    if (!cwd) return false;
     try {
-      return (await shell.openPath(info.cwd)) === "";
+      return (await shell.openPath(cwd)) === "";
     } catch {
       return false;
     }
   });
-
-  // Yerleşik tarayıcı (spec 2026-10-18 tarayici §3, §4.6): yalnız ana
-  // pencereden. Renderer yalnız kimlikleri yollar; adres, başlık ve seçili
-  // metin ana süreçte webview'ın kendisinden okunur.
-  ipcMain.handle(
-    "browser:send",
-    async (event, workspaceId: unknown, paneId: unknown, webContentsId: unknown, withScreenshot: unknown) => {
-      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
-        return { ok: false, reason: "invalid" };
-      }
-      try {
-        return await browserSender.send(workspaceId, paneId, webContentsId, withScreenshot);
-      } catch {
-        return { ok: false, reason: "writeFailed" };
-      }
-    }
-  );
-
-  // Kalıcı bellek (spec 2026-10-18 ajan-bellegi §4, §6): yalnız ana pencereden;
-  // renderer yalnız (alan, bölme) kimliklerini yollar.
-  ipcMain.handle("memory:read", (event, workspaceId: unknown, paneId: unknown) =>
-    memoryFromMain(event.sender) ? memoryService.read(workspaceId, paneId) : { ok: false, reason: "invalid" }
-  );
-  ipcMain.handle("memory:write", (event, workspaceId: unknown, paneId: unknown, content: unknown, stamp: unknown) =>
-    memoryFromMain(event.sender) ? memoryService.write(workspaceId, paneId, content, stamp) : { ok: false, reason: "invalid" }
-  );
-  ipcMain.handle("memory:reveal", (event, workspaceId: unknown, paneId: unknown) =>
-    memoryFromMain(event.sender) ? memoryService.reveal(workspaceId, paneId) : false
-  );
-  ipcMain.handle("memory:renotify", (event, workspaceId: unknown, paneId: unknown) =>
-    memoryFromMain(event.sender) ? memoryService.renotify(workspaceId, paneId) : false
-  );
-
-  if (!boardTimer) {
-    boardTimer = setInterval(() => {
-      tickMemoryNotifier();
-      try {
-        boardManager.tick();
-      } catch {
-        // pano zamanlayıcısı hatası yöneticinin çalışmasını durdurmaz
-      }
-    }, 1_000);
-  }
 
   ipcMain.handle("project:resolveDir", (_event, customerPath: string[], service: SapService) => {
     const config = loadConfig();
@@ -2976,34 +2523,7 @@ app.whenReady().then(() => {
     defaultSession: () => session.defaultSession,
     origin: appOrigin,
     isFlowSandbox: (contents) => isFlowSandboxSender(contents),
-    log: (tag, fields) => appLog(tag, fields),
-    // Yerleşik tarayıcı (spec 2026-10-18 tarayici §4): webview yalnız ana
-    // pencerede; sayfasının tuşlarından yalnız Ctrl+L ve Alt+Sol/Sağ iletiliyor.
-    browser: {
-      isMainWindow: (contents) => !!mainWindow && !mainWindow.isDestroyed() && contents === mainWindow.webContents,
-      // Sözleşme (windowGuard.ts): webview tipi + persist:ntt-tarayici oturumu
-      // + ana pencereye bağlı. Host kimliği `id` ile (Electron sarmalayıcıyı
-      // önbelleklese de kimlik id); ana pencere yoksa guest de yok.
-      isGuest: (contents) =>
-        !!mainWindow &&
-        !mainWindow.isDestroyed() &&
-        isBrowserGuestContents(contents, browserSession()) &&
-        contents.hostWebContents?.id === mainWindow.webContents.id,
-      log: (tag, fields) => appLog(tag, fields),
-      onShortcut: (contents, action) => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("browser:shortcut", contents.id, action);
-      }
-    }
-  });
-  // Tarayıcının oturumu (spec §4.2, §4.3, §4.5): bütün izinler kapalı,
-  // indirme iptal, yerel/iç şemalı istekler iptal. İlk pencereden ÖNCE.
-  // Electron oturum başına TEK istek-öncesi dinleyicisi tutuyor: bu oturuma
-  // başka bir istek dinleyicisi KURULMAZ, yalnız configureBrowserSession'ınki
-  // (şema filtresini sessizce ezerdi; tests/browserIpcWiring.test.ts kilitli).
-  configureBrowserSession(browserSession() as unknown as BrowserSessionLike, {
-    onDownloadBlocked: (webContentsId) => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("browser:downloadBlocked", webContentsId);
-    }
+    log: (tag, fields) => appLog(tag, fields)
   });
   persistUpdateSeen({
     load: () => loadConfig().axetCodeLatestSeen,
@@ -3031,7 +2551,6 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
-  stopBoardManager();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();
@@ -3048,7 +2567,6 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   if (systemSleepTimer) clearInterval(systemSleepTimer);
-  stopBoardManager();
   stopAgentMonitor();
   disposeAllTerminals();
   stopAllWatches();

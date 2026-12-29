@@ -101,8 +101,7 @@ describe("Ajanlar > Dosyalar", () => {
     const handler = index.slice(index.indexOf('ipcMain.handle("agents:filesRoot"'));
     const body = handler.slice(0, handler.indexOf("});"));
     expect(body).toContain("fromMain(event)");
-    expect(body).toContain("boardWorkspaceInfo(");
-    expect(body).toContain("grantUserRoot(info.cwd)");
+    expect(body).toContain("grantUserRoot(cwd)");
   });
 });
 

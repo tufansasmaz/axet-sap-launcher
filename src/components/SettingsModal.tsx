@@ -528,14 +528,6 @@ export default function SettingsModal({
                 label={t("settingsModal.agentNotificationsLabel")}
               />
             </Field>
-            {/* Tur 7: ajan çıktısındaki yerel adres Tarayıcı görünümünde otomatik açılır. */}
-            <Field label={t("settingsModal.browserAutoOpenLabel")} hint={t("settingsModal.browserAutoOpenHint")}>
-              <Toggle
-                checked={form.browserAutoOpen !== false}
-                onChange={(browserAutoOpen) => update({ browserAutoOpen })}
-                label={t("settingsModal.browserAutoOpenLabel")}
-              />
-            </Field>
           </div>
         );
       case "appearance":
@@ -646,21 +638,6 @@ export default function SettingsModal({
                   { key: "cmd", label: t("settingsModal.shellCmd") },
                   { key: "powershell", label: t("settingsModal.shellPowershell") }
                 ]}
-              />
-            </Field>
-            <Field label={t("settingsModal.agentMemoryDigestLabel")} hint={t("settingsModal.agentMemoryDigestHint")}>
-              <Toggle
-                checked={form.agentMemoryDigest !== false}
-                onChange={(agentMemoryDigest) => update({ agentMemoryDigest })}
-                label={t("settingsModal.agentMemoryDigestLabel")}
-              />
-            </Field>
-            {/* Tur 10: konuşmadan belleğe otomatik not. */}
-            <Field label={t("settingsModal.memoryAutoCaptureLabel")} hint={t("settingsModal.memoryAutoCaptureHint")}>
-              <Toggle
-                checked={form.memoryAutoCapture !== false}
-                onChange={(memoryAutoCapture) => update({ memoryAutoCapture })}
-                label={t("settingsModal.memoryAutoCaptureLabel")}
               />
             </Field>
             {/* Tur 7: Lider ajanın ekip kurması (ntt-team spawn). */}

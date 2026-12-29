@@ -50,7 +50,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Languages,
     titleKey: "settingsModal.sectionGeneral",
     descKey: "settingsModal.descGeneral",
-    fields: ["language", "projectsBaseDir", "sapConnectOpen", "systemIdleSleepMinutes", "chatNotifications", "agentNotifications", "browserAutoOpen"],
+    fields: ["language", "projectsBaseDir", "sapConnectOpen", "systemIdleSleepMinutes", "chatNotifications", "agentNotifications"],
     searchKeys: [
       "settingsModal.languageLabel",
       "settingsModal.projectsDirLabel",
@@ -60,9 +60,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
       "settingsModal.chatNotificationsLabel",
       "settingsModal.chatNotificationsHint",
       "settingsModal.agentNotificationsLabel",
-      "settingsModal.agentNotificationsHint",
-      "settingsModal.browserAutoOpenLabel",
-      "settingsModal.browserAutoOpenHint"
+      "settingsModal.agentNotificationsHint"
     ]
   },
   {
@@ -92,15 +90,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: TerminalSquare,
     titleKey: "settingsModal.sectionTerminal",
     descKey: "settingsModal.descTerminal",
-    fields: ["axetCommand", "terminal", "agentMemoryDigest", "memoryAutoCapture", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"],
+    fields: ["axetCommand", "terminal", "leadTeam", "leadApproval", "leadMaxAgents", "axetAutoSetup", "axetAutoTool", "axetAutoModel", "agentAutoRetry", "agentRetryMax", "agentConcurrency", "leadStallMinutes", "flowHistoryDays"],
     searchKeys: [
       "settingsModal.axetCommandLabel",
       "settingsModal.shellLabel",
       "settingsModal.shellHelper",
-      "settingsModal.agentMemoryDigestLabel",
-      "settingsModal.agentMemoryDigestHint",
-      "settingsModal.memoryAutoCaptureLabel",
-      "settingsModal.memoryAutoCaptureHint",
       "settingsModal.leadTeamLabel",
       "settingsModal.leadTeamHint",
       "settingsModal.leadApprovalLabel",

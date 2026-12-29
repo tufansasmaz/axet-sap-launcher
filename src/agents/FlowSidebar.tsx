@@ -5,9 +5,8 @@
 // kartta), soru kartları ve mesaj kutusu. Görünüm seçimi artık içerik
 // alanının sol kenarındaki dikey rayda (ViewRail).
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ArrowUp, AtSign, BookOpen, BookPlus, ChevronDown, GitBranch, Paperclip, RotateCw, Trash2, X } from "lucide-react";
+import { ArrowUp, AtSign, BookPlus, ChevronDown, GitBranch, Paperclip, RotateCw, Trash2, X } from "lucide-react";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { noteFromFlow } from "../../app-electron/shared/memoryNotes";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
 import { AXET_SETUP_DETAIL, type AgentAnswerFailure, type AgentEngineInfo, type AgentStatus } from "../../app-electron/shared/agentTypes";
@@ -21,9 +20,6 @@ import { PANE_COLOR_VAR } from "../terminal/paneColors";
 import { useAgentStatuses } from "./agentStatusContext";
 import { agentPanes, cardStatus, decisionsOf, TONE_DOT, type DecisionRow, type StatusTone } from "./agentView";
 import { ENGINE_LABEL, agentName } from "./agentLabels";
-import { useBoards } from "../board/boardContext";
-import { activeSubtaskOf } from "../board/boardDisplay";
-import MemoryDialog from "./MemoryDialog";
 import { errorCard, flowBody, retrySecondsLeft } from "./flowText";
 import { phaseText } from "./agentPhase";
 import { useFlow, type LeadApproval, type QueuedSend } from "./flowContext";
@@ -32,7 +28,6 @@ import type { FlowEvent, FlowKind } from "./flowEvents";
 import { matchAgents, mentionAt, removeMention, type Mention } from "./mention";
 import { requestAddAgent } from "./addAgentBus";
 import CustomAnswer from "./CustomAnswer";
-import OpenInBrowserButton from "../browser/OpenInBrowserButton";
 import { addAttachmentPaths, fileName, withAttachments } from "./flowAttachments";
 import { readDraggedPaths } from "../lib/attachments";
 
@@ -236,7 +231,6 @@ function QueuedCard({ item }: { item: QueuedSend }) {
 /** Ekibin başlığı: ad, kaç ajan çalışıyor / soru soruyor, SAP bağı. */
 function FlowHeader({ workspace, statuses }: { workspace: TerminalWorkspace; statuses: Record<string, AgentStatus> }) {
   const t = useT();
-  const { commands } = useTerminalStore();
   const live = agentPanes(workspace).filter((p) => p.run.state === "running");
   const working = live.filter((p) => statuses[p.id]?.state === "running").length;
   const asking = live.filter((p) => statuses[p.id]?.state === "asking").length;
@@ -250,17 +244,6 @@ function FlowHeader({ workspace, statuses }: { workspace: TerminalWorkspace; sta
       <span className="ml-auto min-w-0 shrink truncate font-mono text-2xs text-slate-500">
         {workspace.sap ? t("flow.sapLinked", { sid: workspace.sap.label }) : t("flow.sapNone")}
       </span>
-      {/* Tur 3: kalıcı bellek ekranına Akış'tan doğrudan geçiş. */}
-      <button
-        type="button"
-        data-flow-memory=""
-        onClick={() => commands.setWorkspaceView(workspace.id, "memory")}
-        aria-label={t("flow.openMemory")}
-        title={t("flow.openMemory")}
-        className={GHOST_ICON_BUTTON}
-      >
-        <BookOpen size={13} />
-      </button>
     </div>
   );
 }
@@ -294,8 +277,8 @@ function FlowEntry({ event, workspace, latest = false }: { event: FlowEvent; wor
   const pane = event.paneId ? workspace.panes.find((p) => p.id === event.paneId) : undefined;
   const at = clock(event.at);
 
-  // Tur 10: konuşmadan belleğe otomatik eklenen not: tek satır + "Geri al".
-  if (event.kind === "memory") return <MemoryCaptured event={event} workspaceId={workspace.id} at={at} />;
+  // Tur 10: konuşmadan belleğe otomatik eklenen not: tek satır.
+  if (event.kind === "memory") return <MemoryCaptured event={event} at={at} />;
 
   // Tur 4: ajandan ajana (ekip köprüsü) — "A → B" ve metin. Tur 7: lider kartları (act).
   if (event.kind === "relay") {
@@ -311,7 +294,6 @@ function FlowEntry({ event, workspace, latest = false }: { event: FlowEvent; wor
           <span className="ml-auto shrink-0 font-mono tabular-nums text-slate-600">{at}</span>
         </div>
         <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap break-words text-xs text-slate-200">{event.detail}</p>
-        <ToMemory event={event} workspaceId={workspace.id} />
       </li>
     );
   }
@@ -355,12 +337,7 @@ function FlowEntry({ event, workspace, latest = false }: { event: FlowEvent; wor
           {phaseText(live, t)}
         </p>
       ) : event.kind === "finished" && event.reply ? (
-        <>
           <ReplyCard reply={event.reply} estimated={event.exact === false} onOpen={canOpen ? () => commands.revealPane(pane.id) : undefined} />
-          <div className="ml-3.5">
-            <ToMemory event={event} workspaceId={workspace.id} />
-          </div>
-        </>
       ) : (
         <div className="mt-0.5 pl-3.5">
           <p className={`break-words text-xs ${event.kind === "error" || event.kind === "failed" ? "text-[var(--status-danger-text)]" : "text-slate-300"}`}>
@@ -371,8 +348,11 @@ function FlowEntry({ event, workspace, latest = false }: { event: FlowEvent; wor
               {t("flow.openTerminal")}
             </button>
           )}
-          {(event.kind === "verified" || event.kind === "asked") && <ToMemory event={event} workspaceId={workspace.id} />}
-          {(event.kind === "browser" || event.kind === "link") && <OpenInBrowserButton workspaceId={workspace.id} url={event.detail} />}
+          {(event.kind === "browser" || event.kind === "link") && event.detail && (
+            <button type="button" className={LINK} onClick={() => void window.api.openExternalUrl(event.detail!)}>
+              {t("flow.openInBrowser")}
+            </button>
+          )}
           {event.kind === "error" && <ErrorDetails event={event} status={latest ? status : undefined} />}
         </div>
       )}
@@ -443,76 +423,17 @@ function ErrorDetails({ event, status }: { event: FlowEvent; status: AgentStatus
   );
 }
 
-/**
- * Tur 5: Akış kartından tek tıkla ekip belleğine not (cevap → olgu, soru →
- * karar, doğrulanan görev → görev). Not ana süreçte gizli süzgecinden geçer.
- */
-/** Tur 10: "Belleğe eklendi: başlık (geri al)". Geri al notu siler; güncellenen notta yok. */
-function MemoryCaptured({ event, workspaceId, at }: { event: FlowEvent; workspaceId: string; at: string }) {
+/** Tur 10: geçmiş akışta kalan bellek olayı; yalnız gösterim. */
+function MemoryCaptured({ event, at }: { event: FlowEvent; at: string }) {
   const t = useT();
-  const [state, setState] = useState<"idle" | "busy" | "undone" | "failed">("idle");
-  const notesRemove = (window as unknown as { api?: Partial<Window["api"]> }).api?.notesRemove;
-  const canUndo = !event.updated && Boolean(event.noteId) && Boolean(notesRemove) && state !== "undone";
   return (
     <li data-flow-event="memory" className="flex min-w-0 items-center gap-1.5 px-1 text-2xs text-slate-400">
       <BookPlus size={11} className="shrink-0 text-slate-500" />
       <span className="min-w-0 flex-1 truncate" title={event.detail}>
-        {state === "undone" ? t("flow.memory.undone") : flowBody(event, t)}
+        {flowBody(event, t)}
       </span>
-      {canUndo && (
-        <button
-          type="button"
-          disabled={state === "busy"}
-          onClick={async () => {
-            setState("busy");
-            try {
-              const ok = await notesRemove!(workspaceId, event.noteId!);
-              setState(ok ? "undone" : "failed");
-            } catch {
-              setState("failed");
-            }
-          }}
-          className={LINK}
-        >
-          {state === "failed" ? t("flow.memory.undoFailed") : t("flow.memory.undo")}
-        </button>
-      )}
       <span className="shrink-0 font-mono tabular-nums text-slate-600">{at}</span>
     </li>
-  );
-}
-
-function ToMemory({ event, workspaceId }: { event: FlowEvent; workspaceId: string }) {
-  const t = useT();
-  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
-  const input = noteFromFlow(event);
-  const notesAdd = (window as unknown as { api?: Partial<Window["api"]> }).api?.notesAdd;
-  if (!input || !notesAdd) return null;
-  if (state === "done") {
-    return (
-      <span data-to-memory="done" role="status" className="text-2xs text-slate-500">
-        {t("flow.toMemoryDone")}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-to-memory=""
-      disabled={state === "busy"}
-      onClick={async () => {
-        setState("busy");
-        try {
-          const result = await notesAdd(workspaceId, input);
-          setState(result.ok ? "done" : "failed");
-        } catch {
-          setState("failed");
-        }
-      }}
-      className={LINK}
-    >
-      {state === "failed" ? t("flow.toMemoryFailed") : t("flow.toMemory")}
-    </button>
   );
 }
 
@@ -614,12 +535,6 @@ function TeamSection({ workspace }: { workspace: TerminalWorkspace }) {
   const t = useT();
   const { statuses, engines, now } = useAgentStatuses();
   const agents = agentPanes(workspace);
-  // Kalıcı bellek penceresi (spec 2026-10-18 ajan-bellegi §4): yalnız belleği açık ajanda.
-  const [memoryPaneId, setMemoryPaneId] = useState<string | null>(null);
-  const memoryPane = agents.find((p) => p.id === memoryPaneId && p.agent?.memory);
-  useEffect(() => {
-    if (memoryPaneId !== null && !memoryPane) setMemoryPaneId(null);
-  }, [memoryPaneId, memoryPane]);
   return (
     <div className="shrink-0">
       <div className="flex h-8 items-center px-3">
@@ -645,13 +560,9 @@ function TeamSection({ workspace }: { workspace: TerminalWorkspace }) {
               status={statuses[pane.id]}
               engine={engines?.find((e) => e.id === (pane.agent?.engine ?? "axet-code"))}
               now={now || Date.now()}
-              onOpenMemory={() => setMemoryPaneId(pane.id)}
             />
           ))}
         </div>
-      )}
-      {memoryPane && (
-        <MemoryDialog workspaceId={workspace.id} paneId={memoryPane.id} name={agentName(memoryPane, t)} onClose={() => setMemoryPaneId(null)} />
       )}
     </div>
   );
@@ -668,22 +579,18 @@ function AgentRow({
   selected,
   status,
   engine,
-  now,
-  onOpenMemory
+  now
 }: {
   pane: TerminalPane;
   selected: boolean;
   status: AgentStatus | undefined;
   engine: AgentEngineInfo | undefined;
   now: number;
-  onOpenMemory: () => void;
 }) {
   const t = useT();
   const { commands } = useTerminalStore();
-  const { boards } = useBoards();
   const view = cardStatus(pane, status, now);
   const phase = pane.run.state === "running" && status?.source === "exact" && status.state === "running" ? status.phase : undefined;
-  const job = activeSubtaskOf(boards, pane.id);
   const color = PANE_COLOR_VAR[pane.color ?? "gray"];
   const name = agentName(pane, t);
   const engineLabel = t(ENGINE_LABEL[pane.agent?.engine ?? "axet-code"]);
@@ -718,12 +625,6 @@ function AgentRow({
             <GitBranch size={10} />
           </span>
         )}
-        {/* Görev panosu (spec 2026-10-18 gorev-panosu §8): görevli ajanın alt görevi. */}
-        {job && (
-          <span data-agent-task="" title={job.subtask.title} className="min-w-0 shrink-[3] truncate text-2xs text-slate-500">
-            {job.subtask.title}
-          </span>
-        )}
         <span className="ml-auto flex shrink-0 items-center gap-1">
           {/* axet-code eski/bozuk (axetBinaryStatus, spec §10): motor adı uyarı renginde, mesaj ipucunda. */}
           <span
@@ -750,17 +651,6 @@ function AgentRow({
           <RotateCw size={12} />
         </button>
       )}
-      {/* Kalıcı bellek (spec 2026-10-18 ajan-bellegi §4): açıksa pencere, kapalıysa etkinleştirme. */}
-      <button
-        type="button"
-        data-agent-memory={pane.agent?.memory ? "on" : "off"}
-        onClick={() => (pane.agent?.memory ? onOpenMemory() : commands.enablePaneMemory(pane.id))}
-        title={t(pane.agent?.memory ? "memory.open" : "memory.enable")}
-        aria-label={t(pane.agent?.memory ? "memory.open" : "memory.enable")}
-        className={`${GHOST_ICON_BUTTON} opacity-0 focus-visible:opacity-100 group-hover:opacity-100`}
-      >
-        {pane.agent?.memory ? <BookOpen size={12} /> : <BookPlus size={12} />}
-      </button>
     </div>
   );
 }
