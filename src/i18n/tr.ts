@@ -2630,7 +2630,22 @@ export const tr = {
   "apps.rap.reason.tier": "Yazma yalnız DEV sistemde açık (bu sistem: {tier}).",
   "apps.rap.reason.notReview": "Önce taslağı oluşturup incele.",
   "apps.rap.reason.noFiles": "Yazılacak dosya seçili değil.",
-  "apps.rap.reason.confirm": "İnceleme onay kutusunu işaretle."
+  "apps.rap.reason.confirm": "İnceleme onay kutusunu işaretle.",
+  // --- Yeni görsel katman ---
+  "apps.phase.presales.name": "Teklif & Keşif",
+  "apps.phase.prepare.name": "Hazırlık",
+  "apps.phase.explore.name": "Analiz & Tasarım",
+  "apps.phase.realize.name": "Geliştirme",
+  "apps.phase.deploy.name": "Test",
+  "apps.phase.run.name": "Destek",
+  "apps.recent": "Son kullanılanlar",
+  "apps.moreAtFlows": "axet.flows'ta daha fazla",
+  "apps.unavailable": "Rolünde olmayanlar",
+  "apps.reason.friendly": "Bu rolünde değil",
+  "apps.card.open": "Aç",
+  "apps.rap.stepBar.draft": "Taslak",
+  "apps.rap.stepBar.review": "İnceleme",
+  "apps.rap.stepBar.write": "Yaz"
 };
 
 
