@@ -21,8 +21,4 @@ describe("spawnDetached", () => {
       process.off("uncaughtException", uncaught);
     }
   });
-
-  it.skip("SAP Logon'da Ac bu yolu kullaniyor (ciplak spawn yok)", () => {
-    // sapLogon.ts kaldirildi ("SAP Logon'da Ac" ozelliği kaldırıldı); test artık geçersiz.
-  });
 });
