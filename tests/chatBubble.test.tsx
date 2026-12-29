@@ -73,6 +73,36 @@ describe("ChatBubble yarıda kalan cevap", () => {
   });
 });
 
+describe("ChatBubble 'Belge olarak kaydet' düğmesi", () => {
+  it("onExportDoc verilince Belge olarak kaydet düğmesi görünür ve çalışır", () => {
+    const onExportDoc = vi.fn();
+    render(
+      <LanguageProvider language="tr">
+        <ChatBubble message={answer()} onExportDoc={onExportDoc} />
+      </LanguageProvider>
+    );
+    const btn = screen.getByTitle("Belge olarak kaydet");
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn);
+    expect(onExportDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("onExportDoc verilmezse düğme yok", () => {
+    renderBubble(answer());
+    expect(screen.queryByTitle("Belge olarak kaydet")).toBeNull();
+  });
+
+  it("hata mesajında onExportDoc verilse bile düğme çizilmiyor", () => {
+    const onExportDoc = vi.fn();
+    render(
+      <LanguageProvider language="tr">
+        <ChatBubble message={answer({ error: true })} onExportDoc={onExportDoc} onRegenerate={vi.fn()} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByTitle("Belge olarak kaydet")).toBeNull();
+  });
+});
+
 describe("ChatBubble hata balonu ipucu (görev 3)", () => {
   // Hata balonunda ham teknik metin yerine sınıfa göre anlaşılır ipucu
   // gösterilmeli; ham metin "Ayrıntılar" açılabilir bölümüne gömülmeli.
