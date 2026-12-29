@@ -32,7 +32,6 @@ function mountFile(name: string, apiOverrides: Record<string, unknown> = {}) {
   return api;
 }
 
-const loaded = (text: string) => waitFor(() => expect(screen.getByText(text, { exact: false })).toBeTruthy());
 
 describe("FileViewer format rendering", () => {
   it("UTF-8 olmayan dosyada uyari banner gorunuyor; duzenleme yok", async () => {

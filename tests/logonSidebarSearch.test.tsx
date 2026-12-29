@@ -19,7 +19,7 @@ const SERVICE: SapService = {
   name: "S4D Gelistirme",
   host: "s4d.example.com",
   systemId: "S4D",
-  client: "100",
+  type: "SAPGUI",
   port: 3200,
   raw: "",
   routerId: null,

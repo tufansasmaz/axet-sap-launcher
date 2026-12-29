@@ -153,9 +153,7 @@ export default function CredentialsModal({
               {t(
                 defaultTarget === "agent"
                   ? "credentialsModal.opensAgent"
-                  : defaultTarget === "shell"
-                    ? "credentialsModal.opensShell"
-                    : "credentialsModal.opensChat"
+                  : "credentialsModal.opensChat"
               )}
             </span>
           )}
