@@ -15,20 +15,20 @@ export const WHATS_NEW_DATA: readonly WhatsNewEntry[] = [
     version: "1.10.0",
     items: {
       tr: [
-        "Uygulamalar ekranı: SAP Activate fazlarına göre gruplu hazır iş akışları (FS/TS, BBP, RAP Companion ve daha fazlası).",
-        "Sohbet yeniden düzenlendi: hata açıklamaları, /model · /agent · /clear slash komutları, performans iyileştirmeleri.",
-        "Pano sadeleşti; Ajan ekleme yeni 4 adımlı sihirbaz; rol açılışta ajana otomatik gönderiliyor.",
-        "Logon'da dil alanı eklendi (varsayılan EN); client landscape'ten otomatik dolduruluyor.",
-        "Araçlar kiti 65 skill'e güncellendi.",
-        "Raporlar, Ajan yönetimi, Görevler, Değişiklikler, Tarayıcı ve Ekip belleği kaldırıldı."
+        "Uygulamalar ekranı: FS/TS, BBP, toplantı notu, mockup, Clean Core, dump analizi, RAP ve daha fazlası hazır iş olarak; şablon kaydet/paylaş, Ctrl+K ile aç. RAP önce taslak üretir, SAP'ye yalnız onayınla DEV'e yazar.",
+        "Pano: sistemler, dikkat isteyenler, son sohbet ve çıktılar, jeton özeti, transportlarım — sol panelin altındaki düğmeden; başlıkta bildirim zili.",
+        "Proje kartı (paket/transport/sistemler), Transportlarım ve iki sistem arasında kaynak karşılaştırma (salt okunur), sohbeti Word/PDF olarak kaydetme.",
+        "Sohbet: soru kartında yalnız soru, hatalarda kısa neden, / komutları, daha hızlı yazma; axet.code 1.6 uyumu; çalışma klasörü yoksa oluşturuluyor.",
+        "Ajanlar: rol açılışta iletiliyor, 4 adımlı ekleme sihirbazı, canlı Ofis, durum hataları düzeldi. Logon'da Dil (varsayılan EN) ve otomatik client; notlar varsayılan gizli.",
+        "Kaldırılanlar: Raporlar, Ajan yönetimi, Görevler, Değişiklikler, gömülü Tarayıcı, Ekip belleği, SAP Logon'da Aç, AUTH+. Kit 62 skill; kurulum küçüldü."
       ],
       en: [
-        "Apps screen: ready-to-run workflows grouped by SAP Activate phase (FS/TS, BBP, RAP Companion and more).",
-        "Chat reworked: error explanations, /model · /agent · /clear slash commands, performance improvements.",
-        "Dashboard simplified; new 4-step Add Agent wizard; role is sent to the agent automatically on startup.",
-        "Language field added in Logon (default EN); client fills in automatically from the landscape.",
-        "Tools kit updated to 65 skills.",
-        "Reports, Agent management, Tasks, Changes, Browser and Team memory have been removed."
+        "Apps screen: FS/TS, BBP, meeting notes, mockups, Clean Core, dump analysis, RAP and more as ready-made jobs; save/share templates, open with Ctrl+K. RAP drafts first and writes to DEV only after your approval.",
+        "Dashboard: systems, items needing attention, recent chats and outputs, token summary, my transports — from the button at the bottom of the left panel; notification bell in the title bar.",
+        "Project card (package/transport/systems), My transports and source comparison between two systems (read-only), save a chat as Word/PDF.",
+        "Chat: question cards show only the question, short reasons on errors, / commands, faster typing; axet.code 1.6 support; missing working folder is created.",
+        "Agents: role sent on start, 4-step add wizard, livelier Office, status fixes. Logon has Language (default EN) and automatic client; notes hidden by default.",
+        "Removed: Reports, Agent management, Tasks, Changes, embedded Browser, Team memory, Open in SAP Logon, AUTH+. Kit has 62 skills; smaller installer."
       ]
     }
   },

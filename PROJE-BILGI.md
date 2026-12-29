@@ -5,7 +5,7 @@ mimariyi hızlıca kavraması için yazıldı. Kod okumadan önce burayı oku.
 
 ## Güncel Mimari Özeti (2026-12-29 itibarıyla)
 
-NTT Studio v1.9.5 — Electron 44 + React 18 + TypeScript masaüstü uygulaması.
+NTT Studio v1.10.0 — Electron 44 + React 18 + TypeScript masaüstü uygulaması.
 Tek pencere, dört mod (Activity): **Axet Chat**, **aXet SAP Logon**,
 **Ajanlar**, **Uygulamalar**. Script modu (`sapGuiScripting`) kodda saklı,
 arayüzde gösterilmiyor (2026-10-01 kararı). Ajan özellikleri (Raporlar,
