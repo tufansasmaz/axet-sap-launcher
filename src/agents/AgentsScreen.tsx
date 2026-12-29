@@ -13,7 +13,7 @@ import { useTerminalStore } from "../stores/terminalStoreContext";
 import { MAX_TERMINAL_PANES } from "../../app-electron/shared/terminalLayout";
 import type { ActiveSapContext } from "../../app-electron/shared/types";
 import { PRIMARY_BUTTON, TOOL_BUTTON } from "../ui/buttons";
-import TerminalMode, { type AddRequest } from "../terminal/TerminalMode";
+import TerminalMode, { PresetLayoutMenu, type AddRequest } from "../terminal/TerminalMode";
 import TeamTabs from "./TeamTabs";
 import { onAddAgentRequest } from "./addAgentBus";
 import RepoChip from "./RepoChip";
@@ -59,6 +59,8 @@ export default function AgentsScreen({
           {active && active.panes.length > 0 && (
             <span className="shrink-0 font-mono text-2xs tabular-nums text-slate-500">{t("terminal.paneCount", { count: active.panes.length })}</span>
           )}
+          {/* Hazır yerleşim: bölmelerin üstüne yüzmesin (sağ üst bölmenin kapat düğmesini örtüyordu) */}
+          {active && active.panes.length > 1 && <PresetLayoutMenu workspaceId={active.id} />}
           <button
             type="button"
             onClick={() => requestAdd("shell")}

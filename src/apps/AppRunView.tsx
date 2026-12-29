@@ -309,7 +309,8 @@ export default function AppRunView({
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-5">
+        <div className="mx-auto flex max-w-6xl gap-6 px-6 py-5">
+        <div className="mx-auto flex min-w-0 max-w-3xl flex-1 flex-col gap-4">
           {/* Dar ekranda bilgi kutusu formun üstünde */}
           {!s.run && (
             <div className="xl:hidden">
@@ -402,19 +403,18 @@ export default function AppRunView({
           />
 
           <section aria-label={t("apps.form.title")} className="flex flex-col gap-3 rounded-xl border border-line bg-card p-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-300">{t("apps.form.workdir")}</span>
-              {options.length > 0 ? (
+            {/* Klasör seçeneği yoksa blok gizli: nedeni alttaki bloker notu söylüyor (tekrar etmesin) */}
+            {options.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-slate-300">{t("apps.form.workdir")}</span>
                 <Select
                   label={t("apps.form.workdir")}
                   value={cwd ?? ""}
                   options={options.map((o) => ({ value: o.value, label: o.label, description: o.description }))}
                   onChange={(v) => store.setWorkdir(app.id, v)}
                 />
-              ) : (
-                <p className="text-xs text-slate-500">{t("apps.reason.needSystem")}</p>
-              )}
-            </div>
+              </div>
+            )}
             {app.fields.map((field) => (
               <FieldInput
                 key={field.id}
@@ -489,16 +489,14 @@ export default function AppRunView({
             />
           )}
         </div>
+        {/* Geniş ekranda bilgi kutusu: formun yanında, kaydırırken sabit (run başlamadan ve dosya açık değilken) */}
+        {!s.run && !openFile && (
+          <aside aria-label={t("apps.info.label.what")} className="sticky top-0 hidden w-[320px] shrink-0 self-start xl:block">
+            <AppInfoBox app={app} />
+          </aside>
+        )}
+        </div>
       </div>
-      {/* Geniş ekranda bilgi kutusu: sağ panel (run başlamadan ve dosya açık değilken) */}
-      {!s.run && !openFile && (
-        <aside
-          aria-label={t("apps.info.label.what")}
-          className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-line p-4 xl:flex"
-        >
-          <AppInfoBox app={app} />
-        </aside>
-      )}
       {openFile && (
         <aside aria-label={baseName(openFile)} className="flex w-[46%] min-w-[320px] flex-col border-l border-line bg-card">
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">

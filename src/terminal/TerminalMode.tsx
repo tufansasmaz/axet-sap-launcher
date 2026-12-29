@@ -10,7 +10,7 @@ import { layoutOf, minimizedOf, workspaceViewOf } from "../stores/terminalReduce
 import type { TerminalWorkspace } from "../stores/terminalTypes";
 import { MAX_TERMINAL_PANES } from "../../app-electron/shared/terminalLayout";
 import { leafIds, type DropZone, type LayoutPreset, type SplitDir } from "../../app-electron/shared/terminalTree";
-import { TOOL_BUTTON } from "../ui/buttons";
+import { ICON_BUTTON, TOOL_BUTTON } from "../ui/buttons";
 import TerminalPaneView from "./TerminalPaneView";
 import NewPaneDialog from "./NewPaneDialog";
 import { ENGINE_LABEL, paneLabel } from "../agents/agentLabels";
@@ -88,12 +88,6 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
                       rects.current[w.id] = next;
                     }}
                   />
-                )}
-                {/* Hazır yerleşim düğmesi: 2+ görünür bölme varken sağ üste yüzer. */}
-                {leafIds(layoutOf(w)).length > 1 && (
-                  <div className="absolute right-1 top-1 z-10">
-                    <PresetLayoutMenu workspaceId={w.id} />
-                  </div>
                 )}
                 {/* Hiç bölme yoksa ya da hepsi şeritteyse. Bölmelerin üstünde: tıklamayı onlar almasın. */}
                 {leafIds(layoutOf(w)).length === 0 && (
@@ -293,7 +287,7 @@ const PRESETS: { key: LayoutPreset; labelKey: TranslationKey }[] = [
 ];
 
 /** Hazır yerleşim seçici: ızgara simgesi düğme + açılır liste. */
-function PresetLayoutMenu({ workspaceId }: { workspaceId: string }) {
+export function PresetLayoutMenu({ workspaceId }: { workspaceId: string }) {
   const t = useT();
   const { commands } = useTerminalStore();
   const [open, setOpen] = useState(false);
@@ -307,7 +301,7 @@ function PresetLayoutMenu({ workspaceId }: { workspaceId: string }) {
           aria-label={t("terminal.presetLayouts")}
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className={`${TOOL_BUTTON} h-6 w-6 p-0`}
+          className={ICON_BUTTON}
         >
           <LayoutGrid size={14} />
         </button>

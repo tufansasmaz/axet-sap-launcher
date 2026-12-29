@@ -146,9 +146,7 @@ function RoleCard({
       className={`flex min-w-0 flex-col gap-0.5 rounded-md border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500 ${
         selected
           ? "border-accent-500/50 bg-[var(--accent-glow)]"
-          : isLead
-            ? "border-[var(--status-warning-border)] hover:border-[var(--status-warning-text)]"
-            : "border-line hover:border-slate-500"
+          : "border-line hover:border-slate-500"
       }`}
     >
       <span className="flex items-center gap-1 text-xs font-semibold text-slate-100">
