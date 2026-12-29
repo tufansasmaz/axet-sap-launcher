@@ -29,6 +29,10 @@ import ChatModeBadge from "./components/ChatModeBadge";
 // 2026-10-01, silinmez). Ana pakette yük oluşturmaması için tembel yükleniyor.
 const SapGuiScriptingHome = lazy(() => import("./components/SapGuiScriptingHome"));
 const ScriptSidebar = lazy(() => import("./components/ScriptSidebar"));
+// Uygulamalar ekranı (2026-12-29): bkz. src/apps.
+import { AppsProvider } from "./apps/appsStore";
+import AppsScreen from "./apps/AppsScreen";
+import AppsSidebar from "./apps/AppsSidebar";
 import { ScriptStoreProvider } from "./stores/scriptStore";
 import LogonSidebar from "./components/LogonSidebar";
 import SystemPanel from "./components/SystemPanel";
@@ -1036,6 +1040,7 @@ export default function App() {
   return (
     <LanguageProvider language={language}>
       <ChatStoreProvider pushToast={pushToast}>
+      <AppsProvider>
       <ScriptStoreProvider>
       <TerminalStoreProvider
         config={config}
@@ -1122,6 +1127,8 @@ export default function App() {
                 onRefreshFromSapLogon={() => refreshWithToast("app.refreshedFromSapLogon")}
                 onReloadList={() => refreshWithToast("app.listReloaded")}
               />
+            ) : listMode === "apps" ? (
+              <AppsSidebar onShowCatalog={() => setActivity("apps")} />
             ) : listMode === "sapGuiScripting" ? (
               <Suspense fallback={null}><ScriptSidebar /></Suspense>
             ) : (
@@ -1169,7 +1176,15 @@ export default function App() {
             }
           />
         </div>
-        {activity === "axetCode" || activity === "terminal" ? null : activity === "sapGuiScripting" ? (
+        {activity === "axetCode" || activity === "terminal" ? null : activity === "apps" ? (
+          <AppsScreen
+            active={activity === "apps"}
+            systems={activeContext.systems ?? (activeContext.sap ? [activeContext.sap] : [])}
+            focusedSap={activeContext.sap}
+            workspaceDir={config?.axetWorkspaceDir ?? ""}
+            onOpenChat={() => setActivity("axetCode")}
+          />
+        ) : activity === "sapGuiScripting" ? (
           <Suspense fallback={null}><SapGuiScriptingHome activeSap={activeContext.sap} /></Suspense>
         ) : activity === "readiness" ? (
           // Yetenek profili burada FORM DEĞİL, doğrudan kaydediliyor: bu ekranın
@@ -1413,6 +1428,7 @@ export default function App() {
         </AgentStatusProvider>
       </TerminalStoreProvider>
       </ScriptStoreProvider>
+      </AppsProvider>
       </ChatStoreProvider>
     </LanguageProvider>
   );

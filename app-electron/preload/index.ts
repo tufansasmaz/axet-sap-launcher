@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AdtCapabilities } from "../shared/adtCapabilities";
 import type { DataClearError } from "../shared/types";
+import type { AppRunOptions, AppSkillAvailability } from "../shared/appsTypes";
 import type {
   ActiveContext,
   ActiveGuiContext,
@@ -373,6 +374,33 @@ const api = {
       callback(requestId, progress);
     ipcRenderer.on("axetChat:progress", listener);
     return () => ipcRenderer.removeListener("axetChat:progress", listener);
+  },
+  // Uygulamalar ekranı (bkz. main/appsIpc.ts): sohbetle aynı başsız köprü.
+  // Durdur ve soru cevabı sohbetin kanallarından (`cancelChatMessage`,
+  // `answerChatQuestion`) gidiyor; olaylar ayrı kanallarda.
+  runAppTurn: (
+    requestId: string,
+    chatId: string,
+    cwd: string,
+    prompt: string,
+    opts: AppRunOptions
+  ): Promise<AxetChatSendResult> => ipcRenderer.invoke("apps:run", requestId, chatId, cwd, prompt, opts),
+  appSkillAvailability: (names: string[]): Promise<AppSkillAvailability> =>
+    ipcRenderer.invoke("apps:skillAvailability", names),
+  onAppChunk: (callback: (requestId: string, text: string) => void) => {
+    const listener = (_event: unknown, requestId: string, text: string) => callback(requestId, text);
+    ipcRenderer.on("apps:chunk", listener);
+    return () => ipcRenderer.removeListener("apps:chunk", listener);
+  },
+  onAppActivity: (callback: (requestId: string, activity: AxetChatActivity) => void) => {
+    const listener = (_event: unknown, requestId: string, activity: AxetChatActivity) => callback(requestId, activity);
+    ipcRenderer.on("apps:activity", listener);
+    return () => ipcRenderer.removeListener("apps:activity", listener);
+  },
+  onAppProgress: (callback: (requestId: string, progress: AxetChatProgress) => void) => {
+    const listener = (_event: unknown, requestId: string, progress: AxetChatProgress) => callback(requestId, progress);
+    ipcRenderer.on("apps:progress", listener);
+    return () => ipcRenderer.removeListener("apps:progress", listener);
   },
   saveChatAttachment: (fileName: string, base64Data: string): Promise<ChatAttachmentSaveResult> =>
     ipcRenderer.invoke("chatAttachments:save", fileName, base64Data),

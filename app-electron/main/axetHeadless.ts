@@ -18,6 +18,7 @@ import { mt } from "./i18n";
 import type { AxetChatActivity, AxetChatProgress, AxetModelEntry } from "../shared/types";
 import { axetCodeVersion, compareVersions, noteUpdateLine } from "./axetCodeVersion";
 import { axetSpawnEnv } from "./axetSpawnEnv";
+import { stripAdtEnv } from "./sapSystems";
 import {
   finishAuthFailure,
   finishPoisonsHistory,
@@ -68,6 +69,13 @@ export interface HeadlessTurnArgs {
    * garanti ediyor. İlk `-v` satırları havuzun tamponundan normal yoldan geliyor.
    */
   prewarmed?: ChildLike | null;
+  /**
+   * `"none"`: sürece ADT adresi/jetonu VERİLMİYOR (bkz. sapSystems.ts
+   * `stripAdtEnv`). Uygulamalar ekranının taslak/yeniden üret turları SAP'ye
+   * hiçbir şey yazmamalı; DEV'deki onaylı yazma sunucusu jetonsuz isteğe 401
+   * dönüyor. Verilmezse sohbetle aynı ortam.
+   */
+  sapAccess?: "none" | "default";
   onSessionId(id: string): void;
   onChunk(text: string): void;
   onActivity(activity: AxetChatActivity): void;
@@ -365,8 +373,22 @@ export function startHeadlessTurn(args: HeadlessTurnArgs, deps: HeadlessDeps = d
   let lastFinish: AxetDbMessage["parts"][number] | undefined;
   let finished = false;
 
+  // SAP erişimi kapalı turda ısıtılmış süreç KULLANILMIYOR: o tam ortamla
+  // (ADT jetonuyla) açılmıştı. Kapatılıp yenisi açılıyor.
+  const noSap = args.sapAccess === "none";
+  if (noSap && args.prewarmed) {
+    try {
+      deps.killTree(args.prewarmed);
+    } catch {
+      // zaten kapanmış olabilir
+    }
+  }
+  const spawnEnv = (): NodeJS.ProcessEnv => {
+    const env = deps.env(args.useConnectors, args.cwd);
+    return noSap ? stripAdtEnv({ ...env }) : env;
+  };
   const child =
-    args.prewarmed ?? deps.spawn("axet-code", buildRunArgs(args), { cwd: args.cwd, env: deps.env(args.useConnectors, args.cwd) });
+    (noSap ? null : args.prewarmed) ?? deps.spawn("axet-code", buildRunArgs(args), { cwd: args.cwd, env: spawnEnv() });
 
   const signal = () => {
     lastSignalAt = deps.now();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Bot, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, LayoutGrid, MousePointerClick, PanelLeftClose, PanelLeftOpen, Server, Sparkles, type LucideIcon } from "lucide-react";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_KEY_STEP,
@@ -37,7 +37,8 @@ const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
   axetCode: "shell.modeChat",
   sapLauncher: "shell.modeLogon",
   sapGuiScripting: "shell.modeScript",
-  terminal: "shell.modeTerminal"
+  terminal: "shell.modeTerminal",
+  apps: "shell.modeApps"
 };
 
 // Daraltılmış şeritte sekme yok, ikon var; ipucu ve erişilebilir ad modun
@@ -46,13 +47,15 @@ const MODE_ICON: Record<SidebarMode, LucideIcon> = {
   axetCode: Sparkles,
   sapLauncher: Server,
   sapGuiScripting: MousePointerClick,
-  terminal: Bot
+  terminal: Bot,
+  apps: LayoutGrid
 };
 const MODE_NAME: Record<SidebarMode, TranslationKey> = {
   axetCode: "shell.axetCode",
   sapLauncher: "shell.sapLauncher",
   sapGuiScripting: "shell.sapGuiScripting",
-  terminal: "shell.terminal"
+  terminal: "shell.terminal",
+  apps: "shell.apps"
 };
 
 // Kenar çubuğu ana ekranın üstünde duran bir kart (kullanıcı isteği,
@@ -231,7 +234,9 @@ export default function Sidebar({
       {/* Üç sekme ve daralt düğmesi tek satır: daraltılmış şeritte genişlet
           de üstte, ikisi aynı yerde (kullanıcı isteği, 2026-10-01). Düğme
           sekmelerden ~32px alıyor; 264px'te "Terminal" kesilebilir (hesap:
-          ~53px yer, ~56px gerekiyor), kullanıcı bunu bilerek seçti. */}
+          ~53px yer, ~56px gerekiyor), kullanıcı bunu bilerek seçti.
+          Uygulamalar (2026-12-29) dördüncü sekme: tek satırda dört sekme
+          ~41px'e iner ve hepsi kesilirdi; ızgara 2×2 — her etiket tam okunuyor. */}
       <div className="flex shrink-0 items-center gap-1 p-2">
         <Tabs
           className="min-w-0 flex-1"
@@ -239,7 +244,7 @@ export default function Sidebar({
           items={items}
           value={readinessOpen ? null : mode}
           onChange={onModeChange}
-          columns={3}
+          columns={2}
         />
         <button
           type="button"

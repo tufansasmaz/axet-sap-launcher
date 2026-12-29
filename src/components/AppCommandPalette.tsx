@@ -46,6 +46,7 @@ export function buildPaletteItems(
     goTo("chat", t("shell.modeChat"), "axetCode"),
     goTo("logon", t("shell.modeLogon"), "sapLauncher"),
     goTo("terminal", t("shell.modeTerminal"), "terminal"),
+    goTo("apps", t("shell.modeApps"), "apps"),
     goTo("readiness", t("shell.readiness"), "readiness"),
     { id: "settings", group: "action", label: t("palette.openSettings"), run: actions.openSettings },
     { id: "report-problem", group: "action", label: t("palette.reportProblem"), run: actions.reportProblem },

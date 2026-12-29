@@ -1,4 +1,5 @@
 import type { AxetUpdateInfo } from "../app-electron/shared/types";
+import type { AppRunOptions, AppSkillAvailability } from "../app-electron/shared/appsTypes";
 import type { AdtCapabilities } from "../app-electron/shared/adtCapabilities";
 import type { AgentAnswerResult, AgentEngineInfo, AgentRegistration, AgentStatusEvent, AxetAgentEntry } from "../app-electron/shared/agentTypes";
 import type { AgentSendResult } from "../app-electron/shared/agentMessage";
@@ -274,6 +275,18 @@ export interface AxetApi {
   onChatProgress: (
     callback: (requestId: string, progress: AxetChatProgress) => void
   ) => () => void;
+  // Uygulamalar ekranı (bkz. main/appsIpc.ts).
+  runAppTurn: (
+    requestId: string,
+    chatId: string,
+    cwd: string,
+    prompt: string,
+    opts: AppRunOptions
+  ) => Promise<AxetChatSendResult>;
+  appSkillAvailability: (names: string[]) => Promise<AppSkillAvailability>;
+  onAppChunk: (callback: (requestId: string, text: string) => void) => () => void;
+  onAppActivity: (callback: (requestId: string, activity: AxetChatActivity) => void) => () => void;
+  onAppProgress: (callback: (requestId: string, progress: AxetChatProgress) => void) => () => void;
   saveChatAttachment: (fileName: string, base64Data: string) => Promise<ChatAttachmentSaveResult>;
   readChatAttachmentPreview: (filePath: string) => Promise<ChatAttachmentPreviewResult>;
   loadChatSessions: () => Promise<ChatSessionsLoadResult>;

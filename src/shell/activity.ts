@@ -8,19 +8,21 @@ export type Activity =
   | "axetFlowsLive"
   | "sapGuiScripting"
   | "terminal"
-  | "readiness";
+  | "readiness"
+  | "apps";
 
 // Kenar çubuğunda listesi olan ekranlar; mod seçicinin sekmeleri bu sırada.
 //
 // Script (`sapGuiScripting`) kullanıcı kararıyla gizli (2026-10-01): kodu,
 // tipi ve listesi duruyor, yalnız seçiciye ve Ctrl+N kısayoluna girmiyor.
 // Geri açmak için diziye Logon'dan sonra eklemek yetiyor.
-export type SidebarMode = "axetCode" | "sapLauncher" | "sapGuiScripting" | "terminal";
+export type SidebarMode = "axetCode" | "sapLauncher" | "sapGuiScripting" | "terminal" | "apps";
 
-export const SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "terminal"];
+// Uygulamalar (2026-12-29) Ajanlar'dan sonra: Ctrl+4.
+export const SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "terminal", "apps"];
 
 // Tip koruması gizli modu da tanıyor; yoksa `SidebarMode` tipiyle çelişirdi.
-const ALL_SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "sapGuiScripting", "terminal"];
+const ALL_SIDEBAR_MODES: SidebarMode[] = ["axetCode", "sapLauncher", "sapGuiScripting", "terminal", "apps"];
 
 export function isSidebarMode(activity: Activity): activity is SidebarMode {
   return (ALL_SIDEBAR_MODES as Activity[]).includes(activity);
