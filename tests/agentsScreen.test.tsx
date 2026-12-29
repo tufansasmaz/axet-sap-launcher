@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Ajanlar ekranı (spec 2026-10-18 ajanlar-yeniden §2, düzen rev.2):
 // Sohbet bileşeni ve TerminalMode hep takılı. Ajanlar-ux §1, §4: üst şerit
-// TEK satır (ekip sekmeleri + "+ Ekip" + "+ Kabuk" / "+ Ajan"); görünüm
+// TEK satır (ekip sekmeleri + "+ Ekip" + "+ Terminal" / "+ Ajan"); görünüm
 // seçimi içerik alanının sol kenarındaki dikey rayda.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -83,14 +83,21 @@ describe("AgentsScreen", () => {
     expect(onShowAgents).toHaveBeenCalled();
   });
 
-  it("üst şerit tek satır: ekip sekmeleri, + Ekip, + Kabuk, + Ajan aynı alçak satırda; görünüm seçimi şeritte değil", () => {
+  it("üst şerit tek satır: ekip sekmeleri, + Ekip, + Terminal, + Ajan aynı alçak satırda; görünüm seçimi şeritte değil", () => {
     setup(false);
     const strip = document.querySelector("[data-agents-strip]") as HTMLElement;
     expect(strip.className.split(" ")).toEqual(expect.arrayContaining(["flex", "h-9", "items-center"]));
     expect(strip.className).not.toContain("flex-col");
     expect(within(strip).getByRole("tablist", { name: "Ekipler" })).toBeTruthy();
-    for (const name of ["Ekip", "Kabuk", "Ajan"]) expect(within(strip).getByRole("button", { name })).toBeTruthy();
+    for (const name of ["Ekip", "Terminal", "Ajan"]) expect(within(strip).getByRole("button", { name })).toBeTruthy();
     expect(within(strip).queryByRole("tablist", { name: "Görünüm" })).toBeNull();
+  });
+
+  it("bolme sayisi yalniz 0'dan buyukken gosterilir", () => {
+    // 0 bolmede bölme sayacı görünmemeli; bölme ekleyince çıkmalı.
+    setup(false, ws({ panes: [] }));
+    const strip = document.querySelector("[data-agents-strip]") as HTMLElement;
+    expect(within(strip).queryByText(/\/ 9 bölme/)).toBeNull();
   });
 
   it("görünüm rayı içerik alanında, dikey", () => {

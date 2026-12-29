@@ -442,14 +442,11 @@ describe("Akış — ajanın cevabı ve düzen", () => {
     expect(header.textContent).toContain("1 soru");
   });
 
-  it("hiç ajan yokken net çağrı: 'İlk ajanını ekle' ekle isteğini yayınlıyor", () => {
-    const heard = vi.fn();
-    window.addEventListener("ntt:add-agent", heard);
+  it("hiç ajan yokken sol panelde bilgi metni goruntulenir, birincil cta butonu yok", () => {
+    // CTA butonu sol panelden kaldırıldı: AgentsEmptyState merkezi tek birincil eylem.
     setup([ws("w1", [])]);
     expect(document.querySelector("[data-flow-empty]")?.textContent).toContain("Ekipte henüz ajan yok");
-    fireEvent.click(screen.getByRole("button", { name: "İlk ajanını ekle" }));
-    expect(heard).toHaveBeenCalledTimes(1);
-    window.removeEventListener("ntt:add-agent", heard);
+    expect(screen.queryByRole("button", { name: "İlk ajanını ekle" })).toBeNull();
   });
 
   it("mesaj kutusu demodaki gibi ekibe yazıyor: ipucu metni", () => {
