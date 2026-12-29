@@ -36,10 +36,10 @@ function setup(view: TerminalWorkspace["view"], language: "tr" | "en" = "tr", co
 const rail = () => screen.getByRole("tablist", { name: "Görünüm" });
 
 describe("ViewRail", () => {
-  it("beş sekme alt alta: Pano başta, Araçlar sonda; dikey, içeriğin üstünde yüzüyor", () => {
+  it("dört sekme alt alta: Terminal başta, Araçlar sonda; dikey, içeriğin üstünde yüzüyor", () => {
     setup("office");
     const labels = screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"));
-    expect(labels).toEqual(["Pano", "Terminal", "Ofis", "Dosyalar", "Araçlar"]);
+    expect(labels).toEqual(["Terminal", "Ofis", "Dosyalar", "Araçlar"]);
     expect(rail().getAttribute("aria-orientation")).toBe("vertical");
     expect(rail().className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "absolute", "rounded-full", "hover:rounded-md"]));
     // Etiket ipucunda: her düğmenin title'ı var.
@@ -60,13 +60,13 @@ describe("ViewRail", () => {
   it("aşağı/yukarı ok sırayla geziyor ve uçlarda dönüyor; Home/End; yatay oklar bir şey yapmıyor", () => {
     const commands = setup("panes");
     fireEvent.keyDown(rail(), { key: "ArrowDown" });
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "office"); // Ofis Terminal'in hemen altında (ajanlar-ofis turu)
+    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "office"); // Ofis Terminal'in hemen altında
     fireEvent.keyDown(rail(), { key: "ArrowUp" });
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "overview"); // Terminal'in bir öncesi Pano
+    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "tools"); // Terminal'in bir öncesi (uçta döner) Araçlar
     fireEvent.keyDown(rail(), { key: "End" });
     expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "tools");
     fireEvent.keyDown(rail(), { key: "Home" });
-    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "overview");
+    expect(commands.setWorkspaceView).toHaveBeenLastCalledWith("w1", "panes");
     const calls = (commands.setWorkspaceView as ReturnType<typeof vi.fn>).mock.calls.length;
     fireEvent.keyDown(rail(), { key: "ArrowRight" });
     expect((commands.setWorkspaceView as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
