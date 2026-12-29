@@ -638,6 +638,12 @@ Gezgini** paneli açılır — bu, o sistem için oluşturulan proje klasörün�
 - Bir dosyaya tıklayınca üstte bir **sekme** açılır ve içeriği ana panelde
   gösterilir — birden fazla dosya açıp sekmeler arasında geçebilirsin,
   "Sistem Detayı" sekmesiyle sistem bilgisi paneline geri dönebilirsin.
+  Aynı yöntem **Sohbet > Dosyalar panelinde** ve **Ajanlar > Dosyalar
+  görünümünde** de geçerlidir; tıklanan dosya ana içerik alanını tümüyle
+  kaplayarak açılır. Birden fazla dosya açık olabilir; sekme çubuğunda
+  kaydedilmemiş değişiklik olan sekmeler bir nokta (●) ile işaretlenir.
+  - **Ctrl+S** → aktif sekmeyi kaydet
+  - **Ctrl+W** → aktif sekmeyi kapat (kaydedilmemiş değişiklik varsa onay istenir)
 - **Metin dosyaları** (`.txt`, `.md`, `.json`, `.xml`, `.ps1`, `.log`, kaynak
   kodu dosyaları vb.) doğrudan okunabilir biçimde gösterilir.
 - **Word (.docx)** dosyaları biçimlendirilmiş (başlık, paragraf, tablo)
@@ -1231,8 +1237,9 @@ Sol panelin altındaki **Pano** düğmesi açar; uygulama ilk açılışta da Pa
 
 ## Bildirim Merkezi
 
-Başlık çubuğunda sağda **zil ikonu** (**🔔**) bulunur. Okunmamış bildirim
-varsa köşesinde sayı görünür.
+Sol paneldeki mod ızgarasının sağında, **daralt düğmesinin hemen altında**
+**zil ikonu** (**🔔**) bulunur. Daraltılmış şeritte de görünür. Okunmamış
+bildirim varsa köşesinde sayı görünür.
 
 - Zile tıklayınca panel açılır: son bildirimlerin listesi (en yeni üste).
 - **Tümünü okundu say** düğmesiyle tüm bildirimler temizlenebilir.

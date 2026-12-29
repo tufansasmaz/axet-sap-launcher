@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { ExternalLink, FolderOpen, PanelRightClose, X } from "lucide-react";
+import { useEffect } from "react";
+import { ExternalLink, FolderOpen, PanelRightClose } from "lucide-react";
 import type { FsEntry } from "../../app-electron/shared/types";
 import FileExplorer from "./FileExplorer";
-import FileViewer from "./FileViewer";
+import { useDocFiles } from "../lib/docFilesContext";
 import { useT } from "../i18n";
 
 interface Props {
@@ -28,22 +28,25 @@ interface Props {
 //   1. GÖRMEK       → ağaç, sohbetin KENDİ çalışma klasörünü gösteriyor.
 //   2. DİREKT       → `autoRefresh`: ajan dosyayı yazdığı anda ağaç tazeleniyor,
 //                     YENİLE'ye basmak gerekmiyor.
-//   3. MÜDAHALE     → `editable`: metin dosyası panelde düzenlenip kaydediliyor.
+//   3. MÜDAHALE     → dosya tıklanınca DocTabsViewer katmanında tam alanda açılıyor
+//                     (bkz. App.tsx DocTabsViewer + lib/docFilesContext.tsx).
 //
-// Gezgin ve önizleme AYNI bileşenler (FileExplorer/FileViewer) — SAP Launcher
-// ekranındakiyle birebir aynı, sadece bu iki yetenek orada kapalı.
+// Gezgin Sohbet ve Ajanlar > Dosyalar ile aynı bileşen (FileExplorer);
+// FileViewer artık bu panelin içinde değil — DocFilesContext üzerinden
+// ana içerik alanına taşındı (kullanıcı isteği, 2026-12-29).
 export default function ChatFilesPanel({ rootDir, rootLabel, onClose, active }: Props) {
   const t = useT();
-  const [openFile, setOpenFile] = useState<FsEntry | null>(null);
-  // Diskteki değişiklik önizlemeye de yansısın diye artan sayaç. İzleyici
-  // FileExplorer'ın içinde; buraya `onExternalChange` ile geliyor.
-  const [reloadToken, setReloadToken] = useState(0);
+  const { openFile } = useDocFiles();
 
-  // Kök değişince (başka bir sohbete/sisteme geçiş) açık dosya kapanıyor —
-  // artık başka bir klasörün ağacına bakılıyor, eski dosya orada yok.
-  useEffect(() => {
-    setOpenFile(null);
-  }, [rootDir]);
+  // Kök değişince (başka bir sohbete/sisteme geçiş) zaten yeni sekme
+  // beklenmiyor; açık sekmeler global — kullanıcı kendisi kapatır.
+  // (Eskiden `setOpenFile(null)` ile yerel görüntüleyici temizleniyordu;
+  //  artık burada temizlenecek yerel durum yok.)
+  useEffect(() => {}, [rootDir]);
+
+  const handleSelectFile = (entry: FsEntry) => {
+    openFile(entry.path, entry.name);
+  };
 
   return (
     // Soldaki kenar çubuğu gibi ana ekranın üstünde duran kart (kullanıcı
@@ -78,40 +81,19 @@ export default function ChatFilesPanel({ rootDir, rootLabel, onClose, active }: 
         </div>
       </div>
 
-      {/* Dosya açıkken ağaç üst yarıya çekiliyor: ikisi de aynı anda görünür
-          olmalı — kullanıcı dosyayı düzeltirken ajan komşu dosyayı yazıyor
-          olabilir ve bunu görmesi işin yarısı. */}
-      <div className={`min-h-0 ${openFile ? "h-[45%] shrink-0" : "flex-1"} overflow-hidden`}>
+      {/* Dosya açma artık DocTabsViewer katmanında tam alan; ağaç her zaman
+          tam yükseklikte. Önceki tasarımda dosya açıkken ağaç üst %45'e
+          çekiliyordu — bu kısıtlama kalktı. */}
+      <div className="min-h-0 flex-1 overflow-hidden">
         <FileExplorer
           rootDir={rootDir}
           rootLabel={rootLabel}
-          selectedPath={openFile?.path ?? null}
-          onSelectFile={setOpenFile}
+          selectedPath={null}
+          onSelectFile={handleSelectFile}
           autoRefresh={active}
           browsable
-          onExternalChange={() => setReloadToken((n) => n + 1)}
         />
       </div>
-
-      {openFile && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-line-subtle">
-          <div className="flex shrink-0 items-center justify-between gap-2 bg-app px-3 py-1.5">
-            <span className="truncate font-mono text-[11px] text-slate-300" title={openFile.path}>
-              {openFile.name}
-            </span>
-            <button
-              onClick={() => setOpenFile(null)}
-              title={t("chatFiles.closeFile")}
-              className="cursor-pointer rounded p-0.5 text-slate-500 transition hover:bg-hover hover:text-slate-200"
-            >
-              <X size={12} />
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
-            <FileViewer path={openFile.path} name={openFile.name} editable reloadToken={reloadToken} />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

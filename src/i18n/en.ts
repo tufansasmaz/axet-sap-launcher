@@ -2775,5 +2775,11 @@ export const en: Record<TranslationKey, string> = {
   "notifications.systemDisconnect": "System disconnected: {system}",
   "notifications.goToAgents": "Go to Agents",
   "notifications.goToApps": "Go to Apps",
-  "notifications.goToWrite": "Go to approval"
+  "notifications.goToWrite": "Go to approval",
+  "docTabs.unsavedDot": "●",
+  "docTabs.closeTabTitle": "Close tab (Ctrl+W)",
+  "docTabs.confirmCloseTitle": "Unsaved changes",
+  "docTabs.confirmCloseMessage": "'{name}' has unsaved changes. Are you sure you want to close it?",
+  "docTabs.confirmCloseYes": "Close without saving",
+  "docTabs.openDocTab": "Document tab"
 };

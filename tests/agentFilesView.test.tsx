@@ -85,10 +85,12 @@ describe("Ajanlar > Dosyalar", () => {
     expect(screen.queryByRole("button", { name: "Gezgin'de aç" })).toBeNull();
   });
 
-  it("onizleme salt okunur: FileViewer'a editable verilmiyor", () => {
+  it("dosya acilisi DocFilesContext üzerinden gidiyor: FilesView icinde FileViewer yok", () => {
+    // Dosyalar artik yan panelde degil, global DocTabsViewer katmaninda aciliyor
+    // (useDocFiles().openFile). FilesView kendi icinde FileViewer barindirmiyor.
     const src = readFileSync(path.join(__dirname, "..", "src", "agents", "FilesView.tsx"), "utf8");
-    expect(src).toMatch(/<FileViewer [^>]*\/>/);
-    expect(src).not.toMatch(/<FileViewer [^>]*editable/);
+    expect(src).not.toMatch(/<FileViewer/);
+    expect(src).toMatch(/useDocFiles/);
   });
 
   it("gorunum rayinda ve kayitta 'files' var", () => {

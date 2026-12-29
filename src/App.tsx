@@ -17,6 +17,7 @@ import TitleBar from "./components/TitleBar";
 import DashboardScreen from "./dashboard/DashboardScreen";
 import NotificationPanel from "./notifications/NotificationPanel";
 import { pushNotification } from "./notifications/notificationCenter";
+import { DocFilesProvider, useDocFiles } from "./lib/docFilesContext";
 import Sidebar from "./shell/Sidebar";
 import { listModeOf, isSidebarMode, type Activity, type SidebarMode } from "./shell/activity";
 import { useShellShortcuts } from "./shell/useShellShortcuts";
@@ -72,7 +73,7 @@ import { applyAppearance } from "./ui/appearance";
 import { DEFAULT_PALETTE } from "../app-electron/shared/themeSurfaces";
 import { useActiveContext } from "./lib/useActiveContext";
 import { useDocumentLanguage } from "./ui/useDocumentLanguage";
-import { LanguageProvider, translate } from "./i18n";
+import { LanguageProvider, translate, useT } from "./i18n";
 
 // Yenileme animasyonunun EN AZ görünür kalacağı süre. Yerel XML okuması
 // ~15ms; bayrağı hemen indirmek dönme animasyonunu hiç çizdirmiyordu ve
@@ -107,6 +108,60 @@ function loadSavedActivity(): Activity {
   } catch {
     return "dashboard";
   }
+}
+
+// Belge sekmeleri (Sohbet ve Ajanlar modu için) — DocFilesContext tüketimi.
+// App bileşeninin JSX'i içinde render ediliyor; DocFilesProvider içinde
+// olduğu için useDocFiles() burada çalışıyor.
+function DocTabsViewer({ visible }: { visible: boolean }) {
+  const { files, activePath, setActivePath, requestClose, setDirty, pendingClose, confirmClose, cancelClose } = useDocFiles();
+  const t = useT();
+
+  // Ctrl+W: aktif sekmeyi kapat.
+  useEffect(() => {
+    if (!visible || files.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        if (activePath) requestClose(activePath);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, files.length, activePath, requestClose]);
+
+  if (!visible || files.length === 0 || !activePath) return null;
+  const activeFile = files.find((f) => f.path === activePath);
+
+  // `absolute inset-0 z-10`: Sohbet/Ajanlar içeriğinin üzerine tam kapama.
+  // AgentsScreen'in mount durumu bozulmuyor (hareket eden cevap, pty'ler).
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col overflow-hidden bg-app">
+      <FileTabs
+        files={files}
+        activeFilePath={activePath}
+        onSelect={setActivePath}
+        onClose={requestClose}
+      />
+      {activeFile && (
+        <FileViewer
+          key={activeFile.path}
+          path={activeFile.path}
+          name={activeFile.name}
+          editable
+          onDirtyChange={(dirty) => setDirty(activeFile.path, dirty)}
+        />
+      )}
+      <ConfirmDialog
+        open={pendingClose !== null}
+        title={t("docTabs.confirmCloseTitle")}
+        message={t("docTabs.confirmCloseMessage", { name: pendingClose?.name ?? "" })}
+        confirmLabel={t("docTabs.confirmCloseYes")}
+        onConfirm={confirmClose}
+        onCancel={cancelClose}
+      />
+    </div>
+  );
 }
 
 export default function App() {
@@ -1060,6 +1115,7 @@ export default function App() {
 
   return (
     <LanguageProvider language={language}>
+      <DocFilesProvider>
       <ChatStoreProvider pushToast={pushToast}>
       <AppsProvider>
       <ScriptStoreProvider>
@@ -1087,7 +1143,6 @@ export default function App() {
           onShowSystem={handleShowActiveSystem}
           onClearSap={handleClearActiveSap}
           onFocusSap={handleFocusSap}
-          notificationBell={<NotificationPanel onNavigate={setActivity} />}
         />
         <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
@@ -1118,6 +1173,7 @@ export default function App() {
               ...(activity === "axetCode" ? {} : { axetCode: <ChatModeBadge /> }),
               ...(activity === "terminal" ? {} : { terminal: <AgentsModeBadge /> })
             }}
+            notificationBell={<NotificationPanel onNavigate={setActivity} />}
           >
             {listMode === "axetCode" ? (
               <ChatSidebar
@@ -1164,7 +1220,8 @@ export default function App() {
               <FlowSidebar />
             )}
           </Sidebar>
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* `relative`: DocTabsViewer `absolute inset-0` ile bu kabı kaplar */}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* axet.code HER ZAMAN mount — gizlenirken CSS ile gizleniyor, koşullu
             render EDİLMİYOR (kullanıcı isteği, 2026-09-04: *"eğer açıksa ve
             herhangi bir sohbet devam ediyosa ekran değiştiğinde de sabit
@@ -1184,6 +1241,10 @@ export default function App() {
             görünürlükleri sekmeye bağlı. Terminal'in görünürlüğü sağlayıcıya
             `visible` ile ayrıca söyleniyor; gizliyken gelen çıktı alanı
             "okunmadı" yapıyor. */}
+        {/* Belge sekmeleri (Sohbet/Ajanlar modu): DocFilesContext'ten açık belge
+            varsa bu katman içeriği tamamen kaplar; altındaki AgentsScreen
+            mount'lu kalıyor (akan cevap, pty'ler). */}
+        <DocTabsViewer visible={activity === "axetCode" || activity === "terminal"} />
         <div className={activity === "axetCode" || activity === "terminal" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"}>
           <AgentsScreen
             chatActive={activity === "axetCode"}
@@ -1464,6 +1525,7 @@ export default function App() {
       </ScriptStoreProvider>
       </AppsProvider>
       </ChatStoreProvider>
+      </DocFilesProvider>
     </LanguageProvider>
   );
 }

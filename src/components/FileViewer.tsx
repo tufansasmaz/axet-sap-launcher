@@ -24,6 +24,11 @@ interface Props {
    * üzerine gelen bir tazeleme, kaybedilen emek demek.
    */
   reloadToken?: number;
+  /**
+   * Kaydedilmemiş değişiklik durumu değişince çağrılır. Belge sekmeleri
+   * (DocFilesContext) bu bilgiyle sekme başlığına kaydedilmemiş nokta koyar.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 type LoadState =
@@ -104,7 +109,7 @@ function handleDocxLinkClick(event: MouseEvent<HTMLDivElement>) {
   }
 }
 
-export default function FileViewer({ path, name, editable = false, reloadToken = 0 }: Props) {
+export default function FileViewer({ path, name, editable = false, reloadToken = 0, onDirtyChange }: Props) {
   const t = useT();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   // Resim yakınlaştırma: 1 = %100, adım 0.25.
@@ -125,6 +130,11 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
     setEditDraft(null);
     setSaveError(null);
     setZoom(1);
+    // Yeni dosyaya geçilince dirty sıfırlanıyor.
+    onDirtyChange?.(false);
+    // onDirtyChange kasıtlı olarak bağımlılık listesinde yok: prop referansı
+    // değişmesi bu efekti tetiklememeli (path ile path'e bağlı).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
   useEffect(() => {
@@ -191,6 +201,7 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
     // ve okumak, izleyicinin tetiklediği tazelemeyle yarışırdı.
     setState({ kind: "text", content: editDraft, truncated: false });
     setEditDraft(null);
+    onDirtyChange?.(false);
   };
 
   if (state.kind === "loading") {
@@ -348,6 +359,7 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
                 onClick={() => {
                   setEditDraft(null);
                   setSaveError(null);
+                  onDirtyChange?.(false);
                 }}
                 className={btn("ghost", "sm")}
               >
@@ -368,7 +380,13 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
       {isEditing ? (
         <textarea
           value={editDraft}
-          onChange={(e) => setEditDraft(e.target.value)}
+          onChange={(e) => {
+            setEditDraft(e.target.value);
+            // İlk değişiklikte dirty=true bildir (başlangıç değerinden farklılaştı).
+            if (state.kind === "text" && e.target.value !== state.content) {
+              onDirtyChange?.(true);
+            }
+          }}
           spellCheck={false}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {

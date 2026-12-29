@@ -30,6 +30,12 @@ export interface SidebarProps {
   // Sekmenin (daraltılmışken ikonun) yanındaki küçük işaret — başka moddayken
   // o modda olan biteni haber veriyor (bkz. components/ChatModeBadge.tsx).
   modeBadges?: Partial<Record<SidebarMode, ReactNode>>;
+  /**
+   * Bildirim zili (NotificationPanel). Mod ızgarasının sağındaki daralt
+   * düğmesinin ALTINDA görünür; daraltılmış şeritte de gösterilir.
+   * App.tsx tarafından verilir.
+   */
+  notificationBell?: ReactNode;
 }
 
 const MODE_LABEL: Record<SidebarMode, TranslationKey> = {
@@ -82,7 +88,8 @@ export default function Sidebar({
   onWidthCommit,
   onCollapsedChange,
   children,
-  modeBadges
+  modeBadges,
+  notificationBell
 }: SidebarProps) {
   const t = useT();
 
@@ -187,6 +194,12 @@ export default function Sidebar({
           >
             <PanelLeftOpen size={16} aria-hidden />
           </button>
+          {/* Bildirim zili: daraltılmış şeritte genişlet düğmesinin hemen altında */}
+          {notificationBell && (
+            <div className="mt-0.5">
+              {notificationBell}
+            </div>
+          )}
           <nav aria-label={t("shell.modes")} className="mt-1 flex flex-col items-center gap-1">
             {SIDEBAR_MODES.map((value) => {
               const Icon = MODE_ICON[value];
@@ -271,16 +284,21 @@ export default function Sidebar({
             })}
           </div>
         </nav>
-        <button
-          type="button"
-          onClick={() => toggleCollapsed(true)}
-          data-sidebar-toggle
-          aria-label={t("shell.collapseSidebar")}
-          title={t("shell.collapseSidebar")}
-          className={`${ICON_BTN} mt-1 shrink-0`}
-        >
-          <PanelLeftClose size={14} aria-hidden />
-        </button>
+        {/* Daralt düğmesi + bildirim zili: dikey sütunda */}
+        <div className="flex shrink-0 flex-col items-center gap-0.5 mt-1">
+          <button
+            type="button"
+            onClick={() => toggleCollapsed(true)}
+            data-sidebar-toggle
+            aria-label={t("shell.collapseSidebar")}
+            title={t("shell.collapseSidebar")}
+            className={ICON_BTN}
+          >
+            <PanelLeftClose size={14} aria-hidden />
+          </button>
+          {/* Bildirim zili: daralt düğmesinin hemen altında */}
+          {notificationBell}
+        </div>
       </div>
       <div
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
