@@ -1219,7 +1219,7 @@ export default function App() {
                     onBackToSystem={() => setActiveFilePath(null)}
                   />
                 )}
-                <div className="min-w-0 flex-1 overflow-y-auto">
+                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
                   {activeFilePath ? (
                     <FileViewer
                       path={activeFilePath}

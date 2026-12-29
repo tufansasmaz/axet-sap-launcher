@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { AlertTriangle, FileWarning, FolderOpen, ExternalLink, Pencil, Save } from "lucide-react";
+import { AlertTriangle, FileWarning, FolderOpen, ExternalLink, Pencil, Save, ZoomIn, ZoomOut } from "lucide-react";
 import { useT } from "../i18n";
 import { btn } from "../ui/buttons";
 import { resolveDocxLink, sanitizeDocxHtml } from "../lib/sanitizeDocxHtml";
@@ -107,6 +107,8 @@ function handleDocxLinkClick(event: MouseEvent<HTMLDivElement>) {
 export default function FileViewer({ path, name, editable = false, reloadToken = 0 }: Props) {
   const t = useT();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
+  // Resim yakınlaştırma: 1 = %100, adım 0.25.
+  const [zoom, setZoom] = useState(1);
   // `null` = okuma kipi. Doluysa düzenleme kipindeyiz ve taslak burada.
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -118,9 +120,11 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
 
   // Dosya değişince düzenleme kipinden çıkılıyor — başka bir dosyayı açıp
   // öncekinin taslağını taşımak sessiz bir veri kaybı olurdu.
+  // Yakınlaştırma da sıfırlanıyor: yeni dosya kendi varsayılanıyla açılsın.
   useEffect(() => {
     setEditDraft(null);
     setSaveError(null);
+    setZoom(1);
   }, [path]);
 
   useEffect(() => {
@@ -218,8 +222,39 @@ export default function FileViewer({ path, name, editable = false, reloadToken =
 
   if (state.kind === "image") {
     return (
-      <div className="flex h-full items-center justify-center overflow-auto p-6">
-        <img src={state.dataUrl} alt={name} className="max-h-full max-w-full rounded-sm " />
+      <div className="flex h-full flex-col overflow-hidden">
+        {/* Yakınlaştırma araç çubuğu */}
+        <div className="flex shrink-0 items-center gap-1 border-b border-line-subtle px-3 py-1.5">
+          <button
+            title={t("fileViewer.zoomOut")}
+            aria-label={t("fileViewer.zoomOut")}
+            onClick={() => setZoom((z) => Math.max(0.25, parseFloat((z - 0.25).toFixed(2))))}
+            className={btn("ghost", "sm")}
+            disabled={zoom <= 0.25}
+          >
+            <ZoomOut size={13} />
+          </button>
+          <span className="min-w-[3.5rem] text-center font-mono text-xs text-slate-400">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            title={t("fileViewer.zoomIn")}
+            aria-label={t("fileViewer.zoomIn")}
+            onClick={() => setZoom((z) => parseFloat((z + 0.25).toFixed(2)))}
+            className={btn("ghost", "sm")}
+          >
+            <ZoomIn size={13} />
+          </button>
+        </div>
+        {/* Resim alanı */}
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
+          <img
+            src={state.dataUrl}
+            alt={name}
+            className="rounded-sm"
+            style={{ transform: `scale(${zoom})`, transformOrigin: "center", transition: "transform 0.15s ease" }}
+          />
+        </div>
       </div>
     );
   }

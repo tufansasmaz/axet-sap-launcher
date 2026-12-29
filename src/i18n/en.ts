@@ -734,6 +734,8 @@ export const en: Record<TranslationKey, string> = {
   "fileViewer.save": "Save",
   "fileViewer.saveError": "Could not save the file.",
   "fileViewer.notUtf8": "This file is not UTF-8 encoded; some characters may not display correctly. Editing is disabled.",
+  "fileViewer.zoomIn": "Zoom in",
+  "fileViewer.zoomOut": "Zoom out",
   "chatFiles.title": "Files",
   "chatFiles.hide": "Hide the file panel",
   "chatFiles.openInExplorer": "Open folder in Explorer",
