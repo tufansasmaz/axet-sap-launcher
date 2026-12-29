@@ -47,6 +47,7 @@ describe("spawnAxetSafely", () => {
 const win = process.platform === "win32";
 describe.skipIf(!win)("çökme benzetimi (Windows, gerçek süreçler)", () => {
   const alive = (pid: number) => {
+    if (!(pid > 0)) return false;
     try {
       process.kill(pid, 0);
       return true;
@@ -74,8 +75,19 @@ describe.skipIf(!win)("çökme benzetimi (Windows, gerçek süreçler)", () => {
 require("fs").writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setInterval(()=>{},1000);`
     );
     const main = spawn(process.execPath, [fakeMain], { stdio: "ignore", windowsHide: true });
-    for (let i = 0; i < 50 && !existsSync(pidFile); i++) await wait(100);
-    const child = Number(readFileSync(pidFile, "utf-8"));
+    // Dosya varlığı YETMİYOR: yarış durumunda dosya açık ama içerik henüz
+    // yazılmamış olabilir → readFileSync("")= "" → Number("")= 0 → taskkill /PID 0.
+    // Geçerli bir pozitif PID okuyene kadar bekle (en fazla 5 sn).
+    let child = 0;
+    for (let i = 0; i < 50; i++) {
+      await wait(100);
+      if (existsSync(pidFile)) {
+        const raw = readFileSync(pidFile, "utf-8").trim();
+        const n = Number(raw);
+        if (Number.isInteger(n) && n > 0) { child = n; break; }
+      }
+    }
+    if (!(child > 0)) throw new Error("pid dosyasından gecerli PID okunamadi");
     await wait(500);
     execFileSync("taskkill", ["/PID", String(main.pid), "/F"], { stdio: "ignore" });
     // Yük altında (tam takım) sahte axet'in 1,5 sn'lik gecikmesi uzayabiliyor:

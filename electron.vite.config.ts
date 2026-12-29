@@ -1,32 +1,12 @@
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import type { Plugin } from "vite";
 import { relaxCspForDev } from "./app-electron/shared/devCsp";
 
-// Flow sandbox penceresinin preload'u elle yazılmış CommonJS: `sandbox: true`
-// olan bir pencerede preload ESM olamıyor, paketlenmesine de gerek yok
-// (yalnızca `require('electron')` kullanıyor). Olduğu gibi
-// dist-electron/preload'a kopyalanıyor (bkz. app-electron/main/flowSandbox.ts).
-// Yol, renderer'ın `root: "."`'u gibi proje köküne göre.
-function copyFlowSandboxPreload(): Plugin {
-  const source = resolve("app-electron/preload/flowSandbox.cjs");
-  return {
-    name: "copy-flow-sandbox-preload",
-    buildStart() {
-      this.addWatchFile(source);
-    },
-    generateBundle() {
-      this.emitFile({ type: "asset", fileName: "flowSandbox.cjs", source: readFileSync(source, "utf8") });
-    }
-  };
-}
-
 // index.html'deki CSP paketlenmiş uygulamanın politikası. Vite geliştirme
 // sunucusu satır içi react-refresh betiği ve HMR websocket'i istiyor; yalnızca
-// `serve` kipinde gevşetiliyor, derleme çıktısı sıkı kalıyor. flow-sandbox.html
-// bilerek dışarıda: onun politikası geliştirmede de gevşemesin.
+// `serve` kipinde gevşetiliyor, derleme çıktısı sıkı kalıyor.
 function devContentSecurityPolicy(): Plugin {
   return {
     name: "dev-content-security-policy",
@@ -49,7 +29,7 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin(), copyFlowSandboxPreload()],
+    plugins: [externalizeDepsPlugin()],
     build: {
       outDir: "dist-electron/preload",
       rollupOptions: {
@@ -66,9 +46,10 @@ export default defineConfig({
     plugins: [react(), devContentSecurityPolicy()],
     build: {
       outDir: "dist",
+      // esbuild minification: index bundle ~%50 küçülür (varsayılan: false).
+      minify: "esbuild",
       rollupOptions: {
-        // flow-sandbox.html: function node / xlsx sandbox penceresinin sayfası.
-        input: { index: "index.html", flowSandbox: "flow-sandbox.html" }
+        input: { index: "index.html" }
       }
     }
   }
