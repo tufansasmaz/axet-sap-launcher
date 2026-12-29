@@ -26,7 +26,7 @@ describe("isAppUrl", () => {
   it("paketlenmiş uygulamada yalnızca dist/index.html", () => {
     expect(isAppUrl(`${base}/dist/index.html`, prod)).toBe(true);
     expect(isAppUrl(`${base}/dist/index.html#/sohbet`, prod)).toBe(true);
-    expect(isAppUrl(`${base}/dist/flow-sandbox.html`, prod)).toBe(false);
+    expect(isAppUrl(`${base}/dist/not-index.html`, prod)).toBe(false);
     expect(isAppUrl(`${base}/dist/assets/index-x.js`, prod)).toBe(false);
     expect(isAppUrl(`${base}/dist/../index.html`, prod)).toBe(false);
     expect(isAppUrl("file:///C:/Users/x/Downloads/index.html", prod)).toBe(false);
@@ -91,7 +91,7 @@ describe("isSamlLoginSession", () => {
     expect(isSamlLoginSession("C:\\Users\\x\\AppData\\Roaming\\NTT Studio", true)).toBe(false);
     expect(isSamlLoginSession("C:\\x\\Partitions\\saml-abc", true)).toBe(false);
     expect(isSamlLoginSession(null, false)).toBe(false);
-    expect(isSamlLoginSession("C:\\x\\Partitions\\flow-sandbox", false)).toBe(false);
+    expect(isSamlLoginSession("C:\\x\\Partitions\\flow-other", false)).toBe(false);
     expect(isSamlLoginSession("C:\\x\\Partitions\\saml-abc\\alt", false)).toBe(false);
   });
 });
@@ -135,13 +135,11 @@ function setup(origin: AppOrigin = prod) {
   const app = new EventEmitter();
   const openExternal = vi.fn().mockResolvedValue(undefined);
   const defaultSession = { getStoragePath: () => "C:\\Users\\x\\AppData\\Roaming\\NTT Studio" };
-  const sandboxes = new Set<unknown>();
   installWindowGuards({
     app: app as unknown as App,
     shell: { openExternal } as unknown as Shell,
     defaultSession: () => defaultSession as unknown as Session,
-    origin,
-    isFlowSandbox: (contents) => sandboxes.has(contents)
+    origin
   });
   const create = (
     session: { getStoragePath: () => string | null } = defaultSession,
@@ -152,7 +150,7 @@ function setup(origin: AppOrigin = prod) {
     app.emit("web-contents-created", {}, contents as unknown as WebContents);
     return contents;
   };
-  return { create, openExternal, sandboxes };
+  return { create, openExternal };
 }
 
 describe("installWindowGuards", () => {
@@ -196,13 +194,12 @@ describe("installWindowGuards", () => {
     expect(saml.attachWebview()).toBe(true);
   });
 
-  it("başka bir bellek içi oturum (flow sandbox) muaf değil ve dışarıya URL açtıramıyor", () => {
-    const { create, openExternal, sandboxes } = setup();
-    const sandbox = create({ getStoragePath: () => null });
-    sandboxes.add(sandbox);
-    expect(sandbox.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
-    expect(sandbox.openHandler!({ url: "https://saldirgan.example/" })).toEqual({ action: "deny" });
-    expect(openExternal).not.toHaveBeenCalled();
+  it("bellek içi oturumu olan pencere (boş depolama) navigasyona kapalı, harici URL sistem tarayıcısına gidiyor", () => {
+    const { create, openExternal } = setup();
+    const hidden = create({ getStoragePath: () => null });
+    expect(hidden.navigate("will-navigate", "https://saldirgan.example/")).toBe(true);
+    expect(hidden.openHandler!({ url: "https://saldirgan.example/" })).toEqual({ action: "deny" });
+    expect(openExternal).toHaveBeenCalledWith("https://saldirgan.example/");
   });
 
   it("oturum okunamazsa kilit yine kuruluyor", () => {
@@ -279,10 +276,9 @@ describe("ana pencere CSP'si (index.html)", () => {
   });
 });
 
-describe("ana pencere ayarları ve Node-RED iframe'i", () => {
+describe("ana pencere ayarları", () => {
   const indexTs = read("app-electron", "main", "index.ts");
   const config = read("electron.vite.config.ts");
-  const live = read("src", "components", "AxetFlowsLiveHome.tsx");
 
   it("ana pencere sandbox'lı, preload CommonJS", () => {
     const createWindow = indexTs.slice(indexTs.indexOf("function createWindow()"), indexTs.indexOf("mainWindow = win;"));
@@ -303,21 +299,5 @@ describe("ana pencere ayarları ve Node-RED iframe'i", () => {
   it("shell:openUrl şema kararını pencere korumalarıyla paylaşıyor", () => {
     const handler = indexTs.slice(indexTs.indexOf('ipcMain.handle("shell:openUrl"'));
     expect(handler.slice(0, 300)).toContain("if (!isExternalOpenAllowed(url))");
-  });
-
-  it("iframe sandbox'lı; popup ve üst pencere navigasyonu yok", () => {
-    const match = live.match(/<iframe[\s\S]*?sandbox="([^"]*)"/);
-    expect(match).not.toBeNull();
-    const tokens = match![1].split(/\s+/);
-    expect(tokens).toEqual(expect.arrayContaining(["allow-scripts", "allow-same-origin", "allow-forms", "allow-downloads"]));
-    for (const forbidden of [
-      "allow-popups",
-      "allow-popups-to-escape-sandbox",
-      "allow-top-navigation",
-      "allow-top-navigation-by-user-activation",
-      "allow-top-navigation-to-custom-protocols"
-    ]) {
-      expect(tokens).not.toContain(forbidden);
-    }
   });
 });

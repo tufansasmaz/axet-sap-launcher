@@ -5,9 +5,9 @@ import { defineConfig } from "vitest/config";
 // Paralel koşu: bu testler gerçek portlar ve süreçler kullandığından
 // örtüşme riskini azaltmak için tek fork kullanılır.
 //
-// Mevcut 11 entegrasyon testi (changesGit sil edildi, 2026-12-29):
+// Mevcut 10 entegrasyon testi (changesGit + flowHttpIn silindi, 2026-12-29):
 //   adtHttpToken, adtServerPython, adtServerReclaim, adtServerStale,
-//   axetExeBroken, coklusistemServers, flowHttpIn, guiScriptBridgeAuth,
+//   axetExeBroken, coklusistemServers, guiScriptBridgeAuth,
 //   prewarmCrash, rfcBridgeSwitch, supportZip
 export default defineConfig({
   esbuild: { jsx: "automatic" },
@@ -19,7 +19,6 @@ export default defineConfig({
       "tests/adtServerStale.test.ts",
       "tests/axetExeBroken.test.ts",
       "tests/coklusistemServers.test.ts",
-      "tests/flowHttpIn.test.ts",
       "tests/guiScriptBridgeAuth.test.ts",
       "tests/prewarmCrash.test.ts",
       "tests/rfcBridgeSwitch.test.ts",

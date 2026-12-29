@@ -107,7 +107,6 @@ describe("installIpcSenderGuard", () => {
 describe("isMainWindowSenderUntrusted", () => {
   const appUrl = "file:///C:/app/resources/app.asar/dist/index.html";
   const policy = {
-    isFlowSandboxSender: (sender: WebContents | null | undefined) => sender === sandbox,
     isAppUrl: (url: string) => url === appUrl
   };
   const mainFrame = (url: string) => ({ url, parent: null });
@@ -124,8 +123,7 @@ describe("isMainWindowSenderUntrusted", () => {
     expect(isMainWindowSenderUntrusted({ sender: trusted, senderFrame: { url: appUrl, parent: {} } }, policy)).toBe(true);
   });
 
-  it("flow sandbox'ı, çerçevesi olmayan ve çerçevesi okunamayan gönderen reddediliyor", () => {
-    expect(isMainWindowSenderUntrusted({ sender: sandbox, senderFrame: mainFrame(appUrl) }, policy)).toBe(true);
+  it("çerçevesi olmayan ve çerçevesi okunamayan gönderen reddediliyor", () => {
     expect(isMainWindowSenderUntrusted({ sender: trusted, senderFrame: null }, policy)).toBe(true);
     expect(isMainWindowSenderUntrusted({ sender: null, senderFrame: mainFrame(appUrl) }, policy)).toBe(true);
     expect(isMainWindowSenderUntrusted(undefined, policy)).toBe(true);
