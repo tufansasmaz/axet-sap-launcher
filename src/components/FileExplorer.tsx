@@ -7,9 +7,11 @@ import {
   FolderOpen,
   FolderSearch,
   RefreshCw,
-  FilePlus
+  FilePlus,
+  Search,
+  X
 } from "lucide-react";
-import type { FsEntry, FsImportFilesResult } from "../../app-electron/shared/types";
+import type { FsContentSearchHit, FsEntry, FsImportFilesResult } from "../../app-electron/shared/types";
 import { AXET_PATH_MIME } from "../lib/attachments";
 import { useT } from "../i18n";
 import { ActiveLine } from "../shell/SidebarFooter";
@@ -113,6 +115,16 @@ export default function FileExplorer({
   // geçiş) yeniden ona sabitleniyor.
   const [currentRoot, setCurrentRoot] = useState(rootDir);
   const [allowedRoots, setAllowedRoots] = useState<string[]>([]);
+
+  // İçerik arama durumu
+  const [searchMode, setSearchMode] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<FsContentSearchHit[]>([]);
+  const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchState, setSearchState] = useState<"idle" | "searching" | "done" | "error">("idle");
+  const [searchError, setSearchError] = useState("");
+  const searchRequestIdRef = useRef<string | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setCurrentRoot(rootDir);
@@ -240,6 +252,75 @@ export default function FileExplorer({
     setCurrentRoot(picked);
     onRootPicked?.(picked);
   };
+
+  // --- İçerik arama ---
+  // Debounce: kullanıcı her tuşta değil, yazmayı bırakınca arar.
+  const runContentSearch = useCallback(async (query: string) => {
+    if (!query.trim()) {
+      setSearchResults([]);
+      setSearchTruncated(false);
+      setSearchState("idle");
+      return;
+    }
+
+    // Önceki aramayı iptal et
+    if (searchRequestIdRef.current) {
+      await window.api.cancelContentSearch(searchRequestIdRef.current).catch(() => {});
+    }
+
+    const requestId = `content-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    searchRequestIdRef.current = requestId;
+    setSearchState("searching");
+    setSearchResults([]);
+    setSearchTruncated(false);
+    setSearchError("");
+
+    try {
+      const result = await window.api.searchContentInFiles(requestId, currentRoot, query);
+      // Başka bir arama bu isteği geçtiyse sonucu görmezden gel
+      if (searchRequestIdRef.current !== requestId) return;
+      if (!result.ok) {
+        setSearchState("error");
+        setSearchError(result.error ?? "");
+        return;
+      }
+      setSearchResults(result.hits ?? []);
+      setSearchTruncated(result.truncated ?? false);
+      setSearchState("done");
+    } catch (err) {
+      if (searchRequestIdRef.current !== requestId) return;
+      setSearchState("error");
+      setSearchError((err as Error).message);
+    } finally {
+      if (searchRequestIdRef.current === requestId) searchRequestIdRef.current = null;
+    }
+  }, [currentRoot]);
+
+  const handleSearchInput = useCallback((value: string) => {
+    setSearchQuery(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => runContentSearch(value), 400);
+  }, [runContentSearch]);
+
+  const handleSearchClose = useCallback(() => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (searchRequestIdRef.current) {
+      window.api.cancelContentSearch(searchRequestIdRef.current).catch(() => {});
+      searchRequestIdRef.current = null;
+    }
+    setSearchMode(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchTruncated(false);
+    setSearchState("idle");
+    setSearchError("");
+  }, []);
+
+  // Kök değişince aramanın sıfırlanması
+  useEffect(() => {
+    if (searchMode) handleSearchClose();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentRoot]);
 
   // Gezinmenin tabanı: `currentRoot`u içeren izinli köklerin EN UZUNU.
   // "Üst klasör" düğmesi buranın dışına çıkamaz, çünkü dışarısı zaten
@@ -413,8 +494,43 @@ export default function FileExplorer({
           >
             <RefreshCw size={12} />
           </button>
+          {/* İçerik arama düğmesi — arama modunu açıp kapatır */}
+          <button
+            onClick={() => searchMode ? handleSearchClose() : setSearchMode(true)}
+            title={t("fileExplorer.searchContentTitle")}
+            aria-pressed={searchMode}
+            className={`cursor-pointer rounded p-1 hover:bg-active hover:text-white ${searchMode ? "bg-active text-white" : "text-slate-500"}`}
+          >
+            <Search size={12} />
+          </button>
         </div>
       </div>
+      {/* İçerik arama kutusu */}
+      {searchMode && (
+        <div className="shrink-0 border-b border-line-subtle px-2 pb-2">
+          <div className="flex items-center gap-1">
+            <Search size={11} className="shrink-0 text-slate-500" aria-hidden />
+            <input
+              autoFocus
+              type="text"
+              value={searchQuery}
+              onChange={(e) => handleSearchInput(e.target.value)}
+              placeholder={t("fileExplorer.searchContentPlaceholder")}
+              className="min-w-0 flex-1 bg-transparent text-xs text-slate-200 placeholder-slate-500 outline-none"
+            />
+            {searchState === "searching" && (
+              <span className="shrink-0 text-[10px] text-slate-500">{"…"}</span>
+            )}
+            <button
+              onClick={handleSearchClose}
+              className="shrink-0 cursor-pointer rounded p-0.5 text-slate-500 hover:bg-active hover:text-white"
+              aria-label={t("common.cancel")}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        </div>
+      )}
       {browsable && (
         <div className="flex shrink-0 items-center gap-1 border-b border-line-subtle px-2 pb-1.5">
           <button
@@ -451,33 +567,81 @@ export default function FileExplorer({
           </div>
         </div>
       )}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-          setDragOverPath(currentRoot);
-        }}
-        onDragLeave={() => setDragOverPath((prev) => (prev === currentRoot ? null : prev))}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOverPath(null);
-          importInto(currentRoot, extractDroppedPaths(e.dataTransfer));
-        }}
-        className={`flex-1 overflow-y-auto px-1 pb-2 ${isRootDragOver ? "bg-accent-500/10" : ""}`}
-      >
-        {rootState === "loading" && (
-          <div className="px-2 py-6 text-center text-xs text-slate-500">{t("common.loading")}</div>
-        )}
-        {rootState === "error" && (
-          <div className="px-2 py-6 text-center text-xs text-slate-500">
-            {t("fileExplorer.noProjectDir", { openInAxet: t("systemPanel.openInAxet") })}
-          </div>
-        )}
-        {Array.isArray(rootState) && rootState.length === 0 && (
-          <div className="px-2 py-6 text-center text-xs text-slate-500">{t("fileExplorer.emptyRoot")}</div>
-        )}
-        {Array.isArray(rootState) && rootState.map((entry) => renderEntry(entry, 0))}
-      </div>
+      {/* Arama sonuçları (arama modu açıksa ağaç yerine bunlar gösterilir) */}
+      {searchMode ? (
+        <div className="flex-1 overflow-y-auto px-1 pb-2">
+          {searchState === "error" && (
+            <div className="px-2 py-3 text-center text-xs text-[var(--status-danger-text)]">
+              {t("fileExplorer.searchContentError", { error: searchError })}
+            </div>
+          )}
+          {searchState === "done" && searchResults.length === 0 && (
+            <div className="px-2 py-3 text-center text-xs text-slate-500">
+              {t("fileExplorer.searchContentNoResults")}
+            </div>
+          )}
+          {searchTruncated && (
+            <div className="px-2 py-1 text-center text-[10px] text-[var(--status-warning-text)]">
+              {t("fileExplorer.searchContentTruncated")}
+            </div>
+          )}
+          {searchResults.map((hit, idx) => {
+            const hitEntry: FsEntry = { name: baseName(hit.path), path: hit.path, isDir: false, size: 0, modifiedAt: "" };
+            const { icon: HitIcon, color: hitColor } = fileKind(hit.rel);
+            return (
+              <button
+                key={`${hit.path}:${hit.line}:${idx}`}
+                onClick={() => onSelectFile(hitEntry)}
+                title={`${hit.rel} — ${t("fileExplorer.searchContentLine", { line: hit.line })}`}
+                className="flex w-full cursor-pointer flex-col rounded-sm px-2 py-1.5 text-left hover:bg-active/60"
+              >
+                <div className="flex items-center gap-1.5">
+                  <HitIcon
+                    size={11}
+                    className="shrink-0 text-slate-500"
+                    style={hitColor ? { color: hitColor } : undefined}
+                  />
+                  <span className="truncate text-[11px] font-medium text-slate-300">{hit.rel}</span>
+                  <span className="ml-auto shrink-0 text-[10px] text-slate-500">
+                    {t("fileExplorer.searchContentLine", { line: hit.line })}
+                  </span>
+                </div>
+                {hit.preview && (
+                  <div className="mt-0.5 truncate pl-[19px] text-[11px] text-slate-500">{hit.preview}</div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            setDragOverPath(currentRoot);
+          }}
+          onDragLeave={() => setDragOverPath((prev) => (prev === currentRoot ? null : prev))}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOverPath(null);
+            importInto(currentRoot, extractDroppedPaths(e.dataTransfer));
+          }}
+          className={`flex-1 overflow-y-auto px-1 pb-2 ${isRootDragOver ? "bg-accent-500/10" : ""}`}
+        >
+          {rootState === "loading" && (
+            <div className="px-2 py-6 text-center text-xs text-slate-500">{t("common.loading")}</div>
+          )}
+          {rootState === "error" && (
+            <div className="px-2 py-6 text-center text-xs text-slate-500">
+              {t("fileExplorer.noProjectDir", { openInAxet: t("systemPanel.openInAxet") })}
+            </div>
+          )}
+          {Array.isArray(rootState) && rootState.length === 0 && (
+            <div className="px-2 py-6 text-center text-xs text-slate-500">{t("fileExplorer.emptyRoot")}</div>
+          )}
+          {Array.isArray(rootState) && rootState.map((entry) => renderEntry(entry, 0))}
+        </div>
+      )}
     </div>
   );
 }
