@@ -33,3 +33,8 @@ __pycache__/
 
 # LimeZu Modern Interiors (ucretsiz surum): lisans dagitima izin vermiyor, depoya girmez
 src/assets/office-art/
+
+# Araç/ajan çalışma klasörleri — depoya girmez
+.playwright-mcp/
+.superpowers/
+.claude/worktrees/

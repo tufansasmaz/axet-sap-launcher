@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { X, FileText } from "lucide-react";
 import type {
   AppConfig,
@@ -26,16 +26,10 @@ import { SupportDialogHost, supportDoneMessage } from "./components/SupportDialo
 import AxetCodeHome, { type SapChatRequest, type WorkDirRequest } from "./components/AxetCodeHome";
 import ChatSidebar from "./components/ChatSidebar";
 import ChatModeBadge from "./components/ChatModeBadge";
-// axet.flows ve axet.flows Live ekranları arayüzden ÇIKARILDI (kullanıcı
-// isteği, 2026-09-04): uygulama GitHub'a açılırken bu iki modül henüz hazır
-// değil ve akıbetleri sonra kararlaştırılacak. Kaynak dosyalar
-// (AxetFlowsHome.tsx, AxetFlowsLiveHome.tsx, src/flows/**,
-// src/components/flows/**, app-electron/main/axetFlows*.ts, flowRuntime.js)
-// diskte DURUYOR, yalnızca import/route/rayları kaldırıldı — geri açmak
-// bu üç yeri (import, kenar çubuğundaki mod sekmesi (src/shell/activity.ts),
-// aşağıdaki route dalı) geri eklemekten ibaret.
-import SapGuiScriptingHome from "./components/SapGuiScriptingHome";
-import ScriptSidebar from "./components/ScriptSidebar";
+// SapGuiScriptingHome ve ScriptSidebar: Gizli Script modu (kullanıcı kararı
+// 2026-10-01, silinmez). Ana pakette yük oluşturmaması için tembel yükleniyor.
+const SapGuiScriptingHome = lazy(() => import("./components/SapGuiScriptingHome"));
+const ScriptSidebar = lazy(() => import("./components/ScriptSidebar"));
 import { ScriptStoreProvider } from "./stores/scriptStore";
 import LogonSidebar from "./components/LogonSidebar";
 import SystemPanel from "./components/SystemPanel";
@@ -1131,7 +1125,7 @@ export default function App() {
                 onReloadList={() => refreshWithToast("app.listReloaded")}
               />
             ) : listMode === "sapGuiScripting" ? (
-              <ScriptSidebar />
+              <Suspense fallback={null}><ScriptSidebar /></Suspense>
             ) : (
               <FlowSidebar />
             )}
@@ -1145,9 +1139,8 @@ export default function App() {
             seçimi, henüz diske yazılmamış (600ms debounce) son değişiklikler,
             ve AKAN bir cevap — main process'teki `axet-code` çalışmaya devam
             edip cevabı ölü bir bileşene teslim ediyordu. Mount'u korumak
-            üçünü de tek hamlede çözüyor; bedeli yok, çünkü burada webview
-            yok (bkz. axetFlowsLive'ın gizli div'inin yarattığı konsol
-            gürültüsü — o yüzden O kaldırıldı, bu KALIYOR).
+            üçünü de tek hamlede çözüyor; bedeli yok, çünkü burada webview yok.
+            KALIYOR.
             Ek fayda: model listesi/sohbet geçmişi her sekme geçişinde değil
             uygulama ömründe bir kez yükleniyor. */}
         {/* Sohbet ve Ajanlar TEK ekran (spec 2026-10-18 ajanlar-yeniden §2a): üst
@@ -1179,7 +1172,7 @@ export default function App() {
           />
         </div>
         {activity === "axetCode" || activity === "terminal" ? null : activity === "sapGuiScripting" ? (
-          <SapGuiScriptingHome activeSap={activeContext.sap} />
+          <Suspense fallback={null}><SapGuiScriptingHome activeSap={activeContext.sap} /></Suspense>
         ) : activity === "readiness" ? (
           // Yetenek profili burada FORM DEĞİL, doğrudan kaydediliyor: bu ekranın
           // "Kaydet" düğmesi yok ve olmamalı — üç bölümün ikisi (teşhis,
