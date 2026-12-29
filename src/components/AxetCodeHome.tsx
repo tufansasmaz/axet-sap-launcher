@@ -2579,11 +2579,32 @@ export default function AxetCodeHome({
     queued: null,
   };
 
+  // Performans: yalnız etkin sohbet + şu an akışta olan (en çok 3) mount
+  // ediliyor. Önceki tasarım her sohbet için bir ChatSessionPane kuruyordu
+  // ve gizlilere display:none uyguluyordu — 50 sohbetle 50 ağır bileşen
+  // bellekte asılı kalıyordu. Mount edilmeyen sohbetin yerinde null dönüyor;
+  // aktif hâle geldiğinde React onu mount ediyor, state'i temiz başlıyor.
+  const mountedSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    // Her zaman: etkin sohbet
+    if (activeId !== null) ids.add(activeId);
+    // Her zaman: şu an akışta olan sohbetler (en çok 3 ile sınırlı)
+    let streamCount = 0;
+    for (const s of sessions) {
+      if (s.pending && streamCount < 3) {
+        ids.add(s.id);
+        streamCount++;
+      }
+    }
+    return ids;
+  }, [activeId, sessions]);
+
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-app">
-        {sessions.map((session) => (
-          <ChatSessionPane
+        {sessions.map((session) => {
+          if (!mountedSessionIds.has(session.id)) return null;
+          return <ChatSessionPane
             key={session.id}
             session={session}
             active={active && activeId === session.id}
@@ -2655,8 +2676,9 @@ export default function AxetCodeHome({
                 />
               ) : undefined
             }
-          />
-        ))}
+            onNewSession={handleNewSession}
+          />;
+        })}
 
         {/* Hiçbir sohbet seçili değilken de EKRANDA AYNI ARAYÜZ var: boş bir
             sohbet. Uygulama açıldığında imleç zaten yazı kutusunda. */}
@@ -2733,6 +2755,7 @@ export default function AxetCodeHome({
               />
             ) : undefined
           }
+          onNewSession={handleNewSession}
         />
       </div>
 
