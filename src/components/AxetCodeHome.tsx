@@ -2200,6 +2200,18 @@ export default function AxetCodeHome({
     [activeId],
   );
 
+  // Sistem paneli → chat composer köprüsü.
+  // MonitorPanel / ExplorerPanel "Sohbette incele / açıkla" düğmesi özel olay
+  // fırlatır; burada dinleyerek taslağı güncelleriz (göndermez).
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const text = (e as CustomEvent<{ text: string }>).detail?.text;
+      if (typeof text === "string" && text) handleDraftChange(text);
+    };
+    window.addEventListener("axet:system-draft", handler);
+    return () => window.removeEventListener("axet:system-draft", handler);
+  }, [handleDraftChange]);
+
   // Gerçek akış aboneliği. Main process cevabı ÜRETİLDİKÇE `axetChat:chunk`
   // push ediyor (bkz. axetChat.ts / main/index.ts); burada ilgili sohbeti
   // `requestId` ile bulup son asistan mesajına ekliyoruz. İlk parça geldiğinde
