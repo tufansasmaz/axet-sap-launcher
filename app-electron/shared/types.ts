@@ -48,8 +48,6 @@ export interface LastCredential {
   username: string;
   password: string;
   client: string;
-  /** SAP oturum dili (ör. "EN", "TR"). İsteğe bağlı — eski kayıtlarda yok. */
-  language?: string;
 }
 
 export interface ConnectionHistoryEntry {
@@ -337,6 +335,7 @@ export interface SavedTerminalPane {
 /** Tur 13: kabukta başlatılan ajanın bölme başına kalıcı kaydı. */
 export interface ShellAgentRecord {
   role: string;
+  memory?: string;
 }
 
 export interface SavedMinimizedPane {
@@ -350,8 +349,9 @@ export interface SavedWorkspaceSap {
   label: string;
 }
 
-/** Ajanlar ekranının görünümü. "panes" varsayılan; kayda yazılmaz. */
-export type WorkspaceView = "overview" | "panes" | "office" | "files" | "tools";
+/** Ajanlar ekranının görünümü (spec 2026-10-18 gorev-panosu §8, ofis-gorunumu §2, degisiklikler §5, tarayici §2). "panes" varsayılan; kayda yazılmaz. */
+/** "memory": kalıcı bellek görünümü (spec 2026-10-18 ajanlar-ux §5). "overview" (Pano) ve "tools" (Araçlar): Tur 3. */
+export type WorkspaceView = "overview" | "reports" | "panes" | "board" | "office" | "changes" | "files" | "browser" | "memory" | "tools" | "manage";
 
 export interface SavedTerminalWorkspace {
   id: string;
@@ -362,8 +362,12 @@ export interface SavedTerminalWorkspace {
   /** Yeni ajanların varsayılan klasörü (spec §3). */
   root?: string;
   sap?: SavedWorkspaceSap;
-  /** Ajanlar ekranında son seçilen görünüm; yoksa bölmeler. */
+  /** Görev panosunun doğrulama komutları; satır başına bir (spec 2026-10-18 gorev-panosu §2). */
+  verify?: string[];
+  /** Ajanlar ekranında son seçilen görünüm; yoksa bölmeler (spec 2026-10-18 gorev-panosu §8, ofis-gorunumu §2). */
   view?: WorkspaceView;
+  /** Tarayıcının son açılan adresi; yalnız http/https, ≤ 2048, kimlik bilgisi yok (spec 2026-10-18 tarayici §2). */
+  browserUrl?: string;
 }
 
 export type AppTheme = "dark" | "light";
@@ -408,12 +412,6 @@ export interface AppConfig {
   samlIdpOrigins?: Record<string, string[]>;
   connectionHistory: ConnectionHistoryEntry[];
   systemTiers: Record<string, SystemTier>;
-  /**
-   * Sistem (service uuid) başına hatırlanan SAP oturum dili (ör. "EN", "TR").
-   * lastCredentials'tan BAĞIMSIZ: başarısız bağlantı ya da yalnızca SAP GUI
-   * açışı da dili burada günceller.
-   */
-  systemLanguages?: Record<string, string>;
   systemComments: Record<string, string>;
   /** Danışman rolü — kurulacak skill setini belirler. Bir kez sorulur. */
   skillProfile: SkillProfile | null;
@@ -505,6 +503,9 @@ export interface AppConfig {
   // bildirim (toast + Ajanlar rozeti). Masaüstü bildirimi ayrıca
   // chatNotifications ister. `undefined` → `true`.
   agentNotifications?: boolean;
+  // Tur 7: ajanın çıktısındaki yerel adres (localhost, 127.0.0.1, [::1]) ekibin
+  // Tarayıcı görünümünde otomatik açılır. `undefined` → `true`.
+  browserAutoOpen?: boolean;
   // "Yenilikler" penceresinin en son gösterildiği sürüm (İş 2 — 2026-10-17).
   // Boş dizgi: henüz hiç gösterilmedi ya da eski config'den yükseltme →
   // pencere gösterilmez, yalnız mevcut sürüm yazılır. Ayarlar formuna
@@ -515,6 +516,11 @@ export interface AppConfig {
   // Ajanlar ekranında o SAP bağlamına bağlı alanda axet-code ajan bölmesi.
   // "ask": bağlan düğmesi her seferinde menüyü açar. Eksik/bozuksa "chat".
   sapConnectOpen: SapConnectOpen;
+  // Ajan başlangıç satırına ekip belleği özeti eklensin mi (Tur 5,
+  // memoryNotifier.digest). Varsayılan açık; kapatınca yalnız bellek satırı.
+  agentMemoryDigest: boolean;
+  /** Tur 10: konuşmadan (Akış mesajı, biten iş) belleğe otomatik not (varsayılan açık). */
+  memoryAutoCapture: boolean;
   // Tur 7: Lider rolündeki ajan `ntt-team spawn` ile ekibine ajan açabilsin
   // (varsayılan açık); her açılış için Akış'ta onay kartı (varsayılan kapalı);
   // ekip başına lider açımı ajan sınırı (1..8, varsayılan 4).
@@ -561,8 +567,6 @@ export interface SystemCredentials {
   username: string;
   password: string;
   client: string;
-  /** SAP oturum dili (ör. "EN", "TR"). Belirtilmezse bağlayıcı "EN" kullanır. */
-  language?: string;
 }
 
 export interface SapLogonOpenResult {
@@ -625,8 +629,6 @@ export interface CredentialDefaults {
   username: string;
   password: string;
   client: string;
-  /** SAP oturum dili. Önceki bağlantıdan; yoksa "EN". */
-  language: string;
 }
 
 // --------------------------- Aktif Bağlam ---------------------------
@@ -779,8 +781,6 @@ export interface FsReadTextResult {
    *  var ama okunamadı"yı ayırmanın tek güvenilir yolu: ikincisini birincisi
    *  sanan bir çağıran, var olan dosyanın üstüne boş içerik yazar. */
   code?: string;
-  /** true: dosya UTF-8 değil — salt okunur gösterilmeli, düzenleme kapatılmalı. */
-  notUtf8?: boolean;
 }
 
 export interface FsWriteTextResult {
@@ -1244,6 +1244,67 @@ export interface ChatAttachmentPreviewResult {
 
 // axet.flows — AI destekli Node-RED uyumlu flow builder modülü (bkz.
 // AxetFlowsHome.tsx, src/flows/). Flow'un kendisi (node/wire modeli),
+// runtime/debug event'leri ve validasyon sonuçları esnek/JSON-şekilli
+// olduğu için (kaynak: axetflow projesindeki plain-JS FlowModel/
+// flowRuntime.js, TypeScript'e taşınmadı — bkz. PROJE-BILGI.md) burada
+// bilerek gevşek (index signature'lı) tipler kullanılıyor; asıl doğrulama
+// JS tarafında (nodeCatalog.js/flowDiagnostics.js) yapılıyor.
+export type FlowJsonValue = Record<string, unknown>;
+
+export interface FlowAgentStepResult {
+  ok: boolean;
+  text?: string;
+  error?: string;
+}
+
+export interface FlowRuntimeStatus {
+  running: boolean;
+  port: number | null;
+  httpRoutes?: Array<{ id: string; url?: string; method?: string }>;
+}
+
+export interface FlowDeployResult extends FlowRuntimeStatus {
+  ok: boolean;
+  blocked?: boolean;
+  issues?: FlowJsonValue[];
+  error?: string;
+}
+
+export interface FlowValidateResult {
+  ok: boolean;
+  blocking?: boolean;
+  issues?: FlowJsonValue[];
+  error?: string;
+}
+
+export interface FlowTriggerInjectResult {
+  ok: boolean;
+  msgId?: string;
+  error?: string;
+}
+
+export interface FlowTestRequestPayload {
+  method: string;
+  path: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+export interface FlowTestRequestResult {
+  ok: boolean;
+  statusCode?: number;
+  headers?: Record<string, string | string[] | undefined>;
+  body?: string;
+  error?: string;
+}
+
+export interface FlowJsonFileResult {
+  canceled: boolean;
+  filePath?: string;
+  content?: string;
+  error?: string;
+}
+
 // Sohbeti dosyaya yazma sonucu. `canceled` ve `error` AYRI: kullanıcının
 // diyaloğu kapatması bir hata değil, bunu ayırmayan bir sonuç tipinde
 // "kaydedilemedi" uyarısı iptal edildiğinde de çıkardı.
@@ -1251,6 +1312,8 @@ export interface ChatAttachmentPreviewResult {
 // kaydetme kutusunun "dosya türü" listesinden seçiyor, yani seçim ana süreçte
 // öğreniliyor — renderer hangisinin isteneceğini önceden bilemiyor.
 export interface ChatExportPayload {
+  /** Sohbet başlığı (docx --title argümanı ve varsayılan dosya adı için). */
+  title: string;
   /** Tam arşiv: araç dökümleri kırpılmadan. */
   markdown: string;
   /** Baskıya hazır bağımsız belge (bkz. src/lib/chatPrint.ts). */
@@ -1465,6 +1528,18 @@ export interface GuiScriptScreenshotResult {
   originTop?: number;
   width?: number;
   height?: number;
+  error?: string;
+}
+
+export interface GuiScriptListResult<T> {
+  ok: boolean;
+  items?: T[];
+  error?: string;
+}
+
+export interface GuiScriptNodeResult {
+  ok: boolean;
+  node?: GuiScriptComponentDetail;
   error?: string;
 }
 
