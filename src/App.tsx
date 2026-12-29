@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { X, FileText } from "lucide-react";
 import type {
   AppConfig,
   AppTheme,
@@ -65,6 +64,7 @@ import TeamLeadListener from "./agents/TeamLeadListener";
 import AgentNotifier from "./agents/AgentNotifier";
 import AgentsModeBadge from "./agents/AgentsModeBadge";
 import FileViewer from "./components/FileViewer";
+import FileTabs from "./components/FileTabs";
 import { ChatStoreProvider } from "./stores/chatStore";
 import { flattenLandscape } from "./lib/landscape";
 import { applyAppearance } from "./ui/appearance";
@@ -1215,38 +1215,14 @@ export default function App() {
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {openFiles.length > 0 && (
-                  <div className="flex h-9 w-full min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-sidebar px-2">
-                    <button
-                      onClick={() => setActiveFilePath(null)}
-                      className={`shrink-0 whitespace-nowrap rounded-t-sm px-3 py-1.5 text-xs ${
-                        activeFilePath === null ? "bg-control text-white" : "text-slate-400 hover:bg-hover/60"
-                      }`}
-                    >
-                      {t("app.systemDetailTab")}
-                    </button>
-                    {openFiles.map((f) => (
-                      <div
-                        key={f.path}
-                        onClick={() => setActiveFilePath(f.path)}
-                        className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-t-sm px-3 py-1.5 text-xs ${
-                          activeFilePath === f.path ? "bg-control text-white" : "text-slate-400 hover:bg-hover/60"
-                        }`}
-                      >
-                        <FileText size={12} />
-                        {f.name}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCloseFileTab(f.path);
-                          }}
-                          title={t("app.closeTabTitle")}
-                          className="cursor-pointer rounded p-0.5 hover:bg-active"
-                        >
-                          <X size={11} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <FileTabs
+                    files={openFiles}
+                    activeFilePath={activeFilePath}
+                    onSelect={setActiveFilePath}
+                    onClose={handleCloseFileTab}
+                    systemTabLabel={t("app.systemDetailTab")}
+                    onBackToSystem={() => setActiveFilePath(null)}
+                  />
                 )}
                 <div className="min-w-0 flex-1 overflow-y-auto">
                   {activeFilePath ? (
