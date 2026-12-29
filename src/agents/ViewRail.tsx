@@ -4,7 +4,7 @@
 // Seçili lime ışıltı (lime yalnız seçim); etiket ipucunda ve aria-label'da.
 // Klavye: yukarı/aşağı ok, Home/End; yalnız seçili düğme sekme sırasında.
 import { useRef, type KeyboardEvent } from "react";
-import { Building2, FolderOpen, LayoutDashboard, Terminal, Wrench, type LucideIcon } from "lucide-react";
+import { Building2, FolderOpen, Terminal, Wrench, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n/tr";
 import { useTerminalStore } from "../stores/terminalStoreContext";
@@ -17,11 +17,10 @@ const COUNT_KEY: Partial<Record<WorkspaceView, TranslationKey>> = {
   office: "rail.count.office"
 };
 
-// Pano başta, Araçlar sonda. Ofis Terminal'in hemen altında.
-export const VIEW_TABS: readonly WorkspaceView[] = ["overview", "panes", "office", "files", "tools"];
+// Terminal başta, Araçlar sonda. Ofis Terminal'in hemen altında.
+export const VIEW_TABS: readonly WorkspaceView[] = ["panes", "office", "files", "tools"];
 
 const VIEW_TAB_KEY: Record<WorkspaceView, TranslationKey> = {
-  overview: "overview.view",
   tools: "tools.view",
   panes: "tabs.terminal",
   office: "office.view",
@@ -29,7 +28,6 @@ const VIEW_TAB_KEY: Record<WorkspaceView, TranslationKey> = {
 };
 
 const VIEW_TAB_ICON: Record<WorkspaceView, LucideIcon> = {
-  overview: LayoutDashboard,
   tools: Wrench,
   panes: Terminal,
   office: Building2,
