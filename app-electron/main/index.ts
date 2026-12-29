@@ -444,7 +444,14 @@ function stopTeamLead(): void {
 const agentSender = createAgentSender({
   workspace: (id) => loadConfig().terminalWorkspaces.some((w) => w.id === id),
   sendPrompt: (paneId, text, onSettled) => agentMonitor.sendPrompt(paneId, text, onSettled),
-  log: (tag, fields) => appLog(tag, fields)
+  log: (tag, fields) => appLog(tag, fields),
+  // H8: IPC yoluyla gelen gönderimler (Akış, ntt-team ask) kapıdan geçiyor.
+  // onEngineReady gibi doğrudan agentMonitor.sendPrompt çağrıları etkilenmiyor.
+  gate: (paneId) => {
+    const presence = agentMonitor.agents().find((a) => a.reg.paneId === paneId);
+    if (!presence) return "ok";
+    return engineGate.check(paneId, presence.reg.engine, gateAgents(), { lead: isLeadRole(presence.reg.role) });
+  }
 });
 
 // Akış geçmişi (Tur 4): userData/flow-history/<alan>.json, son 500 olay, gizli süzgeçli.

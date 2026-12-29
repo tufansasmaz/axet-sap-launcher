@@ -4,6 +4,7 @@
 // Reddedilen istem yeniden denenmiyor; günlükte yalnız sonuç (içerik yok).
 import type { AgentPromptResult } from "./agentMonitor";
 import { agentMessagePrompt, type AgentSendFailure, type AgentSendResult } from "../shared/agentMessage";
+import type { GateResult } from "./agentGate";
 
 const VALID_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
 const isValidId = (v: unknown): v is string => typeof v === "string" && VALID_ID.test(v);
@@ -16,6 +17,13 @@ export interface AgentSenderDeps {
   /** agentMonitor.sendPrompt sözleşmesi: "ok" ise onSettled tam bir kez gelir. */
   sendPrompt(paneId: string, text: string, onSettled: (outcome: "sent" | "aborted") => void): AgentPromptResult;
   log(tag: string, fields: Record<string, string | number | boolean>): void;
+  /**
+   * H8: IPC yoluyla gelen gönderimler (Akış, ntt-team ask, vb.) kapıdan geçiyor.
+   * "ok" dışında "busy" döner; sendPrompt çağrılmaz. Yoksa kapı açık sayılır.
+   * NOT: agentMonitor.sendPrompt'u doğrudan çağıran yollar (rol enjeksiyonu, otomatik
+   * deneme) bu kapıyı atlar; onların kendi koriunu var.
+   */
+  gate?(paneId: string): GateResult;
 }
 
 export interface AgentSender {
@@ -49,6 +57,12 @@ export function createAgentSender(deps: AgentSenderDeps): AgentSender {
       if (!isValidId(workspaceId) || !isValidId(paneId) || line === null) return fail("invalid");
       try {
         if (!deps.workspace(workspaceId)) return fail("noWorkspace");
+        // H8: IPC yoluyla gelen gönderimler kapıdan geçiyor (429 beklemesi / eşzamanlılık).
+        if (deps.gate) {
+          let gate: GateResult = "ok";
+          try { gate = deps.gate(paneId); } catch { gate = "ok"; }
+          if (gate !== "ok") return fail("busy");
+        }
         let settle: (outcome: "sent" | "aborted" | "timeout") => void = () => {};
         const settled = new Promise<"sent" | "aborted" | "timeout">((resolve) => {
           settle = resolve;

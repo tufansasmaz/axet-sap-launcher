@@ -49,6 +49,12 @@ export type AgentRetryResult = AgentPromptResult | "notError" | "noPrompt";
 export const RETRY_GATE_RECHECK_MS = 5_000;
 /** H5: Kapı bu kadar süre boyunca açılmazsa deneme kesinleşir (sınırsız erteleme önlenir). */
 export const RETRY_GATE_MAX_MS = 10 * 60_000;
+/**
+ * H7: Başarılı gönderimden sonra bu süre içinde gelen ikinci gönderim engellenir.
+ * promptInFlight yalnız 150ms (PROMPT_ENTER_DELAY_MS) korur; ajan istemi işleme
+ * alana kadar (~1–2 sn) ek koruma sağlar. Yeniden deneme (retry=true) muaf.
+ */
+export const DISPATCH_GUARD_MS = 3_000;
 
 /** Bildirime giden hata özeti. */
 export interface AgentErrorNotice {
@@ -184,6 +190,8 @@ interface Entry {
   notifiedQuestions: Set<string>;
   /** Pano istemi Enter bekliyor: ikinci sendPrompt reddedilsin. */
   promptInFlight: boolean;
+  /** H7: Son başarılı Enter anı (ms). DISPATCH_GUARD_MS içinde gelen yeni gönderim bloklanır. */
+  dispatchedAt: number;
   /** Tur 8: kullanıcının son tuşu (terminalin kendi cevapları hariç). */
   userInputAt: number;
   pilot: AxetSetupPilot | null;
@@ -459,6 +467,7 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
         listAnswered: new Set(),
         notifiedQuestions: new Set(),
         promptInFlight: false,
+        dispatchedAt: 0,
         userInputAt: 0,
         pilot: null,
         lastPrompt: null,
@@ -601,6 +610,9 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     // Ba\u015ftaki `!` TUI'yi kabuk kipine al\u0131r (sat\u0131r modeli ve izni atlay\u0131p kabukta
     // \u00e7al\u0131\u015f\u0131r), `/` motor komutu \u00e7al\u0131\u015ft\u0131r\u0131r. Pano \u00f6nek ekliyor; bu savunma derinli\u011fi.
     if (/^[!/]/.test(text.trim())) return "invalid";
+    // H7: Başarılı Enter'dan kısa süre sonra gelen yeni gönderim engellenir (pano/lider çakışması).
+    // Yeniden deneme (retry=true) kendi kapı denetimini yapıyor; burada bloklanmaz.
+    if (!retry && entry.dispatchedAt > 0 && deps.now() - entry.dispatchedAt < DISPATCH_GUARD_MS) return "busy";
     if (entry.promptInFlight) return "busy";
     let sentAt = 0;
     try {
@@ -645,6 +657,8 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
           if (deps.write(entry.reg.ptyId, "\r")) {
             // Enter gitti: istem ajanda. Okuyucu hatası bunu "aborted"a çevirmemeli.
             settle("sent");
+            // H7: gönderim zamanını kaydet; DISPATCH_GUARD_MS içinde yeni gönderim bloklanır.
+            entry.dispatchedAt = deps.now();
             // Tur 9: yeniden denemenin kendi satırı "son istem" sayılmıyor.
             if (!retry) entry.lastPrompt = text;
             guard(() => entry.reader.submitLine(text));

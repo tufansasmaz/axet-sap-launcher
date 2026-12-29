@@ -1,7 +1,7 @@
 // Tur 9: izleyicinin hata zinciri — otomatik yeniden deneme, iptal, el ile deneme,
 // tek bildirim. Okuyucu sahte; zamanlayıcı elle çalıştırılıyor.
 import { describe, expect, it, vi } from "vitest";
-import { PROMPT_ENTER_DELAY_MS, RETRY_GATE_MAX_MS, createAgentMonitor } from "../app-electron/main/agentMonitor";
+import { DISPATCH_GUARD_MS, PROMPT_ENTER_DELAY_MS, RETRY_GATE_MAX_MS, createAgentMonitor } from "../app-electron/main/agentMonitor";
 import type { AgentReader } from "../app-electron/main/agentGenericReader";
 import type { AgentRegistration, AgentStatus } from "../app-electron/shared/agentTypes";
 import { AXET_CONTINUE_PROMPT, type AgentErrorClass } from "../app-electron/shared/agentErrors";
@@ -295,5 +295,36 @@ describe("H3: hata zinciri anahtarı kararlı (lastActivity degisince yeni zinci
     h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 120, error: { cls: "rateLimit", detail: "y", source: "exact" } };
     h.monitor.tick();
     expect(h.deps.notify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("H7: cift gonderim onlemi", () => {
+  it("basarili gonderiden DISPATCH_GUARD_MS sonra ikinci gonderim bloklanir", () => {
+    const h = harness();
+    h.monitor.register(reg());
+    // Birinci gonderim
+    expect(h.monitor.sendPrompt("p1", "gorev 1")).toBe("ok");
+    // Enter atilmadan once promptInFlight hala kilitli
+    expect(h.monitor.sendPrompt("p1", "gorev 2")).toBe("busy");
+    // Enter atildi: dispatchedAt ayarlaniyor
+    h.advance(PROMPT_ENTER_DELAY_MS);
+    // DISPATCH_GUARD_MS icinde ikinci deneme bloklanmali
+    expect(h.monitor.sendPrompt("p1", "gorev 2")).toBe("busy");
+    // DISPATCH_GUARD_MS sonra serbest
+    h.advance(DISPATCH_GUARD_MS);
+    expect(h.monitor.sendPrompt("p1", "gorev 3")).toBe("ok");
+  });
+
+  it("retryNow dispatch guard suresi icinde de calisir", () => {
+    // sendPromptInner(retry=true) guard'dan muaf olmali
+    const h = harness();
+    h.monitor.register(reg());
+    // Normal gonderim yap: dispatchedAt ayarlansin
+    expect(h.monitor.sendPrompt("p1", "gorev")).toBe("ok");
+    h.advance(PROMPT_ENTER_DELAY_MS); // Enter atildi, dispatchedAt ayarlandi
+    // Hemen hata (guard suresi icinde)
+    h.fail("rateLimit", h.clock.ms);
+    // retryNow (retry=true) guard'dan muaf olmali: "ok" donmeli
+    expect(h.monitor.retryNow("p1")).toBe("ok");
   });
 });
