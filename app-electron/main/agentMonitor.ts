@@ -231,7 +231,11 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     if (deps.schedule) deps.schedule(run, ms);
     else setTimeout(run, ms);
   };
-  const errorKey = (s: AgentStatus) => `${s.error?.cls}|${s.state}|${s.lastActivity ?? ""}`;
+  // H3: lastActivity yerine yalnız cls|state kullanılıyor.
+  // lastActivity her terminal çıktısıyla değişir; bu onu zincir anahtarına koyarsak
+  // aynı hatanın yeni bir zincir açmasına + bildirim patlamasına yol açar.
+  // "Yeni hata döngüsü" tespiti aşağıdaki retryRan bayrağıyla yapılıyor.
+  const errorKey = (s: AgentStatus) => `${s.error?.cls}|${s.state}`;
 
   function scheduleRetry(entry: Entry, chain: RetryChain, attempt: number, delay: number): void {
     const token = ++retryToken;
@@ -253,7 +257,10 @@ export function createAgentMonitor(deps: MonitorDeps): AgentMonitor {
     const error = raw.error;
     const key = errorKey(raw);
     let chain = entry.chain;
-    if (!chain || chain.key !== key) {
+    // H3: Yeniden deneme gönderildi VE ajan o arada çalıştı/sordu → yeni hata döngüsü.
+    // Yalnız cls|state anahtar olduğundan aynı hatanın ek zincir açması bu bayrağa dayanıyor.
+    const retryRan = chain !== null && chain.sentAt !== null && (entry.last?.state === "running" || entry.last?.state === "asking");
+    if (!chain || chain.key !== key || retryRan) {
       const continuing = chain !== null && chain.sentAt !== null;
       let prefs = { auto: false, max: 0 };
       try {

@@ -112,6 +112,8 @@ export class GenericReader {
   private promptAt: number | null = null;
   private turnOutput = false;
   private turnDone = false;
+  /** H4: tur sonu işaretiyle biten tur yapışık (turn.marked korunsun). */
+  private turnMarked = false;
   private turnText = "";
   /** Tur 11: istemden sonra motorun tur sonu işareti görüldüğü an (çalışma altbilgisi siler). */
   private doneMarkAt: number | null = null;
@@ -139,6 +141,7 @@ export class GenericReader {
     this.promptAt = this.opts.now();
     this.turnOutput = false;
     this.turnDone = false;
+    this.turnMarked = false;
     this.turnText = "";
     this.doneMarkAt = null;
     this.markCarry = "";
@@ -269,8 +272,14 @@ export class GenericReader {
     // Tur 11: motorun tur sonu işareti + kısa sessizlik de bitiş (20 sn beklemeden).
     const marked = this.doneMarkAt !== null && sinceOutput >= DONE_MARK_QUIET_MS;
     const done = this.turnDone || quiet || marked || this.engineExited();
+    // H4: "bitti" yapışık. Tuş yankısı veya anlık yeniden çizim, işaretle kapanan turu
+    // geri açmasın. turnMarked, işaretten gelen güvenilir "bitti"yi de korur.
+    if (done && !this.turnDone) {
+      this.turnDone = true;
+      if (marked) this.turnMarked = true;
+    }
     // 2026-10-21: işaretle biten tur güvenilir (ofis balonu); sessizlikle biten değil.
-    return { at: this.promptAt, done, ...(done && marked ? { marked: true } : {}) };
+    return { at: this.promptAt, done, ...(this.turnMarked ? { marked: true } : {}) };
   }
 
   /** Tur 11: istem gönderilmiş ve tur sürüyor (çıktı bekleniyor ya da akıyor). */

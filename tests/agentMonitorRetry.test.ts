@@ -250,3 +250,34 @@ describe("el ile yeniden dene", () => {
     expect(h.monitor.retryNow("yok")).toBe("noAgent");
   });
 });
+
+describe("H3: hata zinciri anahtarı kararlı (lastActivity degisince yeni zincir acilmamali)", () => {
+  it("lastActivity terminal ciktisiyla degisince yeni zincir / bildirim olusmuyor", () => {
+    const h = harness({ auto: false });
+    h.monitor.register(reg());
+    // Hata durumu: lastActivity=100
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 100, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+    // lastActivity terminal ciktisiyla degisiyor (tus yankisi, hata mesaji eko vb.)
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 101, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 200, error: { cls: "model", detail: "x model", source: "exact" } };
+    h.monitor.tick();
+    // Ayni hata sinifi, ayni state: yeni zincir / bildirim gelmemeli
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("hata sinifi degisince yeni zincir aciliyor (dogru davranis)", () => {
+    const h = harness({ auto: false });
+    h.monitor.register(reg());
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 100, error: { cls: "model", detail: "x", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(1);
+    h.readers.get("p1")!.current = { state: "idle", source: "exact", lastActivity: 110 };
+    h.monitor.tick();
+    h.readers.get("p1")!.current = { state: "error", source: "exact", lastActivity: 120, error: { cls: "rateLimit", detail: "y", source: "exact" } };
+    h.monitor.tick();
+    expect(h.deps.notify).toHaveBeenCalledTimes(2);
+  });
+});
