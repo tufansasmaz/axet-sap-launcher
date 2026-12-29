@@ -125,7 +125,6 @@ export function seriesPerBucket<T extends { at: number }>(items: readonly T[], r
 // ── Ajan durum şeritleri ───────────────────────────────────────────────────
 
 export type LaneState = "running" | "asking" | "idle" | "error";
-export const LANE_STATES: readonly LaneState[] = ["running", "asking", "error", "idle"];
 
 const LANE: Partial<Record<FlowKind, LaneState>> = { started: "running", asked: "asking", finished: "idle", error: "error" };
 

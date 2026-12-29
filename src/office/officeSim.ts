@@ -245,12 +245,6 @@ export interface Camera {
   zoom: number;
 }
 
-/** Bütün ofisi gösteren en büyük yakınlık. */
-export function fitZoom(cw: number, ch: number): number {
-  const f = Math.min(cw / W, ch / H);
-  return ZOOMS.filter((z) => z <= f + 1e-6).pop() ?? ZOOMS[0];
-}
-
 /** Bir kademe yakın/uzak. */
 export function stepZoom(zoom: number, dir: 1 | -1): number {
   let i = ZOOMS.findIndex((z) => Math.abs(z - zoom) < 1e-6);
