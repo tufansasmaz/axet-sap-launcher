@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useT } from "../i18n";
 import TierBadge from "../components/TierBadge";
+import TransportPanel from "../components/TransportPanel";
 import { useAgentStatuses } from "../agents/agentStatusContext";
 import { useApps } from "../apps/appsStore";
 import { findApp } from "../apps/catalog";
@@ -87,6 +88,7 @@ export default function DashboardScreen({ sapWriteState, activeSystems, onGoToMo
   const { recentAppIds } = useApps();
   const { sessions } = useChatStore();
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
+  const devSystems = activeSystems.filter((s) => s.tier === "DEV" && s.projectDir);
 
   // Jeton & süre — opsiyonel IPC; yoksa kart gizleniyor.
   useEffect(() => {
@@ -285,9 +287,18 @@ export default function DashboardScreen({ sapWriteState, activeSystems, onGoToMo
           </CardSection>
         )}
 
-        {/* Transportlarım — yer tutucu (bileşen başka daldan geliyor). */}
+        {/* Transportlarım: bağlı DEV sistemlerin açık transportları (salt okunur). */}
         <CardSection title={t("dashboard.transportsTitle")} icon={<CheckCircle2 size={14} />}>
-          <EmptyMsg text={t("dashboard.transportsPlaceholder")} />
+          {devSystems.length === 0 ? (
+            <EmptyMsg text={t("dashboard.transportsPlaceholder")} />
+          ) : (
+            devSystems.map((s) => (
+              <div key={s.projectDir} className="flex flex-col gap-1">
+                {devSystems.length > 1 && <div className="text-2xs text-slate-500">{s.systemId}</div>}
+                <TransportPanel projectDir={s.projectDir} />
+              </div>
+            ))
+          )}
         </CardSection>
       </div>
     </div>

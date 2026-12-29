@@ -2667,7 +2667,7 @@ export const en: Record<TranslationKey, string> = {
   "dashboard.tokensAvgDuration": "avg. turn",
   "dashboard.tokensDurationSec": "{sec} s",
   "dashboard.transportsTitle": "My Transports",
-  "dashboard.transportsPlaceholder": "This section is coming soon.",
+  "dashboard.transportsPlaceholder": "No DEV system connected; transports appear once you connect to a DEV system.",
   // Notification center
   "notifications.bell": "Notifications",
   "notifications.unread": "{count} unread",

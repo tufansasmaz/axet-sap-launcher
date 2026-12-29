@@ -2763,7 +2763,7 @@ export const tr = {
   "dashboard.tokensAvgDuration": "ort. tur",
   "dashboard.tokensDurationSec": "{sec} sn",
   "dashboard.transportsTitle": "Transportlarım",
-  "dashboard.transportsPlaceholder": "Bu bölüm yakında açılacak.",
+  "dashboard.transportsPlaceholder": "Bağlı DEV sistem yok; transportlar DEV sisteme bağlanınca görünür.",
   // Bildirim merkezi
   "notifications.bell": "Bildirimler",
   "notifications.unread": "{count} okunmamış",
