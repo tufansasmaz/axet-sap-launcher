@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { createRef } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LanguageProvider } from "../src/i18n";
 import LogonSidebar, { type LogonSidebarProps } from "../src/components/LogonSidebar";
@@ -65,9 +64,6 @@ const CUSTOMERS: SapNode[] = [
 
 function renderSidebar(overrides: Partial<LogonSidebarProps> = {}) {
   const props: LogonSidebarProps = {
-    search: "",
-    onSearchChange: vi.fn(),
-    searchInputRef: createRef<HTMLInputElement>(),
     mode: "systems",
     onModeChange: vi.fn(),
     files: null,
@@ -107,30 +103,37 @@ function searchBox() {
 }
 
 describe("LogonSidebar", () => {
-  it("arama kutusu kenar çubuğunda; yazılan App'e gidiyor ve ref kutuya bağlı", () => {
-    const props = renderSidebar();
+  it("arama kutusu kenar çubuğunda; yazılan icsel durumu guncelliyor", async () => {
+    renderSidebar();
     const input = searchBox();
     expect(input.hasAttribute("data-sidebar-search")).toBe(true);
-    expect(props.searchInputRef.current).toBe(input);
     fireEvent.change(input, { target: { value: "s4d" } });
-    expect(props.onSearchChange).toHaveBeenCalledWith("s4d");
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe("s4d"));
   });
 
-  it("Escape ve temizle düğmesi aramayı boşaltıyor", () => {
-    const props = renderSidebar({ search: "s4d" });
-    fireEvent.keyDown(searchBox(), { key: "Escape" });
-    expect(props.onSearchChange).toHaveBeenLastCalledWith("");
+  it("Escape ve temizle düğmesi aramayı boşaltıyor", async () => {
+    renderSidebar();
+    const input = searchBox() as HTMLInputElement;
+    // Once bir şey yaz
+    fireEvent.change(input, { target: { value: "s4d" } });
+    await waitFor(() => expect(input.value).toBe("s4d"));
+    // Escape ile temizle
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(input.value).toBe(""));
+    // Tekrar yaz; temizle düğmesiyle temizle
+    fireEvent.change(input, { target: { value: "xyz" } });
+    await waitFor(() => expect(input.value).toBe("xyz"));
     fireEvent.click(screen.getByRole("button", { name: "Aramayı temizle" }));
-    expect(props.onSearchChange).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(input.value).toBe(""));
   });
 
-  it("son bağlanılanlar yalnızca arama boşken görünüyor", () => {
+  it("son bağlanılanlar yalnızca arama boşken görünüyor", async () => {
     renderSidebar();
     expect(screen.getByText("Son Bağlanılanlar")).toBeTruthy();
     expect(screen.getByText("Test Müşteri")).toBeTruthy();
-    cleanup();
-    renderSidebar({ search: "s4d" });
-    expect(screen.queryByText("Son Bağlanılanlar")).toBeNull();
+    // Arama kutusu dolunca Son Bağlanılanlar gizleniyor
+    fireEvent.change(searchBox(), { target: { value: "s4d" } });
+    await waitFor(() => expect(screen.queryByText("Son Bağlanılanlar")).toBeNull());
   });
 
   it("ağaç ve son bağlanılanlar Sohbet'in satır ölçüsünü ve seçim dilini kullanıyor (spec §6.5)", () => {
@@ -204,7 +207,6 @@ describe("LogonSidebar", () => {
     expect(screen.queryByText("Test Müşteri")).toBeNull();
     fireEvent.change(searchBox(), { target: { value: "s4d" } });
     expect(props.onModeChange).toHaveBeenCalledWith("systems");
-    expect(props.onSearchChange).toHaveBeenCalledWith("s4d");
   });
 
   it("sistem satırında sunucu simgesi yok; durum noktası addan önce, SID en sonda", () => {
@@ -343,19 +345,26 @@ describe("LogonSidebar üst şerit ve Müşteriler bölümü", () => {
     expect(screen.getByText("Müşteriler").closest("button")!.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("Müşteriler kapalıyken arama yapılınca sonuçlar yine görünüyor", () => {
+  it("Müşteriler kapalıyken arama yapılınca sonuçlar yine görünüyor", async () => {
     localStorage.setItem("axet.customerTree.collapsed", "1");
-    renderSidebar({ search: "s4d" });
-    const row = screen.getByRole("button", { name: /S4D Geliştirme/ });
-    expect(row.closest(".hidden")).toBeNull();
+    renderSidebar();
+    fireEvent.change(searchBox(), { target: { value: "s4d" } });
+    await waitFor(() => {
+      const row = screen.getByRole("button", { name: /S4D Geliştirme/ });
+      expect(row.closest(".hidden")).toBeNull();
+    });
     expect(screen.getByText("Müşteriler").nextElementSibling?.textContent).toBe("1");
   });
 
-  it("arama sürerken Müşteriler başlığı tıklanamıyor, kayıtlı tercih değişmiyor", () => {
+  it("arama sürerken Müşteriler başlığı tıklanamıyor, kayıtlı tercih değişmiyor", async () => {
     localStorage.setItem("axet.customerTree.collapsed", "1");
-    renderSidebar({ search: "s4d" });
+    renderSidebar();
+    fireEvent.change(searchBox(), { target: { value: "s4d" } });
+    await waitFor(() => {
+      const header = screen.getByText("Müşteriler").closest("button")!;
+      expect(header.disabled).toBe(true);
+    });
     const header = screen.getByText("Müşteriler").closest("button")!;
-    expect(header.disabled).toBe(true);
     fireEvent.click(header);
     expect(localStorage.getItem("axet.customerTree.collapsed")).toBe("1");
   });

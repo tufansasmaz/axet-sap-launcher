@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FolderTree, Plus, RefreshCw, Search, Server, X } from "lucide-react";
 import type {
   ConnectivityState,
@@ -38,10 +38,6 @@ export interface LogonFilesView {
 }
 
 export interface LogonSidebarProps {
-  search: string;
-  onSearchChange(value: string): void;
-  // Ctrl+F kutuyu `App`'ten odaklıyor.
-  searchInputRef: RefObject<HTMLInputElement>;
   mode: LogonPanelMode;
   onModeChange(mode: LogonPanelMode): void;
   files: LogonFilesView | null;
@@ -62,11 +58,8 @@ export interface LogonSidebarProps {
 
 // Logon modunun kenar çubuğu (grafit, spec §5.3): arama, Sistemler/Dosyalar
 // geçişi, son bağlanılanlar ve sistem ağacı ya da dosya gezgini. Veri
-// `App`'te; burada durum yok.
+// `App`'te; arama durumu bu bileşende.
 export default function LogonSidebar({
-  search,
-  onSearchChange,
-  searchInputRef,
   mode,
   onModeChange,
   files,
@@ -84,6 +77,9 @@ export default function LogonSidebar({
   const t = useT();
   const showFiles = mode === "files" && files !== null;
   const [customersCollapsed, toggleCustomers] = usePersistentCollapse(CUSTOMERS_COLLAPSE_KEY);
+  // Arama durumu: Y3 iyilestirmesi — App.tsx yerine burada tutulur.
+  const [search, setSearch] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   // Arama yapılırken ağaç kapalı olsa bile açık: sonuçlar görünmeli.
   const treeHidden = customersCollapsed && !search.trim();
 
@@ -159,10 +155,10 @@ export default function LogonSidebar({
               // Arama yalnızca sistemleri süzüyor: dosyalardayken yazmak
               // sonucun görüneceği yere geçiriyor.
               if (showFiles) onModeChange("systems");
-              onSearchChange(e.target.value);
+              setSearch(e.target.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && search) onSearchChange("");
+              if (e.key === "Escape" && search) setSearch("");
             }}
             placeholder={t("app.searchPlaceholder")}
             aria-label={t("app.searchPlaceholder")}
@@ -170,7 +166,7 @@ export default function LogonSidebar({
           />
           {search && (
             <button
-              onClick={() => onSearchChange("")}
+              onClick={() => setSearch("")}
               title={t("app.clearSearch")}
               aria-label={t("app.clearSearch")}
               className="mr-1.5 shrink-0 cursor-pointer rounded p-1 text-slate-500 transition hover:bg-active hover:text-slate-300"

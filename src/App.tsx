@@ -105,7 +105,6 @@ export default function App() {
   const [landscape, setLandscape] = useState<SapLandscape | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [connectivity, setConnectivity] = useState<Record<string, ConnectivityState>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -179,7 +178,6 @@ export default function App() {
   const [sapWriteState, setSapWriteState] = useState<SapWriteState>({ sessions: [], pending: [] });
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const scanGenerationRef = useRef(0);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pendingConnectivityRef = useRef<Record<string, ConnectivityState>>({});
   const flushTimerRef = useRef<number | null>(null);
   // Aktif bağlam TEK KEZ burada okunuyor ve prop olarak dağıtılıyor. Hook'u
@@ -1105,9 +1103,6 @@ export default function App() {
               />
             ) : listMode === "sapLauncher" ? (
               <LogonSidebar
-                search={search}
-                onSearchChange={setSearch}
-                searchInputRef={searchInputRef}
                 mode={leftPanelMode}
                 onModeChange={setLeftPanelMode}
                 files={
