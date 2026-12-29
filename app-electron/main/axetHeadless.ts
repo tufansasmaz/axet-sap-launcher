@@ -124,7 +124,8 @@ export function safeAgentName(agent: string | null | undefined): string | null {
 }
 
 export function buildRunArgs(args: Pick<HeadlessTurnArgs, "cwd" | "model" | "resumeId" | "agent">): string[] {
-  const out = ["run", "-v", "-q", "--output-format", "json"];
+  // --trust-project: proje deposunda kayıtlı ajanların (1.6.1) yüklenmesi için.
+  const out = ["run", "-v", "-q", "--output-format", "json", "--trust-project"];
   if (args.resumeId) out.push("--resume", args.resumeId);
   out.push("-c", args.cwd);
   const agent = safeAgentName(args.agent);

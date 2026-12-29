@@ -228,6 +228,43 @@ export function agentModeFromFile(file: string, read: (p: string) => string = (p
   }
 }
 
+/**
+ * Ajan tan\u0131m dosyas\u0131n\u0131n `tools:` listesi `mcp` i\u00E7ermiyor mu?
+ * - `false`: liste tan\u0131ml\u0131 ve `mcp` yok \u2192 MCP/SAP ara\u00E7lar\u0131 kullan\u0131lamaz.
+ * - `true`:  liste tan\u0131ml\u0131 ve `mcp` var \u2192 MCP eri\u015Fimi a\u00E7\u0131k.
+ * - `undefined`: liste tan\u0131ml\u0131 de\u011Fil ya da dosya okunamad\u0131 \u2192 k\u0131s\u0131tlama yok say.
+ *
+ * Hem sat\u0131r i\u00E7i (`tools: [view, grep]`) hem de blok (`tools:\n  - view`) YAML
+ * bi\u00E7imini destekler; `mcp` s\u00F6zc\u00FCk s\u0131n\u0131r\u0131yla e\u015Fleniyor.
+ */
+export function agentMcpAllowedFromFile(
+  file: string,
+  read: (p: string) => string = (p) => readFileSync(p, "utf8")
+): boolean | undefined {
+  try {
+    const text = read(file).replace(/^\uFEFF/, "");
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+    if (!fm) return undefined;
+    const body = fm[1];
+    const toolsIdx = body.search(/^tools\s*:/m);
+    if (toolsIdx === -1) return undefined; // tools: tan\u0131ml\u0131 de\u011Fil \u2192 k\u0131s\u0131tlama yok
+    // tools: sat\u0131r\u0131ndan ba\u015Fla; girintili devam sat\u0131rlar\u0131n\u0131 da al
+    const rest = body.slice(toolsIdx);
+    const firstNewline = rest.indexOf("\n");
+    const toolsBlock =
+      firstNewline === -1
+        ? rest
+        : (() => {
+            const after = rest.slice(firstNewline + 1);
+            const nextPeer = after.search(/^[^\s]/m);
+            return nextPeer === -1 ? rest : rest.slice(0, firstNewline + 1 + nextPeer);
+          })();
+    return /\bmcp\b/.test(toolsBlock);
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseAxetAgentList(raw: string, read?: (p: string) => string): AxetAgentEntry[] {
   let parsed: unknown;
   try {
@@ -248,19 +285,24 @@ export function parseAxetAgentList(raw: string, read?: (p: string) => string): A
     // tanım dosyasından okunuyor (yalnız OKUMA).
     const file = text(record.path, 1000);
     const mode = file ? agentModeFromFile(file, read) : undefined;
+    const mcpAllowed = file ? agentMcpAllowedFromFile(file, read) : undefined;
     out.push({
       name,
       scope: text(record.scope, 40),
       permissions: text(record.permissions, 60),
       description: text(record.description, 200),
-      ...(mode ? { mode } : {})
+      ...(mode !== undefined ? { mode } : {}),
+      ...(mcpAllowed !== undefined ? { mcpAllowed } : {})
     });
   }
   return out;
 }
 
 export async function listAxetAgents(cwd: string, run: (args: string[]) => Promise<string | null>): Promise<AxetAgentEntry[]> {
-  const args = cwd.trim() ? ["agent", "list", "--json", "-c", cwd] : ["agent", "list", "--json"];
+  // --trust-project: proje deposunda kayıtlı ajanların (1.6.1) yüklenmesi için.
+  const args = cwd.trim()
+    ? ["agent", "list", "--json", "--trust-project", "-c", cwd]
+    : ["agent", "list", "--json"];
   let raw: string | null = null;
   try {
     raw = await run(args);

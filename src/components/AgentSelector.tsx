@@ -43,9 +43,16 @@ export default function AgentSelector({ agents, current, defaultAgent, onSelect,
     : t("agentSelector.defaultUnknown");
   const label = current ?? defaultLabel;
   const defaultEntry = agents.find((a) => a.name === defaultAgent) ?? null;
-  // İpucu yalnız kullanıcı seçmediyse: kendi seçtiği ajanı zaten biliyor.
+  const currentEntry = current ? (agents.find((a) => a.name === current) ?? null) : null;
+  // Etkin ajan: seçili varsa o, yoksa varsayılan.
+  const activeEntry = current ? currentEntry : defaultEntry;
+  const activeName = current ?? defaultAgent;
+  // MCP kısıtı: etkin ajan MCP araçlarına erişemiyorsa uyarı.
+  // Genel kısıt: kullanıcı seçmemişse ve varsayılan kısıtlıysa ipucu.
   const hint =
-    current === null && defaultAgent && isRestrictedAgent(defaultAgent, defaultEntry)
+    activeName && activeEntry?.mcpAllowed === false
+      ? t("agentSelector.mcpRestrictedHint")
+      : !current && defaultAgent && isRestrictedAgent(defaultAgent, defaultEntry)
       ? t("agentSelector.restrictedHint", { name: defaultAgent })
       : null;
 

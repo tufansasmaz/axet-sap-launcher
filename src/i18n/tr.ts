@@ -401,6 +401,7 @@ export const tr = {
   "agentSelector.defaultNamed": "axet varsayılanı ({name})",
   "agentSelector.defaultUnknown": "axet varsayılanı",
   "agentSelector.restrictedHint": "Varsayılan ajan “{name}” genel amaçlı değil (güvenlik/yetki odaklı ya da kısıtlı); genel işler için “coder”ı seçin.",
+  "agentSelector.mcpRestrictedHint": "Bu ajan MCP araçlarını kısıtlıyor; SAP/SharePoint bağlantılarına erişemez.",
   "agentSelector.scopeHint": "Seçim yalnız bu sohbet için; axet-code ayarlarınız değişmez.",
 
   "settingsModal.sectionSkills": "Yapay zekâ yetenekleri",

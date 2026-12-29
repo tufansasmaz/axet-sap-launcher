@@ -80,4 +80,25 @@ describe("AgentSelector", () => {
     fireEvent.click(screen.getByText("axet varsayılanı (security)"));
     expect(onSelect).toHaveBeenLastCalledWith(null);
   });
+
+  it("seçili ajan MCP kısıtlıysa ipucu gösteriliyor (görev 5)", () => {
+    // RED: AgentSelector henüz mcpAllowed=false kontrolü yapmıyor.
+    const agents = [
+      ...AGENTS,
+      { name: "my-analyzer", scope: "user", permissions: "* ask", description: "Read-only", mcpAllowed: false as const }
+    ];
+    const onSelect = vi.fn();
+    render(
+      <LanguageProvider language="tr">
+        <AgentSelector agents={agents} current="my-analyzer" defaultAgent="coder" onSelect={onSelect} onOpen={() => {}} />
+      </LanguageProvider>
+    );
+    const btn = screen.getByTestId("agent-selector");
+    // Başlık MCP/SAP uyarısı taşıyor
+    expect(btn.getAttribute("title")).toMatch(/MCP|SAP/i);
+    // Menü açıldığında alt kısımda ipucu görünüyor
+    fireEvent.click(btn);
+    const footer = document.querySelector(".border-t");
+    expect(footer?.textContent).toMatch(/MCP|SAP/i);
+  });
 });

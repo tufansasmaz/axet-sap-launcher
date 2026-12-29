@@ -96,10 +96,10 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 describe("buildRunArgs", () => {
   it("yeni oturum ve devam; istem argümanlarda yok", () => {
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "-c", "C:/p"
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "-c", "C:/p"
     ]);
     expect(buildRunArgs({ cwd: "C:/p", model: { provider: "openai", model: "gpt-5.6-terra" } as never, resumeId: SID })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "--resume", SID, "-c", "C:/p", "-m", "openai/gpt-5.6-terra"
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "--resume", SID, "-c", "C:/p", "-m", "openai/gpt-5.6-terra"
     ]);
   });
 });
@@ -107,7 +107,7 @@ describe("buildRunArgs", () => {
 describe("buildRunArgs --agent", () => {
   it("seçilen ajan --agent ile gidiyor; boş/null yok (axet varsayılanı)", () => {
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "coder" })).toEqual([
-      "run", "-v", "-q", "--output-format", "json", "-c", "C:/p", "--agent", "coder"
+      "run", "-v", "-q", "--output-format", "json", "--trust-project", "-c", "C:/p", "--agent", "coder"
     ]);
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: null })).not.toContain("--agent");
     expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "" })).not.toContain("--agent");
@@ -116,6 +116,11 @@ describe("buildRunArgs --agent", () => {
     for (const bad of ["-y", "a b", "x;calc", "--model=x", "ä".repeat(3), "a\"b"]) {
       expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: bad })).not.toContain("--agent");
     }
+  });
+  it("--trust-project daima ekleniyor (proje ajanları listeleniyor, 1.6.1)", () => {
+    // RED: --trust-project henüz eklenmediği için bu test başarısız olmalı.
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null })).toContain("--trust-project");
+    expect(buildRunArgs({ cwd: "C:/p", model: null, resumeId: null, agent: "coder" })).toContain("--trust-project");
   });
 });
 

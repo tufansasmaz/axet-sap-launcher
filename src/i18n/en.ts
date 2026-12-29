@@ -344,6 +344,7 @@ export const en: Record<TranslationKey, string> = {
   "agentSelector.defaultNamed": "axet default ({name})",
   "agentSelector.defaultUnknown": "axet default",
   "agentSelector.restrictedHint": "The default agent “{name}” isn't general-purpose (security/permission-focused or restricted); pick “coder” for general work.",
+  "agentSelector.mcpRestrictedHint": "This agent restricts MCP tools; it cannot access SAP/SharePoint connections.",
   "agentSelector.scopeHint": "Applies to this chat only; your axet-code settings stay unchanged.",
   "modelSelector.saveFailed": "Could not save the model choice: {message}",
 
