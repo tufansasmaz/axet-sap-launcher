@@ -2,12 +2,13 @@
 // Pano, Ofis, Dosyalar veya Araçlar. Sekmeler ve ekle düğmeleri üstteki AgentsScreen'de;
 // ekle istekleri `addRequest` ile geliyor. Bölmeler HEP takılı: öbür görünümlerde hidden.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
 import { useTerminalStore } from "../stores/terminalStoreContext";
 import { layoutOf, minimizedOf, workspaceViewOf } from "../stores/terminalReducer";
 import type { TerminalWorkspace } from "../stores/terminalTypes";
 import { MAX_TERMINAL_PANES } from "../../app-electron/shared/terminalLayout";
-import { leafIds, type DropZone, type SplitDir } from "../../app-electron/shared/terminalTree";
+import { leafIds, type DropZone, type LayoutPreset, type SplitDir } from "../../app-electron/shared/terminalTree";
 import { TOOL_BUTTON } from "../ui/buttons";
 import TerminalPaneView from "./TerminalPaneView";
 import NewPaneDialog from "./NewPaneDialog";
@@ -56,9 +57,10 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
     handledAdd.current = addRequest.seq;
     const w = state.workspaces.find((x) => x.id === state.activeWorkspaceId);
     if (!w || state.phase !== "ready") return;
-    const split = splitFor(w);
-    if (addRequest.kind === "agent") setAgentDialog({ split, ...(addRequest.lead ? { lead: true } : {}) });
-    else setDialog({ split });
+    // Menüden ekleme: her zaman dengeli ızgara (addToGrid). Explicit bölme yalnız
+    // bölme düğmesinden (pane split button) gelir.
+    if (addRequest.kind === "agent") setAgentDialog(addRequest.lead ? { lead: true } : {});
+    else setDialog({});
   });
 
   if (state.phase === "closed") return null;
@@ -92,6 +94,12 @@ export default function TerminalMode({ addRequest = null }: { addRequest?: AddRe
                       rects.current[w.id] = next;
                     }}
                   />
+                )}
+                {/* Hazır yerleşim düğmesi: 2+ görünür bölme varken sağ üste yüzer. */}
+                {leafIds(layoutOf(w)).length > 1 && (
+                  <div className="absolute right-1 top-1 z-10">
+                    <PresetLayoutMenu workspaceId={w.id} />
+                  </div>
                 )}
                 {/* Hiç bölme yoksa ya da hepsi şeritteyse. Bölmelerin üstünde: tıklamayı onlar almasın. */}
                 {leafIds(layoutOf(w)).length === 0 && (
@@ -281,4 +289,57 @@ function MinimizedStrip({ workspace }: { workspace: TerminalWorkspace }) {
 function CountedViewRail({ workspace }: { workspace: TerminalWorkspace }) {
   const counts = useRailCounts(workspace);
   return <ViewRail workspace={workspace} counts={counts} />;
+}
+
+const PRESETS: { key: LayoutPreset; labelKey: string }[] = [
+  { key: "grid", labelKey: "terminal.presetGrid" },
+  { key: "sideBySide", labelKey: "terminal.presetSideBySide" },
+  { key: "topBottom", labelKey: "terminal.presetTopBottom" },
+  { key: "focus", labelKey: "terminal.presetFocus" }
+];
+
+/** Hazır yerleşim seçici: ızgara simgesi düğme + açılır liste. */
+function PresetLayoutMenu({ workspaceId }: { workspaceId: string }) {
+  const t = useT();
+  const { commands } = useTerminalStore();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {open && <div aria-hidden className="fixed inset-0 z-dropdown" onClick={() => setOpen(false)} />}
+      <div className="relative">
+        <button
+          type="button"
+          title={t("terminal.presetLayouts")}
+          aria-label={t("terminal.presetLayouts")}
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className={`${TOOL_BUTTON} h-6 w-6 p-0`}
+        >
+          <LayoutGrid size={14} />
+        </button>
+        {open && (
+          <div
+            role="menu"
+            aria-label={t("terminal.presetLayouts")}
+            className="absolute right-0 top-full z-dropdown mt-1 min-w-[9rem] rounded-md border border-line bg-card p-1 shadow-xl outline-none"
+          >
+            {PRESETS.map(({ key, labelKey }) => (
+              <button
+                key={key}
+                role="menuitem"
+                type="button"
+                onClick={() => {
+                  commands.applyPresetLayout(workspaceId, key);
+                  setOpen(false);
+                }}
+                className="flex w-full cursor-pointer items-center rounded px-2 py-1.5 text-left text-xs text-slate-300 hover:bg-hover hover:text-slate-100"
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
 }

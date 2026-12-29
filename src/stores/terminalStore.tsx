@@ -579,7 +579,8 @@ export function TerminalStoreProvider({
         // Kurulum her kabuk ayarında cmd'de: `&& exit` iki kabukta aynı çalışmıyor.
         dispatch({ type: "addPane", workspaceId: workspace.id, paneId, kind: "cmd", cwd, title });
         return paneId;
-      }
+      },
+      applyPresetLayout: (workspaceId, preset) => dispatch({ type: "applyPresetLayout", workspaceId, preset })
     };
   }, []);
 

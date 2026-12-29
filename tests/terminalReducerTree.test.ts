@@ -55,6 +55,24 @@ describe("addPane ağaçla", () => {
     consistent(state);
   });
 
+  it("3 bölme hedefsiz: dengeli ızgara — kök neden düzeltmesi", () => {
+    // ESKİ davranış: insertPane zinciri → p1=50%, p2=25%, p3=12.5% (sağa küçülme).
+    // YENİ davranış: addToGrid → fromLegacy → p1=50%, p2=25%, p3=25% (dengeli).
+    const state = run([add("p1"), add("p2"), add("p3")], ready());
+    const layout = layoutOf(ws(state));
+    // fromLegacy(["p1","p2","p3"]) = row[p1, col[p2,p3]]
+    expect(layout).toEqual({
+      type: "split",
+      dir: "row",
+      children: [
+        { type: "pane", paneId: "p1" },
+        { type: "split", dir: "column", children: [{ type: "pane", paneId: "p2" }, { type: "pane", paneId: "p3" }], sizes: [0.5, 0.5] }
+      ],
+      sizes: [0.5, 0.5]
+    });
+    consistent(state);
+  });
+
   it("hedef küçültülmüşse yeni bölme yine görünür bir yere açılıyor (inceleme odağı 2)", () => {
     const state = run([add("p1"), add("p2"), { type: "minimizePane", paneId: "p2" }, add("p3", { targetPaneId: "p2", dir: "row" })], ready());
     expect(leafIds(layoutOf(ws(state)))).toEqual(["p1", "p3"]);
@@ -77,7 +95,8 @@ describe("küçült / geri getir", () => {
     state = terminalReducer(state, { type: "minimizePane", paneId: "p2" });
     expect(ws(state).maximizedPaneId).toBeNull(); // inceleme odağı 5
     expect(ws(state).focusedPaneId).toBe("p3"); // adresteki kardeş
-    expect(minimizedOf(ws(state))).toEqual([{ paneId: "p2", home: { siblingPaneId: "p3", side: "left" } }]);
+    // 3 bölme → fromLegacy → row[p1, col[p2,p3]]; p2 col'da index 0, bir sonraki p3 → "top"
+    expect(minimizedOf(ws(state))).toEqual([{ paneId: "p2", home: { siblingPaneId: "p3", side: "top" } }]);
     consistent(state);
     state = terminalReducer(state, { type: "restorePane", paneId: "p2" });
     expect(leafIds(layoutOf(ws(state)))).toEqual(["p1", "p2", "p3"]);

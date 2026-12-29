@@ -3,7 +3,7 @@
 
 import type { SavedTerminalWorkspace, SavedWorkspaceSap, ShellAgentRecord, TerminalMode, TerminalPaneColor, TerminalPaneKind, WorkspaceView } from "../../app-electron/shared/types";
 import type { AgentSpec } from "../../app-electron/shared/agentTypes";
-import type { DropZone, LayoutNode, LayoutPath, PaneHome, SplitDir } from "../../app-electron/shared/terminalTree";
+import type { DropZone, LayoutNode, LayoutPath, LayoutPreset, PaneHome, SplitDir } from "../../app-electron/shared/terminalTree";
 
 export type NameFor = (n: number) => string;
 
@@ -153,4 +153,5 @@ export type TerminalAction =
   | { type: "setPaneColor"; paneId: string; color: TerminalPaneColor }
   | { type: "setPaneFontSize"; paneId: string; fontSize: number | null }
   | { type: "setWorkspaceRoot"; id: string; root: string | null; sap: SavedWorkspaceSap | null }
-  | { type: "setWorkspaceView"; id: string; view: WorkspaceView };
+  | { type: "setWorkspaceView"; id: string; view: WorkspaceView }
+  | { type: "applyPresetLayout"; workspaceId: string; preset: LayoutPreset };
