@@ -1021,6 +1021,14 @@ açılmaz; Word/görsel/PDF önizlemesi Sohbet'teki panelle aynı). Ajanlar
 yazdıkça ağaç kendiliğinden tazelenir. Üstteki **Gezgin'de aç** klasörü
 Windows Gezgini'nde açar.
 
+**Dosyalarda ara** (büyüteç simgesi, araç çubuğu sağ ucu): metin dosyalarında
+(md, txt, ts/js, py, abap, json, csv, xml, yml, sql) ve Word belgelerinde
+(.docx) büyük/küçük harfe duyarsız içerik araması yapar. Sonuçlar dosya adı,
+satır numarası ve kısa önizleme olarak listelenir; tıklayınca dosya görüntüleyicide
+o satıra gidilir. İptal düğmesiyle durdurulabilir. Sınırlar: dosya başına 2 MB,
+toplamda 2.000 dosya, 10 saniye; `node_modules`, `.git` ve `.axet-code`
+klasörleri atlanır.
+
 ## Uygulamalar Ekranı
 
 Raydaki **Uygulamalar** sekmesi (ızgara ikonu, **Ctrl+4**) hazır işleri kart
